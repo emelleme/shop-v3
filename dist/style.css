@@ -234,6 +234,14 @@ dialog::backdrop{background:#01130a52;backdrop-filter:blur(6px)}
 #modal p{margin-top:12px}
 .spec-art{display:block;position:relative;height:175px;background:linear-gradient(137deg,#e1f4cc,#a9d0b1);border-radius:14px;margin-bottom:18px}
 .spec-art .art{inset:12%;filter:drop-shadow(0 8px 4px #24432f25)}
+dialog.spec-dialog{width:min(540px,calc(100vw - 32px))}
+.spec-chips{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0 0 14px}
+.spec-chips span{background:#f3f5f2;border:1px solid #e1e6df;border-radius:10px;padding:8px 11px;display:grid;gap:2px}
+.spec-chips small{font-size:.71rem;text-transform:uppercase;letter-spacing:.05em;color:#5f6861;font-weight:700}
+.spec-chips b{font-size:.86rem;letter-spacing:-.015em;color:#18241d}
+.spec-list dt{flex:none;max-width:42%}
+.spec-list dd{overflow-wrap:anywhere}
+@media(max-width:420px){.spec-chips{grid-template-columns:1fr}}
 dl{margin-top:15px}
 dl>div,.sum-line{display:flex;justify-content:space-between;gap:18px;padding:11px 0;border-bottom:1px solid var(--line);font-size:.92rem}
 dt{color:var(--muted)}

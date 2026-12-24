@@ -9,9 +9,36 @@ export const products = {
   },
   sight:{
     sku:'steadwell-sight', name:'Sight', fullName:'Steadwell Sight: Halo Edition', kind:'Smart glasses', price:49900,
-    copy:'An open wearable interface for private intelligence. Sight connects what you see and hear to CoRA, Trellis, and intelligence running across devices you control.',
-    specs:[['Edition','Steadwell Sight: Halo Edition'],['Interface','Wearable display'],['Connection','Bluetooth Low Energy'],['Companion','Android or TH-01 with Sight Bridge'],['Status','Ready to ship']],
-    points:[[43,58,'In-view display','See a translated caption without looking away from a conversation.'],[77,36,'Sight Bridge','Connect to a compatible companion that routes work to your brain.']]
+    copy:'Steadwell’s customized edition of the open-source Brilliant Labs Halo smart glasses. Runs Zephyr OS + Lua on an onboard Alif Balletto B1 AI processor with a 640×480 global-shutter camera, and pairs over Bluetooth LE with your CoRA TH-01 tablet, Android phone, VITA Edge/Studio desktop, or Foundry GX1.',
+    highlights:[
+      ['Camera','640×480 global-shutter'],
+      ['Compute','Alif B1 · M55 + U55 NPU'],
+      ['Display','0.2″ OLEDoS · 256×256'],
+      ['Battery','~40 g · up to 14 hr']
+    ],
+    specs:[
+      ['Base platform','Open-source Brilliant Labs Halo (Steadwell customized)'],
+      ['Onboard computer','Alif Balletto B1 MCU · Arm Cortex-M55 + Ethos-U55 NPU'],
+      ['Memory & flash','2.0 MB SRAM · 1.8 MB MRAM flash'],
+      ['OS & scripting','Zephyr OS with Lua VM · OTA updates over BLE'],
+      ['Camera','640 × 480 (VGA) global-shutter color sensor for AI vision'],
+      ['Display','0.2″ full-color OLEDoS micro-display (256 × 256 drawable)'],
+      ['Optics','Adjustable mount · +2 to −6 diopter rotatable lens'],
+      ['Audio & mics','Dual bone-conduction speakers · stereo mics w/ VAD'],
+      ['Sensors & input','3-axis accel (tap) + 3-axis e-compass · temple button'],
+      ['Battery & charge','300 mAh dual-cell (2× 150 mAh, up to 14 hr) · magnetic'],
+      ['Weight','~40 g lightweight frame'],
+      ['Connectivity','Bluetooth LE 5.3 via Sight Bridge'],
+      ['Pairs with','CoRA TH-01, Android, VITA Edge/Studio, Foundry GX1 & Sound'],
+      ['License','Open-source hardware & BSD-3-Clause SDK'],
+      ['Status','Ready to ship · $499']
+    ],
+    note:'Steadwell Sight keeps sensing, wake detection, and Lua UI lightweight on the glasses while routing private voice (CoRA), vision, and memory (Trellis) to the Steadwell tablet or desktop you control — zero cloud required.',
+    points:[
+      [25,38,'640×480 AI camera','Global-shutter VGA color sensor built for low-power computer vision and scene context — not continuous recording.'],
+      [43,58,'0.2″ OLEDoS display','256×256 full-color heads-up captions and cues in your view, adjustable from +2 to −6 diopters.'],
+      [77,36,'Alif B1 + Sight Bridge','Arm Cortex-M55 + Ethos-U55 NPU running Zephyr OS & Lua, paired via BLE 5.3 to TH-01, VITA, or Foundry.']
+    ]
   },
   sound:{
     sku:'steadwell-sound', name:'Sound', fullName:'Steadwell Sound', kind:'Custom 360 headphones', price:29900,

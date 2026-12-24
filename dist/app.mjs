@@ -123,9 +123,11 @@ function selection(group){
   const meta=group===0?interfaces.map(v=>tile(v,build.main,P[v].name,tilePrice(v))):
     [tile('smol',k),tile(k==='studio'?'studio':'edge',k,P[k==='studio'?'studio':'edge'].name,tilePrice(k==='studio'?'studio':'edge')),tile('foundry',k,P.foundry.name,tilePrice('foundry'))];
   const vita=['edge','studio'].includes(k);
+  const specStrip=P[k].highlights?`<div class="spec-chips">${P[k].highlights.map(([a,b])=>`<span><small>${esc(a)}</small><b>${esc(b)}</b></span>`).join('')}</div>`:'';
   return `<div class="choices">${meta.join('')}</div>
     ${vita?`<div class="switch">${['edge','studio'].map(v=>btn('pick',v,`${P[v].name} · ${tilePrice(v)}`,'',pressed(k===v))).join('')}</div>`:''}
     <p class="description">${P[k].copy}</p>
+    ${specStrip}
     <div class="under">${btn('specs',k,'View specs','textlink')}
       ${k==='terminal'?selectFlag('owned',build.owned,'I already own this'):''}
     </div>
@@ -136,7 +138,7 @@ function addOns(){
   const rows=extras.filter(k=>k!==build.main);
   return `<div class="extras">${rows.map(k=>{
     const chosen=build.extras.includes(k),need=required(k,build.brain);
-    const labels={sight:'Halo Edition smart glasses',sound:'360 headphones · touch terminal',mic:'Clip-on wireless mic',terminal:'Terminal tablet',duck:'Robot companion',pocket:'Translation handset',creator:'Local media models'};
+    const labels={sight:'Halo Edition · 640×480 AI camera & Alif B1',sound:'360 headphones · touch terminal',mic:'Clip-on wireless mic',terminal:'Terminal tablet',duck:'Robot companion',pocket:'Translation handset',creator:'Local media models'};
     const rowPrice=need?'':k==='terminal'&&build.owned?'Owned':promos[k]?`<span class="amt-wrap"><s class="amt-old">${price(k)}</s><span class="amt-new">${usd(promos[k].finalPriceCents)}</span></span>`:price(k);
     return `<div class="extra-wrap"><div class="extra-row">
       ${btn('specs',k,`<span class="mini">${art(k)}</span><span class="extra-name"><b>${P[k].name}</b><small>${labels[k]}</small></span>`,'row-info',`aria-label="View ${P[k].name} details"`)}
@@ -275,13 +277,15 @@ function modal(title,body){
   d.scrollTop=0;
   ($('#modal input')||$('#modal .circle')).focus({preventScroll:true});
 }
-function close(){$('#dialog').close();refocus(returnFocus);returnFocus=null;}
+function close(){$('#dialog').close();$('#dialog').classList.remove('spec-dialog');refocus(returnFocus);returnFocus=null;}
 function specs(k){
   const p=P[k];
   modal(p.fullName||p.name,`<div class="spec-art">${art(k)}</div><p>${p.copy}</p>
-    <dl>${p.specs.map(([a,b])=>`<div><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl>
+    ${p.note?noteBox(p.note):''}
+    <dl class="spec-list">${p.specs.map(([a,b])=>`<div><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl>
     <p class="smallrow">Final appearance and delivery timing may vary.</p>
     ${btn('close','','Done','primary wide')}`);
+  $('#dialog').classList.add('spec-dialog');
 }
 function save(){
   const label=purposes[build.purpose]?.name||`${P[build.main].name} + ${P[build.brain].name}`;
@@ -537,6 +541,7 @@ document.addEventListener('click',e=>{
   if(e.target===$('#dialog')){close();return;}
   if(!robots.active()&&highlight!==null&&!e.target.closest('.bubble')){highlight=null;stage();}
 });
+$('#dialog').addEventListener('close',()=>$('#dialog').classList.remove('spec-dialog'));
 document.addEventListener('keydown',e=>{
   if(e.key!=='Escape')return;
   if($('#dialog').open){e.preventDefault();close();}
