@@ -1,23 +1,23 @@
-// Static design preview. Integers are USD cents. Null means unavailable for purchase.
-// Reference: Steadwell shop v2, src/shared/catalog.ts, Dec 2026. No payment integrations.
+// Integers are USD cents. Null means unavailable for purchase.
+// Stripe prices synced with Emelle Me, LLC live catalog (Dec 2026).
 export const products = {
   terminal: {
     sku:'cora-th-01', name:'CoRA TH-01', kind:'Terminal tablet', price:49900,
     copy:'A 12.1″ touchscreen, six speakers and a built-in camera let you talk to CoRA, tap the screen or show it what you see.',
-    specs:[['Display','12.1″ touchscreen'],['Stand','Rotating ring stand'],['Audio','Six speakers'],['On device','CoRA voice, memory and vision'],['Price','Promotional price of $499, normally $699']],
+    specs:[['Display','12.1″ touchscreen'],['Stand','Rotating ring stand'],['Audio','Six speakers'],['On device','CoRA voice, memory and vision'],['Price','Promotional price of $499, normally $699'],['Status','Ready to ship']],
     points:[[26,42,'Touch and voice','Tap the 12.1″ screen or talk to CoRA hands-free.'],[84,69,'Rotating stand','Set your screen at a comfortable angle on a desk or counter.']]
   },
   sight:{
-    sku:'steadwell-sight', name:'Sight', kind:'Smart glasses', price:null,
-    copy:'See captions and prompts in your field of view. Plan on a compatible Android device or a TH-01 running Sight Bridge.',
-    specs:[['Interface','Wearable display'],['Connection','Bluetooth Low Energy'],['Companion','Android or TH-01 with Sight Bridge'],['Status','Coming soon · Price pending']],
+    sku:'steadwell-sight', name:'Sight', fullName:'Steadwell Sight: Halo Edition', kind:'Smart glasses', price:49900,
+    copy:'An open wearable interface for private intelligence. Sight connects what you see and hear to CoRA, Trellis, and intelligence running across devices you control.',
+    specs:[['Edition','Steadwell Sight: Halo Edition'],['Interface','Wearable display'],['Connection','Bluetooth Low Energy'],['Companion','Android or TH-01 with Sight Bridge'],['Status','Ready to ship']],
     points:[[43,58,'In-view display','See a translated caption without looking away from a conversation.'],[77,36,'Sight Bridge','Connect to a compatible companion that routes work to your brain.']]
   },
   sound:{
-    sku:'steadwell-sound', name:'Sound', kind:'Spatial audio clip', price:null,
-    copy:'Clip motion and tap controls onto your own headphones. A compatible device running Sound Bridge handles spatial audio.',
-    specs:[['Interface','Motion and tap sensor'],['Mount','Headband, glasses or earbud cable'],['Required','Your headphones and Sound Bridge'],['Status','Coming soon · Price pending']],
-    points:[[35,51,'Tap to interact','Tap the clip to control CoRA.'],[78,26,'Clip-on design','Use your own headset or attach the clip to Sight.']]
+    sku:'steadwell-sound', name:'Sound', kind:'Custom 360 headphones', price:null,
+    copy:'Custom 360 spatial audio headphones built for Steadwell. Talk to CoRA and hear immersive spatial cues hands-free.',
+    specs:[['Interface','Custom 360 headphones'],['Audio','360 spatial audio'],['Companion','CoRA and Sound Bridge compatible'],['Status','Ready to ship · Price pending']],
+    points:[[35,51,'Custom 360 audio','Spatial audio tuned for hands-free voice and cues.'],[78,26,'Over-ear design','Built for comfortable all-day listening with Steadwell.']]
   },
   smol:{
     sku:null, name:'Local Smol', kind:'On-device intelligence', price:0,
@@ -109,8 +109,8 @@ export function estimate(build){
   const priced=rows.filter(r=>r.amount>0),later=rows.filter(r=>r.amount===null);
   const total=priced.reduce((sum,r)=>sum+r.amount,0);
   const notes=[];
-  if(ids.includes('sight')&&!ids.includes('terminal'))notes.push('Sight needs a compatible Android device or TH-01 with Sight Bridge.');
-  if(ids.includes('sound'))notes.push('Sound needs your headphones and a compatible Sound Bridge host.');
+  if(ids.includes('sight')&&!ids.includes('terminal'))notes.push('Sight connects to a compatible Android device or TH-01 with Sight Bridge.');
+  if(ids.includes('sound'))notes.push('Sound pricing is being finalized and will be included once confirmed.');
   if(build.brain==='smol'&&!ids.includes('terminal'))notes.push('Local Smol needs a compatible host. The wearable alone cannot run it.');
   if(ids.includes('pocket'))notes.push('Confirm a translation model is installed on your VITA before ordering Pocket.');
   return {ids,visible,rows,priced,later,total,notes};

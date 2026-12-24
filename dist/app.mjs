@@ -13,7 +13,8 @@ const price=k=>P[k].price===null?'Coming soon':!P[k].price?'Included':usd(P[k].p
 const storageKey='steadwellian.builds.1';
 let build=seed(),step=0,section=0,view='part',part='terminal',expanded=false;
 let method='self',target='all',covered='',shareNote=false,builds=[],toastTimer,highlight=null;
-let returnFocus=null;
+let returnFocus=null,checkingOut=false;
+let catalogState={configured:null,stripeMode:null,freeShippingActive:true,freeShippingLabel:'Free holiday shipping (US) through Dec 31, 2026'};
 try{
   const stored=JSON.parse(localStorage.getItem(storageKey));
   if(Array.isArray(stored)) builds=stored.filter(v=>v&&typeof v.name==='string').map(v=>({name:v.name.slice(0,55),build:restore(v.build)}));
@@ -98,7 +99,7 @@ function addOns(){
   const rows=extras.filter(k=>k!==build.main);
   return `<div class="extras">${rows.map(k=>{
     const chosen=build.extras.includes(k),need=required(k,build.brain);
-    const labels={sight:'Wearable display',sound:'Spatial audio clip',terminal:'Terminal tablet',duck:'Robot companion',pocket:'Translation handset',creator:'Local media models'};
+    const labels={sight:'Halo Edition smart glasses',sound:'Custom 360 headphones',terminal:'Terminal tablet',duck:'Robot companion',pocket:'Translation handset',creator:'Local media models'};
     return `<div class="extra-wrap"><div class="extra-row">
       ${btn('specs',k,`<span class="mini">${art(k)}</span><span class="extra-name"><b>${P[k].name}</b><small>${labels[k]}</small></span>`,'row-info',`aria-label="View ${P[k].name} details"`)}
       <span class="row-price">${need?'':k==='terminal'&&build.owned?'Owned':price(k)}</span>
@@ -148,24 +149,27 @@ function checkoutPage(){
   const funded=covered?support(build,covered):null;
   const opts=q.priced.length===1?q.priced:[{key:'all',name:'All priced parts',amount:q.total},...q.priced];
   if(!opts.some(r=>r.key===target))target=opts[0]?.key||'all';
-  return `<div class="twocol heading"><h1>Review your build</h1><span class="tag">Preview</span></div>
+  const isSponsor=method==='sponsor';
+  const tagLabel=isSponsor?'Preview':catalogState.stripeMode==='test'?'Test mode':catalogState.configured===false?'Setup pending':'US checkout';
+  const shippingLine=catalogState.freeShippingActive&&catalogState.freeShippingLabel?catalogState.freeShippingLabel:'US shipping calculated at checkout';
+  return `<div class="twocol heading"><h1>Review your build</h1><span class="tag">${tagLabel}</span></div>
     <div class="receipt">${included.map(r=>rowMarkup(r,true)).join('')}</div>
-    ${q.later.length?`<h3>For later</h3><p class="lede">These parts have no confirmed price. They’re saved with your build and excluded from checkout.</p>${q.later.map(r=>rowMarkup(r,true)).join('')}`:''}
+    ${q.later.length?`<h3>For later</h3><p class="lede">These parts have no confirmed price yet. They’re saved with your build and excluded from checkout.</p>${q.later.map(r=>rowMarkup(r,true)).join('')}`:''}
     ${q.notes.length?noteBox(q.notes.join(' ')):''}
     ${build.purpose?`<div class="twocol purpose-line"><b>${purposes[build.purpose].name}</b>${btn('step',1,'Edit purpose','textlink')}</div>`:''}
-    ${!q.total?noteBox('Save your plan for later or add a priced part to preview checkout.'):
+    ${!q.total?noteBox('Save your plan for later or add a priced part to check out.'):
     funded?`<div class="recommend"><div class="twocol"><b>${icon('heart',16)} Simulated gift</b><strong>−${usd(funded.amount)}</strong></div>
     <p>${funded.title} · No money has moved.</p>${btn('reset-gift','','Clear simulated gift','textlink')}</div>`:
     `<h3>How would you like to pay?</h3><div class="switch methods">${btn('method','self','Pay myself','',pressed(method==='self'))}
       ${btn('method','sponsor',icon('heart',17)+'Invite a sponsor','',pressed(method==='sponsor'))}</div>
-      ${method==='self'?`<p class="lede subtle">Check out as a guest. No HeartBadge membership is required.</p>`:
+      ${method==='self'?`<p class="lede subtle">Secure Stripe Checkout · US shipping only. No HeartBadge membership required.</p><p class="smallrow">${icon('check',15)}${esc(shippingLine)} · Sales tax calculated at checkout.</p>`:
       `<div class="sponsorship"><p class="lede">Ask someone through HeartBadge to pay Steadwell directly for a part or your whole order.</p>
         <label for="sponsor-target" class="label">What should they cover?</label>
         <div class="select-wrap"><select id="sponsor-target">${opts.map(r=>`<option value="${r.key}" ${target===r.key?'selected':''}>${r.name} · ${usd(r.amount)}</option>`).join('')}</select>${icon('down',17)}</div>
         ${purposeText()?selectFlag('share',shareNote,'Include my purpose and note'):''}
-        <p class="smallrow">${icon('lock',15)}Only the chosen items, their price and any purpose you opt to share appear in the request.</p>
+        <p class="smallrow">${icon('lock',15)}Sponsorship requests are currently a preview. No payment or message is sent.</p>
       </div>`}`}
-    <p class="smallrow disclaimer">Concept preview. No orders, payments or messages will be sent.</p>`;
+    ${isSponsor?`<p class="smallrow disclaimer">Preview only for sponsorship requests.</p>`:`<p class="smallrow disclaimer">Payments are processed by Stripe. Order confirmation appears when you return from checkout.</p>`}`;
 }
 function totals(){
   const q=estimate(build),funded=covered?support(build,covered):null;
@@ -174,9 +178,9 @@ function totals(){
   let label=q.later.length?'Priced parts':'Subtotal';
   if(funded){label='Your share';value=usd(funded.remaining);}
   if(sponsor){label='Request amount';value=usd(support(build,target).amount);}
-  let action=step===0?['Choose brain','Add accessories','Choose purpose'][section]||'Choose purpose':step===1?'Review build':!q.total?'Save build':sponsor?'Preview request':funded&&!funded.remaining?'View summary':'Preview checkout';
-  const hint=step===2&&sponsor?`You cover ${usd(support(build,target).remaining)}`:q.later.length?`${q.later.length} for later`:'Before tax and shipping';
-  $('#total').innerHTML=`<div class="sum" aria-live="polite"><small>${label}</small><strong>${value}</strong><span>${hint}</span></div>${btn('next','',action,'primary')}`;
+  let action=step===0?['Choose brain','Add accessories','Choose purpose'][section]||'Choose purpose':step===1?'Review build':!q.total?'Save build':sponsor?'Preview request':funded?'Preview checkout':checkingOut?'Redirecting…':'Proceed to checkout';
+  const hint=step===2&&sponsor?`You cover ${usd(support(build,target).remaining)}`:q.later.length?`${q.later.length} for later`:catalogState.freeShippingActive?'Free US shipping · Tax at checkout':'Before tax and shipping';
+  $('#total').innerHTML=`<div class="sum" aria-live="polite"><small>${label}</small><strong>${value}</strong><span>${hint}</span></div>${btn('next','',action,'primary',checkingOut?'disabled':'')}`;
 }
 function focusKey(){
   let a=document.activeElement;
@@ -223,9 +227,9 @@ function modal(title,body){
 function close(){$('#dialog').close();refocus(returnFocus);returnFocus=null;}
 function specs(k){
   const p=P[k];
-  modal(p.name,`<div class="spec-art">${art(k)}</div><p>${p.copy}</p>
+  modal(p.fullName||p.name,`<div class="spec-art">${art(k)}</div><p>${p.copy}</p>
     <dl>${p.specs.map(([a,b])=>`<div><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl>
-    <p class="smallrow">Concept rendering. Final appearance and availability may change.</p>
+    <p class="smallrow">Final appearance and delivery timing may vary.</p>
     ${btn('close','','Done','primary wide')}`);
 }
 function save(){
@@ -308,12 +312,83 @@ function showFunding(){
   close();method='sponsor';go(2);
   if(estimate(build).total)$('#scroll').scrollTop=$('#scroll').scrollHeight;
 }
+async function startCheckout(){
+  if(checkingOut)return;
+  checkingOut=true;totals();
+  try{
+    const res=await fetch('/api/checkout',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({build})
+    });
+    const data=await res.json().catch(()=>({}));
+    if(!res.ok||!data.url){
+      throw new Error(data.error||'Checkout is unavailable right now. Please try again.');
+    }
+    window.location.assign(data.url);
+  }catch(err){
+    checkingOut=false;totals();
+    toast(err.message||'Could not start checkout.');
+  }
+}
+async function loadCatalogState(){
+  try{
+    const res=await fetch('/api/catalog',{headers:{Accept:'application/json'}});
+    if(!res.ok)return;
+    const data=await res.json();
+    catalogState={
+      configured:Boolean(data.checkoutConfigured),
+      stripeMode:data.stripeMode||null,
+      freeShippingActive:Boolean(data.freeShipping?.active),
+      freeShippingLabel:data.freeShipping?.label||null
+    };
+    if(step===2)render();
+  }catch{}
+}
+function showOrderReceipt(order){
+  const labels={paid:'Order confirmed',pending:'Payment processing',payment_failed:'Payment failed',expired:'Checkout expired',refunded:'Refunded'};
+  const title=labels[order.status]||'Order status';
+  const badge=order.stripeMode==='test'?'Test mode':order.status==='paid'?'Paid':'Status';
+  const shipLabel=order.shippingCents===0?(order.freeShippingApplied?'Free (Holiday promo)':'$0'):usd(order.shippingCents);
+  const itemRows=(order.items||[]).map(item=>`<div class="order-row"><span class="mini">${art(item.key)}</span><span><small>${esc(item.category||'Item')}</small><b>${esc(item.name)}</b></span><span class="amt">${usd(item.unitAmountCents*item.quantity)}</span></div>`).join('');
+  modal(title,`<div class="heart-hero"><div class="twocol"><b>${esc(order.orderNumber)}</b><span class="tag">${badge}</span></div>
+    <p>${order.status==='paid'?'Thank you! Your order has been recorded and Stripe will email your receipt.':'Your order record is saved. Refresh in a moment if payment just completed.'}</p></div>
+    ${itemRows}
+    <div class="twocol sum-line"><b>Subtotal</b><span>${usd(order.subtotalCents)}</span></div>
+    <div class="twocol sum-line"><b>Shipping</b><span>${shipLabel}</span></div>
+    <div class="twocol sum-line"><b>Sales tax</b><span>${usd(order.taxCents)}</span></div>
+    <div class="twocol sum-line"><b>Total</b><strong>${usd(order.totalCents)}</strong></div>
+    ${order.laterItems?.length?`<p class="smallrow">Not included in this charge: ${order.laterItems.map(i=>esc(i.name)).join(', ')}.</p>`:''}
+    ${btn('close','','Back to builder','primary wide')}`);
+}
+async function checkCheckoutReturn(){
+  const params=new URLSearchParams(window.location.search);
+  const status=params.get('checkout');
+  if(!status)return;
+  const sessionId=params.get('session_id');
+  window.history.replaceState({},'',window.location.pathname+window.location.hash);
+  if(status==='canceled'){
+    go(2);toast('Checkout canceled. Your build is still ready.');
+    return;
+  }
+  if(status==='success'&&sessionId){
+    try{
+      const res=await fetch('/api/order?session_id='+encodeURIComponent(sessionId));
+      const data=await res.json().catch(()=>({}));
+      if(res.ok&&data.order)showOrderReceipt(data.order);
+      else toast(data.error||'Order saved. Check your email for your Stripe receipt.');
+    }catch{
+      toast('Could not load order status. Check your email for your Stripe receipt.');
+    }
+  }
+}
 function advance(){
   if(!step){if(section===0||section===1)openGroup(section+1);else go(1);return;}
   if(step===1){go(2);return;}
   if(!estimate(build).total)save();
   else if(method==='sponsor'&&!covered)request();
-  else orderPreview();
+  else if(covered)orderPreview();
+  else startCheckout();
 }
 function setExpanded(yes){
   expanded=yes;highlight=null;stage();
@@ -400,3 +475,5 @@ $$('[data-icon]').forEach(el=>el.outerHTML=icon(el.dataset.icon));
 render(true);
 
 const robots=robotBuilders({modal,close,esc,toast,colors,heart,updateCount,systemOn:()=>{if(expanded)setExpanded(false);highlight=null;stage();}});
+loadCatalogState();
+checkCheckoutReturn();

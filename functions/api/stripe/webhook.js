@@ -1,0 +1,163 @@
+import { extractSessionDetails, verifyStripeSignature } from '../../_lib/stripe.mjs';
+
+export async function handleStripeWebhook({ request, env, nowSeconds = Math.floor(Date.now() / 1000) }) {
+  if (!env?.DB) {
+    return Response.json({ error: 'Order database is not configured.' }, { status: 503 });
+  }
+  const secret = typeof env?.STRIPE_WEBHOOK_SECRET === 'string' ? env.STRIPE_WEBHOOK_SECRET.trim() : '';
+  if (!secret) {
+    return Response.json({ error: 'Webhook signing secret is not configured.' }, { status: 503 });
+  }
+
+  const rawBody = await request.text();
+  const sigHeader = request.headers.get('stripe-signature');
+  const check = await verifyStripeSignature(rawBody, sigHeader, secret, { nowSeconds });
+  if (!check.ok) {
+    console.warn(JSON.stringify({ event: 'webhook_signature_rejected', reason: check.reason }));
+    return Response.json({ error: 'Invalid webhook signature.' }, { status: 400 });
+  }
+
+  let event;
+  try {
+    event = JSON.parse(rawBody);
+  } catch {
+    return Response.json({ error: 'Invalid JSON payload.' }, { status: 400 });
+  }
+
+  if (!event?.id || !event?.type) {
+    return Response.json({ error: 'Malformed Stripe event.' }, { status: 400 });
+  }
+
+  const existing = await env.DB.prepare(`SELECT id FROM webhook_events WHERE id = ? LIMIT 1`)
+    .bind(event.id)
+    .first();
+  if (existing) {
+    return Response.json({ received: true, duplicate: true });
+  }
+
+  const stripeMode = event.livemode ? 'live' : 'test';
+  const obj = event.data?.object || {};
+  const hintedOrderId = obj?.metadata?.order_id || obj?.client_reference_id || '';
+  let orderId = null;
+
+  if (
+    event.type === 'checkout.session.completed' ||
+    event.type === 'checkout.session.async_payment_succeeded'
+  ) {
+    const details = extractSessionDetails(obj);
+    const isPaid = event.type === 'checkout.session.async_payment_succeeded' || details.paymentStatus === 'paid';
+    const nextStatus = isPaid ? 'paid' : 'pending';
+    const row = await env.DB.prepare(
+      `SELECT id FROM orders WHERE stripe_session_id = ? OR id = ? LIMIT 1`
+    )
+      .bind(obj.id || '', hintedOrderId)
+      .first();
+    if (row) {
+      orderId = row.id;
+      await env.DB.prepare(
+        `UPDATE orders
+         SET status = CASE WHEN status = 'refunded' THEN 'refunded' ELSE ? END,
+             stripe_session_id = COALESCE(stripe_session_id, ?),
+             stripe_payment_intent_id = COALESCE(?, stripe_payment_intent_id),
+             customer_email = COALESCE(?, customer_email),
+             customer_name = COALESCE(?, customer_name),
+             shipping_name = COALESCE(?, shipping_name),
+             shipping_address_json = COALESCE(?, shipping_address_json),
+             shipping_country = COALESCE(?, shipping_country),
+             shipping_cents = ?,
+             tax_cents = ?,
+             total_cents = COALESCE(?, total_cents),
+             paid_at = CASE WHEN ? = 'paid' THEN COALESCE(paid_at, datetime('now')) ELSE paid_at END,
+             updated_at = datetime('now')
+         WHERE id = ?`
+      )
+        .bind(
+          nextStatus,
+          obj.id || null,
+          details.paymentIntentId,
+          details.customerEmail,
+          details.customerName,
+          details.shippingName,
+          details.shippingAddressJson,
+          details.shippingCountry,
+          details.shippingCents,
+          details.taxCents,
+          details.totalCents,
+          nextStatus,
+          orderId
+        )
+        .run();
+    }
+  } else if (event.type === 'checkout.session.async_payment_failed') {
+    const row = await env.DB.prepare(
+      `SELECT id FROM orders WHERE stripe_session_id = ? OR id = ? LIMIT 1`
+    )
+      .bind(obj.id || '', hintedOrderId)
+      .first();
+    if (row) {
+      orderId = row.id;
+      await env.DB.prepare(
+        `UPDATE orders SET status = CASE WHEN status = 'paid' THEN 'paid' ELSE 'payment_failed' END, updated_at = datetime('now') WHERE id = ?`
+      )
+        .bind(orderId)
+        .run();
+    }
+  } else if (event.type === 'checkout.session.expired') {
+    const row = await env.DB.prepare(
+      `SELECT id FROM orders WHERE stripe_session_id = ? OR id = ? LIMIT 1`
+    )
+      .bind(obj.id || '', hintedOrderId)
+      .first();
+    if (row) {
+      orderId = row.id;
+      await env.DB.prepare(
+        `UPDATE orders SET status = CASE WHEN status = 'pending' THEN 'expired' ELSE status END, updated_at = datetime('now') WHERE id = ?`
+      )
+        .bind(orderId)
+        .run();
+    }
+  } else if (event.type === 'charge.refunded') {
+    const paymentIntentId = typeof obj.payment_intent === 'string'
+      ? obj.payment_intent
+      : obj.payment_intent?.id || null;
+    if (paymentIntentId) {
+      const row = await env.DB.prepare(
+        `SELECT id FROM orders WHERE stripe_payment_intent_id = ? LIMIT 1`
+      )
+        .bind(paymentIntentId)
+        .first();
+      if (row) {
+        orderId = row.id;
+        const fullyRefunded = Boolean(obj.refunded) || (Number(obj.amount_refunded) >= Number(obj.amount) && Number(obj.amount) > 0);
+        if (fullyRefunded) {
+          await env.DB.prepare(
+            `UPDATE orders SET status = 'refunded', updated_at = datetime('now') WHERE id = ?`
+          )
+            .bind(orderId)
+            .run();
+        }
+      }
+    }
+  }
+
+  await env.DB.prepare(
+    `INSERT OR IGNORE INTO webhook_events (id, event_type, stripe_mode, order_id, payload_json)
+     VALUES (?, ?, ?, ?, ?)`
+  )
+    .bind(event.id, event.type, stripeMode, orderId, JSON.stringify({ id: event.id, type: event.type, objectId: obj.id || null, livemode: Boolean(event.livemode) }))
+    .run();
+
+  console.log(JSON.stringify({
+    event: 'webhook_processed',
+    stripeEventId: event.id,
+    stripeEventType: event.type,
+    stripeMode,
+    orderId,
+  }));
+
+  return Response.json({ received: true });
+}
+
+export function onRequestPost(context) {
+  return handleStripeWebhook(context);
+}

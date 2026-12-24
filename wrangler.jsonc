@@ -1,0 +1,37 @@
+{
+  "name": "steadwell-shop-v3",
+  "pages_build_output_dir": "./dist",
+  "compatibility_date": "2026-12-24",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "steadwell-shop-v3",
+      "database_id": "d570c953-894f-45d9-be8b-8d850273c636",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "vars": {
+    "SITE_URL": "https://steadwell-shop-v3.pages.dev",
+    "ALLOWED_SHIPPING_COUNTRIES": "US",
+    "FREE_SHIPPING_UNTIL": "2026-12-31T23:59:59-05:00",
+    "STRIPE_TAX_CODE": "txcd_10000000"
+  },
+  "env": {
+    "preview": {
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "steadwell-shop-v3-preview",
+          "database_id": "ab23f5b9-e074-4e81-8475-21b65264708a",
+          "migrations_dir": "migrations"
+        }
+      ],
+      "vars": {
+        "SITE_URL": "https://steadwell-shop-v3.pages.dev",
+        "ALLOWED_SHIPPING_COUNTRIES": "US",
+        "FREE_SHIPPING_UNTIL": "2026-12-31T23:59:59-05:00",
+        "STRIPE_TAX_CODE": "txcd_10000000"
+      }
+    }
+  }
+}

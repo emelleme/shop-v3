@@ -1,0 +1,170 @@
+import { DEFAULT_TAX_CODE, resolveOrderFromBuild } from '../_lib/catalog.mjs';
+import {
+  buildCheckoutSessionParams,
+  isFreeShippingActive,
+  parseAllowedCountries,
+  resolveAllowedOrigin,
+  stripeModeFromKey,
+  stripeRequest,
+} from '../_lib/stripe.mjs';
+
+function makeOrderNumber() {
+  const bytes = new Uint8Array(4);
+  crypto.getRandomValues(bytes);
+  const code = [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+  const year = new Date().getUTCFullYear();
+  return `SW-${year}-${code}`;
+}
+
+export async function handleCreateCheckout({ request, env, fetchImpl = fetch, nowMs = Date.now() }) {
+  if (!env?.DB) {
+    return Response.json({ error: 'Order database is not configured.' }, { status: 503 });
+  }
+  const secretKey = typeof env?.STRIPE_SECRET_KEY === 'string' ? env.STRIPE_SECRET_KEY.trim() : '';
+  const stripeMode = stripeModeFromKey(secretKey);
+  if (!stripeMode) {
+    return Response.json(
+      { error: 'Payments are not active yet. Add STRIPE_SECRET_KEY in Cloudflare Pages to enable checkout.' },
+      { status: 503 }
+    );
+  }
+
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return Response.json({ error: 'Invalid JSON request body.' }, { status: 400 });
+  }
+
+  const taxCode = env?.STRIPE_TAX_CODE || DEFAULT_TAX_CODE;
+  let order;
+  try {
+    order = resolveOrderFromBuild(body?.build, stripeMode, taxCode);
+  } catch (err) {
+    return Response.json({ error: err.message || 'Invalid build configuration.' }, { status: 400 });
+  }
+
+  if (!order.items.length || order.subtotalCents <= 0) {
+    return Response.json(
+      { error: 'No purchasable items in this build yet. Add a priced item to check out.' },
+      { status: 400 }
+    );
+  }
+
+  const freeShipping = isFreeShippingActive(env, nowMs);
+  if (order.hasShippable && !freeShipping.active) {
+    return Response.json(
+      { error: 'The holiday free-shipping window has ended. Configure a shipping rate before accepting new physical orders.' },
+      { status: 503 }
+    );
+  }
+
+  const allowedCountries = parseAllowedCountries(env);
+  const origin = resolveAllowedOrigin(request, env);
+  const orderId = crypto.randomUUID();
+  const orderNumber = makeOrderNumber();
+  const freeShippingApplied = order.hasShippable && freeShipping.active ? 1 : 0;
+
+  await env.DB.prepare(
+    `INSERT INTO orders (
+      id, order_number, status, stripe_mode, build_json, items_json, later_items_json,
+      purpose, purpose_note, currency, subtotal_cents, shipping_cents, tax_cents, total_cents,
+      free_shipping_applied
+    ) VALUES (?, ?, 'pending', ?, ?, ?, ?, ?, ?, 'usd', ?, 0, 0, ?, ?)`
+  )
+    .bind(
+      orderId,
+      orderNumber,
+      stripeMode,
+      JSON.stringify(order.build),
+      JSON.stringify(order.items.map(({ key, sku, name, category, unitAmountCents, quantity, shippable }) => ({
+        key,
+        sku,
+        name,
+        category,
+        unitAmountCents,
+        quantity,
+        shippable,
+      }))),
+      JSON.stringify(order.laterItems),
+      order.purpose,
+      order.purposeNote,
+      order.subtotalCents,
+      order.subtotalCents,
+      freeShippingApplied
+    )
+    .run();
+
+  const sessionParams = buildCheckoutSessionParams({
+    order,
+    orderId,
+    orderNumber,
+    stripeMode,
+    origin,
+    allowedCountries,
+    freeShipping,
+    taxCode,
+  });
+
+  try {
+    const session = await stripeRequest(secretKey, '/checkout/sessions', {
+      method: 'POST',
+      form: sessionParams,
+      idempotencyKey: `checkout-${orderId}`,
+      fetchImpl,
+    });
+
+    await env.DB.prepare(
+      `UPDATE orders SET stripe_session_id = ?, updated_at = datetime('now') WHERE id = ?`
+    )
+      .bind(session.id, orderId)
+      .run();
+
+    console.log(JSON.stringify({
+      event: 'checkout_session_created',
+      orderId,
+      orderNumber,
+      stripeMode,
+      sessionId: session.id,
+      subtotalCents: order.subtotalCents,
+      freeShippingApplied: Boolean(freeShippingApplied),
+    }));
+
+    return Response.json(
+      {
+        url: session.url,
+        orderId,
+        orderNumber,
+        sessionId: session.id,
+        stripeMode,
+        freeShippingApplied: Boolean(freeShippingApplied),
+      },
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
+  } catch (err) {
+    console.error(JSON.stringify({
+      event: 'checkout_session_failed',
+      orderId,
+      orderNumber,
+      stripeMode,
+      status: err.status || null,
+      code: err.code || null,
+      message: err.message,
+    }));
+    await env.DB.prepare(
+      `UPDATE orders SET status = 'payment_failed', updated_at = datetime('now') WHERE id = ?`
+    )
+      .bind(orderId)
+      .run()
+      .catch(() => {});
+
+    return Response.json(
+      { error: 'Unable to start Stripe Checkout right now. Please try again shortly.' },
+      { status: 502 }
+    );
+  }
+}
+
+export function onRequestPost(context) {
+  return handleCreateCheckout(context);
+}

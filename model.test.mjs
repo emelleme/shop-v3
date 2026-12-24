@@ -11,19 +11,19 @@ test('Start with a single $499 TH-01. Local Smol adds no separate charge.',()=>{
 test('Switching an extra to the main interface preserves the existing terminal and excludes unpriced gear',()=>{
   const kit={...seed(),brain:'edge',extras:['sight','sound','duck']};
   const q=estimate(changeInterface(kit,'sight'));
-  assert.equal(q.total,299800);
-  assert.equal(q.later.length,3);
+  assert.equal(q.total,349700);
+  assert.equal(q.later.length,2);
   assert.equal(q.ids.filter(k=>k==='terminal').length,1);
   assert.equal(support(kit,'duck').amount,0);
-  assert.equal(support(kit,'terminal').remaining,249900);
+  assert.equal(support(kit,'terminal').remaining,299800);
 });
 test('Upgrades and sponsorship honor previously owned equipment',()=>{
   const b=restore({...seed(),owned:true,brain:'edge',extras:['pocket','sight','duck','sound']});
-  assert.equal(estimate(b).total,299800);
-  assert.equal(support(b,'pocket').remaining,249900);
+  assert.equal(estimate(b).total,349700);
+  assert.equal(support(b,'pocket').remaining,299800);
   assert.equal(support(b,'terminal').amount,0);
   assert.equal(support(b,'all').remaining,0);
-  assert.equal(support(b,'all').items.length,2);
+  assert.equal(support(b,'all').items.length,3);
 });
 test('Local-only and Foundry builds reject incompatible additions',()=>{
   const b={...seed(),extras:['pocket','creator']};
@@ -33,7 +33,7 @@ test('Local-only and Foundry builds reject incompatible additions',()=>{
 });
 test('Preset totals never add placeholder prices or mutate the current selection',()=>{
   const b=seed();
-  assert.deepEqual(Object.keys(purposes).map(k=>estimate(preset(b,k)).total),[49900,299800,499700,49900,0]);
+  assert.deepEqual(Object.keys(purposes).map(k=>estimate(preset(b,k)).total),[49900,299800,499700,49900,49900]);
   assert.deepEqual(b,seed());
 });
 test('Round trips, eligibility, uniqueness and sponsorship limits across the configuration space',()=>{
