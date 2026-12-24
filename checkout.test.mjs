@@ -203,6 +203,16 @@ test('Server catalog aligns with storefront products and bundles TH-01 + Sight +
   assert.equal(order.subtotalCents, 129700);
   assert.equal(order.items[2].stripePriceId, 'price_1UqL3kEXI0uHuSUFxiXJnMDp');
   assert.deepEqual(order.laterItems.map((i) => i.key), ['duck']);
+
+  for (const brain of ['smol', 'edge', 'studio', 'foundry']) {
+    for (const main of ['terminal', 'sight', 'sound']) {
+      const withMic = resolveOrderFromBuild({ main, brain, extras: ['mic'] }, 'live');
+      const micItem = withMic.items.find((i) => i.key === 'mic');
+      assert.ok(micItem, `mic missing on ${main} + ${brain}`);
+      assert.equal(micItem.unitAmountCents, 3500);
+      assert.equal(micItem.stripePriceId, 'price_1UqL7XEXI0uHuSUFme8ujOHA');
+    }
+  }
 });
 
 test('Stripe helper functions encode nested params, detect mode, enforce holiday window and origin allowlist', () => {

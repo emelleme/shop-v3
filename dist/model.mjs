@@ -52,6 +52,12 @@ export const products = {
     copy:'Pass a handheld translator to a visitor. Requires a VITA system with a translation model installed.',
     specs:[['Control','Push to talk'],['Host','VITA Edge or Studio'],['Required','Installed translation model'],['Availability','Configured to order']]
   },
+  mic:{
+    sku:'steadwell-mic', name:'Bluetooth Mic', fullName:'Steadwell Bluetooth Mic', kind:'Wireless microphone', price:3500,
+    copy:'Clip-on Bluetooth microphone with environmental noise cancellation for clearer voice capture with any Steadwell package.',
+    specs:[['Connection','Bluetooth wireless'],['Noise control','Environmental noise cancellation'],['Mount','Clip-on wearable design'],['Compatibility','Works with TH-01, Sight, Sound, VITA and Foundry'],['Price','$35'],['Status','Ready to ship']],
+    points:[[50,36,'Noise cancellation','Built-in environmental noise cancellation keeps voice clear on the move.'],[50,72,'Universal pairing','Pairs with every Steadwell interface and compute package.']]
+  },
   creator:{
     sku:'model-pack-creator',name:'Creator Pack',kind:'Creative software',price:29900,
     copy:'Add local models for images, video, audio and voice to a VITA or Foundry system.',
@@ -60,7 +66,7 @@ export const products = {
 };
 export const interfaces = ['terminal','sight','sound'];
 export const brains = ['smol','edge','studio','foundry'];
-export const extras = [...interfaces, 'duck','pocket','creator'];
+export const extras = [...interfaces, 'mic','duck','pocket','creator'];
 export const purposes = {
   people:{name:'Remember conversations', icon:'users', note:'Keep track of who you met and what you promised to do next.', main:'terminal',brain:'smol',extras:[]},
   work:{name:'Run a front desk', icon:'case', note:'Help a team find answers and work with private documents.',main:'terminal',brain:'edge',extras:[]},

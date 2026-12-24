@@ -23,6 +23,7 @@ const paths={
   users:'<circle cx="9" cy="8" r="3.5"/><path d="M2 20v-1a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v1M16 5a3.3 3.3 0 0 1 0 6.3M18 14a5 5 0 0 1 4 5v1"/>',
   case:'<rect x="2" y="6.5" width="20" height="14" rx="2.5"/><path d="M8 6.5V5q0-2 2-2h4q2 0 2 2v1.5M2 11q10 5 20 0M12 12v3"/>',
   wave:'<path d="M2 10v4m4-9v14m4-11v8m4-14v20m4-16v12m4-8v4"/>',
+  mic:'<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21m-3.5 0h7"/>',
   bot:'<rect x="4" y="7" width="16" height="13" rx="3"/><path d="M12 7V3H9m0 9v2m6-2v2M1.5 12v3m21-3v3M10 17h4"/>',
   glasses:'<circle cx="6.5" cy="14" r="4.5"/><circle cx="17.5" cy="14" r="4.5"/><path d="M11 13q1-1 2 0M2 13l2-7Q4.5 5 6 5m16 8-2-7q-.5-1-2-1"/>',
   copy:'<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M5 16a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2"/>',

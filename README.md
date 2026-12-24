@@ -42,7 +42,7 @@ STRIPE_WEBHOOK_SECRET=whsec_...
 - Production (`DB`): `steadwell-shop-v3` (`d570c953-894f-45d9-be8b-8d850273c636`)
 - Preview (`DB`): `steadwell-shop-v3-preview` (`ab23f5b9-e074-4e81-8475-21b65264708a`)
 
-Schema migrations live in `migrations/0001_init.sql` and `migrations/0002_fulfillment_crm.sql` (`orders`, `customers`, `order_events`, `webhook_events`, `catalog_items`).
+Schema migrations live in `migrations/0001_init.sql`, `migrations/0002_fulfillment_crm.sql`, and `migrations/0003_add_bluetooth_mic.sql` (`orders`, `customers`, `order_events`, `webhook_events`, `catalog_items`).
 
 ### Orders & CRM console
 
@@ -63,7 +63,7 @@ Visit `/admin` to view the fulfillment queue, orders, customer CRM records, trac
 
 ## Commerce status
 
-- **Live-ready SKUs:** CoRA TH-01 ($499), Steadwell Sight: Halo Edition ($499), Steadwell Sound ($299 — custom 360 headphones with clip-on circular touch terminal, Bluetooth mic & speaker, optional 3.5 mm jack), VITA Edge ($2,499), VITA Studio ($4,199), Foundry GX1 ($4,299), Steadwell Pocket ($499), Creator Pack ($299).
+- **Live-ready SKUs:** CoRA TH-01 ($499), Steadwell Sight: Halo Edition ($499), Steadwell Sound ($299 — custom 360 headphones with clip-on circular touch terminal, Bluetooth mic & speaker, optional 3.5 mm jack), Steadwell Bluetooth Mic ($35 — optional add-on on all packages), VITA Edge ($2,499), VITA Studio ($4,199), Foundry GX1 ($4,299), Steadwell Pocket ($499), Creator Pack ($299).
 - **Pending price:** QUACK remains excluded from checkout until its USD price and Stripe Price ID are added to `dist/model.mjs`, `functions/_lib/catalog.mjs`, and D1 `catalog_items`.
 - **HeartBadge sponsorship:** Remains a client-side preview in this release; self-pay Stripe Checkout is live once `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` are added.
 - **Robotics:** Quote/preview only in this release.

@@ -30,7 +30,7 @@ function toast(t){
   clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.textContent='',3900);
 }
 function art(k){
-  return `<span aria-hidden="true" class="art art-${k}"><span class="shape">${k==='smol'?icon('chip',60):k==='creator'?icon('wave',60):''}</span></span>`;
+  return `<span aria-hidden="true" class="art art-${k}"><span class="shape">${k==='smol'?icon('chip',60):k==='creator'?icon('wave',60):k==='mic'?icon('mic',60):''}</span></span>`;
 }
 function resetSponsor(){
   if(covered)toast('Build changed. The simulated gift has been cleared.');
@@ -99,7 +99,7 @@ function addOns(){
   const rows=extras.filter(k=>k!==build.main);
   return `<div class="extras">${rows.map(k=>{
     const chosen=build.extras.includes(k),need=required(k,build.brain);
-    const labels={sight:'Halo Edition smart glasses',sound:'360 headphones · touch terminal',terminal:'Terminal tablet',duck:'Robot companion',pocket:'Translation handset',creator:'Local media models'};
+    const labels={sight:'Halo Edition smart glasses',sound:'360 headphones · touch terminal',mic:'Clip-on wireless mic',terminal:'Terminal tablet',duck:'Robot companion',pocket:'Translation handset',creator:'Local media models'};
     return `<div class="extra-wrap"><div class="extra-row">
       ${btn('specs',k,`<span class="mini">${art(k)}</span><span class="extra-name"><b>${P[k].name}</b><small>${labels[k]}</small></span>`,'row-info',`aria-label="View ${P[k].name} details"`)}
       <span class="row-price">${need?'':k==='terminal'&&build.owned?'Owned':price(k)}</span>

@@ -78,7 +78,7 @@ async function loadAll() {
 function renderKpis() {
   const s = state.overview?.summary;
   if (!s) return;
-  const skuLine = ['terminal', 'sight', 'sound']
+  const skuLine = ['terminal', 'sight', 'sound', 'mic']
     .map((k) => `${k === 'terminal' ? 'TH-01' : k[0].toUpperCase() + k.slice(1)}: ${s.bySku?.[k] || 0}`)
     .join(' · ');
   $('#kpis').innerHTML = `
@@ -86,7 +86,7 @@ function renderKpis() {
     <div class="kpi"><small>Paid orders</small><strong>${s.paidOrders}</strong><span>${s.pendingOrders} pending · ${s.refundedOrders} refunded</span></div>
     <div class="kpi"><small>Ready to ship</small><strong>${s.unfulfilledPaid}</strong><span>${s.processingOrders} processing · ${s.shippedOrders} shipped</span></div>
     <div class="kpi"><small>Customers</small><strong>${s.customersCount}</strong><span>${s.webhookEventsCount} webhook events</span></div>
-    <div class="kpi"><small>Core units sold</small><strong style="font-size:1.1rem;padding-top:8px">${esc(skuLine)}</strong><span>TH-01 · Sight · Sound</span></div>
+    <div class="kpi"><small>Core units sold</small><strong style="font-size:1.02rem;padding-top:8px">${esc(skuLine)}</strong><span>TH-01 · Sight · Sound · Mic</span></div>
   `;
 }
 

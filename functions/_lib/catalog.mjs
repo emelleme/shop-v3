@@ -63,6 +63,14 @@ export const stripeCatalog = {
     shippable: true,
     taxCode: DEFAULT_TAX_CODE,
   },
+  mic: {
+    sku: 'steadwell-mic',
+    name: 'Steadwell Bluetooth Mic',
+    stripeProductId: 'prod_Vs5IlxSeundm1y',
+    stripePriceId: 'price_1UqL7XEXI0uHuSUFme8ujOHA',
+    shippable: true,
+    taxCode: DEFAULT_TAX_CODE,
+  },
   creator: {
     sku: 'model-pack-creator',
     name: 'Creator Pack',
