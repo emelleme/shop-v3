@@ -29,8 +29,8 @@ STRIPE_WEBHOOK_SECRET=whsec_...
 | Setting | Value |
 | --- | --- |
 | Project | `steadwell-shop-v3` |
-| URL | `https://steadwell-shop-v3.pages.dev` |
-| Custom domain (pending DNS cutover) | `shop.steadwell.solutions` |
+| URL | `https://shop.steadwell.solutions` (`https://steadwell-shop-v3.pages.dev`) |
+| Custom domain | `shop.steadwell.solutions` |
 | Repository | `emelleme/shop-v3` |
 | Production branch | `main` |
 | Build command | `node --test` |
@@ -51,7 +51,7 @@ Schema migrations live in `migrations/0001_init.sql`.
 
 ### Non-secret variables (`wrangler.jsonc`)
 
-- `SITE_URL` — fallback canonical origin (`https://steadwell-shop-v3.pages.dev` until `shop.steadwell.solutions` cuts over)
+- `SITE_URL` — fallback canonical origin (`https://shop.steadwell.solutions` in production)
 - `ALLOWED_SHIPPING_COUNTRIES` — `US`
 - `FREE_SHIPPING_UNTIL` — `2026-12-31T23:59:59-05:00` (after this timestamp, physical checkout returns `503` until a paid shipping rate is configured)
 - `STRIPE_TAX_CODE` — `txcd_10000000` (Stripe Tax `automatic_tax: { enabled: true }`, default `exclusive`)
