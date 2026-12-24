@@ -17,13 +17,14 @@ function png(arr,w,h){
 }
 for(const m of catalog){
  const s=start(m.id);
+ if(m.id==='rp1-pro')s.pose='Wave';
  let obj;
  if(m.glb){
  const b=fs.readFileSync('./dist/'+m.glb);
  const glb=await new GLTFLoader().parseAsync(b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength),'');
  obj=applyRig(glb,s);
  }else obj=procedural(s);
- const {wrapper,size}=frame(obj),w=336,h=300,yaw=m.id==='arm'?1.04:m.id==='quad'||m.id==='rover'?.72:.52,tilt=m.id==='x2'?.08:.18;
+ const {wrapper,size}=frame(obj),w=336,h=300,yaw=m.id==='arm'?1.04:m.id==='quad'||m.id==='rover'?.72:.5,tilt=m.id==='x2'||m.id==='rp1'||m.id==='rp1-pro'?.085:.18;
  const cam=cameraFor(size,w,h,yaw,tilt,1,framing(size,w,h,tilt,yaw));
  const data=pixels(wrapper,cam,w,h);
  fs.writeFileSync('./dist/models/'+m.id+'.png',png(data,w,h));

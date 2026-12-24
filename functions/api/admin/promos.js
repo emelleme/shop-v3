@@ -1,4 +1,5 @@
 import { products } from '../../../dist/model.mjs';
+import { lookup as lookupRobot } from '../../../dist/robot-model.mjs';
 import { adminHeaders, requireAdmin } from '../../_lib/admin.mjs';
 import { stripeCatalog } from '../../_lib/catalog.mjs';
 import { normalizePromoCode } from '../../_lib/promos.mjs';
@@ -27,12 +28,18 @@ export async function onRequestPost({ request, env, fetchImpl = fetch }) {
   const itemKey = String(body.itemKey || '').trim();
   const discountType = body.discountType === 'percent_off' ? 'percent_off' : 'fixed_amount';
   const product = products[itemKey];
+  const robot = !product ? lookupRobot(itemKey) : null;
+  const basePriceCents = product && typeof product.price === 'number'
+    ? product.price
+    : robot?.forSale && typeof robot.base === 'number'
+      ? robot.base * 100
+      : null;
   const catalogEntry = stripeCatalog[itemKey];
 
   if (!code || code.length < 3) {
     return Response.json({ error: 'Code must be at least 3 letters/numbers.' }, { status: 400, headers: adminHeaders() });
   }
-  if (!product || !catalogEntry || typeof product.price !== 'number' || product.price <= 0) {
+  if (!basePriceCents || !catalogEntry || basePriceCents <= 0) {
     return Response.json({ error: 'Select a priced product for this coupon code.' }, { status: 400, headers: adminHeaders() });
   }
 
@@ -46,20 +53,20 @@ export async function onRequestPost({ request, env, fetchImpl = fetch }) {
       return Response.json({ error: 'percentOff must be between 1 and 100.' }, { status: 400, headers: adminHeaders() });
     }
     percentOff = Math.round(pct * 100) / 100;
-    targetPriceCents = Math.max(0, product.price - Math.round((product.price * percentOff) / 100));
+    targetPriceCents = Math.max(0, basePriceCents - Math.round((basePriceCents * percentOff) / 100));
   } else {
     let off = Number.isInteger(body.amountOffCents) ? body.amountOffCents : Math.round(Number(body.amountOffDollars || 0) * 100);
     if ((!off || off <= 0) && body.targetPriceDollars !== undefined && body.targetPriceDollars !== '') {
       const target = Math.round(Number(body.targetPriceDollars) * 100);
-      if (Number.isFinite(target) && target >= 0 && target < product.price) {
-        off = product.price - target;
+      if (Number.isFinite(target) && target >= 0 && target < basePriceCents) {
+        off = basePriceCents - target;
       }
     }
-    if (!Number.isInteger(off) || off <= 0 || off > product.price) {
-      return Response.json({ error: `Discount must be between $0.01 and $${(product.price / 100).toFixed(2)}.` }, { status: 400, headers: adminHeaders() });
+    if (!Number.isInteger(off) || off <= 0 || off > basePriceCents) {
+      return Response.json({ error: `Discount must be between $0.01 and $${(basePriceCents / 100).toFixed(2)}.` }, { status: 400, headers: adminHeaders() });
     }
     amountOffCents = off;
-    targetPriceCents = product.price - off;
+    targetPriceCents = basePriceCents - off;
   }
 
   const maxRedemptions = body.maxRedemptions ? parseInt(body.maxRedemptions, 10) : null;

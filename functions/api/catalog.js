@@ -1,4 +1,4 @@
-import { DEFAULT_TAX_CODE, publicCatalogSnapshot } from '../_lib/catalog.mjs';
+import { DEFAULT_TAX_CODE, publicCatalogSnapshot, roboticsCatalogSnapshot } from '../_lib/catalog.mjs';
 import { isFreeShippingActive, parseAllowedCountries, stripeModeFromKey } from '../_lib/stripe.mjs';
 
 export function onRequestGet({ env }) {
@@ -21,6 +21,7 @@ export function onRequestGet({ env }) {
       checkoutConfigured: Boolean(stripeMode && env?.DB),
       stripeMode,
       products: publicCatalogSnapshot(),
+      robotics: roboticsCatalogSnapshot(),
     },
     {
       headers: {

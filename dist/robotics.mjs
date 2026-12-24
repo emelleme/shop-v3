@@ -1,19 +1,27 @@
 import {icon} from './icons.mjs';
-import {catalog,lookup,palette,finishes,start,design,clean,option,moduleOptions,labels,poses,quote,money,traits,phrases,tasks} from './robot-model.mjs';
+import {
+ catalog,lookup,palette,finishes,colorPresets,start,design,clean,option,moduleOptions,
+ labels,rp1Labels,isRp1,configuredDof,FLEET_TIERS,DEPOSIT_PER_UNIT_USD,
+ poses,quote,money,traits,phrases,tasks
+} from './robot-model.mjs';
 
 const $=s=>document.querySelector(s),$$=s=>Array.from(document.querySelectorAll(s));
 const rb=(a,k,t,cls='',attrs='')=>`<button type="button" data-robot="${a}" data-key="${k}" class="${cls}" ${attrs}>${t}</button>`;
 const pressed=b=>`aria-pressed="${!!b}"`;
 const mark=`<span class="checked">${icon('check',14)}</span>`;
-const key='steadwell.robots.local.v1',sessionKey='steadwell.connect.simulation';
+const key='steadwell.robots.local.v2',legacyKey='steadwell.robots.local.v1',sessionKey='steadwell.connect.simulation';
 const guest=start('roo');
-const partsIcons={brain:'chip',vision:'eye',tool:'layers',power:'power',finish:'palette',model:'bot',detail:'sparkle'};
-const stages=['Build','Purpose','Checkout'];
+const partsIcons={
+ model:'bot',finish:'palette',head:'bot',hands:'hand',stack:'layers',
+ vision:'eye',brain:'chip',power:'power',tool:'case',fleet:'users',detail:'sparkle'
+};
+
 function robotTile(p,active,esc){
  const img=p.file&&!p.thumb?icon('cube',35):`<img alt="" src="${p.thumb||'./models/'+p.id+'.png'}">`;
- return rb('pick-model',p.id,`<span class="model-img">${img}</span><b>${esc(p.name)}</b><span>${esc(p.type)}</span>${active?mark:''}`,'robot-tile',pressed(active));
+ const badge=p.forSale?`<span class="sale-pill">${p.shortName||p.name} · ${money(p.base)}</span>`:`<span>${esc(p.type)}</span>`;
+ return rb('pick-model',p.id,`<span class="model-img">${img}</span><b>${esc(p.shortName||p.name)}</b>${badge}${active?mark:''}`,'robot-tile'+(p.forSale?' for-sale':''),pressed(active));
 }
-// Files and their object URLs only live for the lifetime of this document.
+
 const thumbQueue=[];
 let thumbWorker=null;
 function makeThumbnails(models){
@@ -42,40 +50,80 @@ function makeThumbnails(models){
  thumbWorker.onerror=()=>{thumbQueue.length=0;finish();};
  next();
 }
+
 function editOption(r,k){
  const available=moduleOptions(r,k);
  if(available.length<2)return '';
  const cur=option(r,k);
- return available.map(([val,name,price,desc])=>rb('spec',k+'-'+val,`<span class="radio">${val===r[k]?icon('check',14):''}</span><span><b>${name}</b><small>${desc}</small></span><b class="cost">${price?'+'+money(price):'Included'}</b>`,'spec-row',pressed(val===cur[0]))).join('');
+ return available.map(([val,name,price,desc])=>rb('spec',k+'__'+val,`<span class="radio">${val===r[k]?icon('check',14):''}</span><span><b>${name}</b><small>${desc}</small></span><b class="cost">${price?'+'+money(price):'Included'}</b>`,'spec-row',pressed(val===cur[0]))).join('');
 }
-function finishPanel(r){
+
+function finishPanel(r,esc){
  const paints=Array.from(new Set([...(lookup(r.id).file?['Original']:[]),...finishes,r.paint]));
- return `<div class="paint-choice">${paints.map(p=>rb('paint',p,'','swatch',`style="--color:${palette[p]||'conic-gradient(#edf2ef,#59cfac,#3388ef,#9370ed,#ed87b3,#ffc52d,#edf2ef)'}" title="${p}" aria-label="${p} finish" ${pressed(p===r.paint)}`)).join('')}</div>
-   ${poses(r).length>1?`<div class="twocol row-head"><b>Pose</b><small>Preview only</small></div><div class="switch pose">${poses(r).map(v=>rb('pose',v,v,'',pressed(v===r.pose))).join('')}</div>`:''}`;
+ const rp=isRp1(r);
+ const presetsMarkup=rp?`<div class="twocol row-head"><b>Curated open-CAD liveries</b><small>Included</small></div>
+   <div class="preset-chips">${colorPresets.map(([label,p,t])=>rb('color-preset',`${p}__${t}`,`<span class="dual-dot" style="--c1:${palette[p]};--c2:${palette[t]}"></span>${esc(label)}`,'livery-chip',pressed(r.paint===p&&r.trim===t))).join('')}</div>`:'';
+ const shellSwatches=`<div class="twocol row-head"><b>${rp?'Body armor shell':'Body finish'}</b><small>${esc(r.paint)} · Included</small></div>
+   <div class="paint-choice">${paints.map(p=>rb('paint',p,'','swatch',`style="--color:${palette[p]||'conic-gradient(#edf2ef,#59cfac,#3388ef,#9370ed,#ed87b3,#ffc52d,#edf2ef)'}" title="${p} shell" aria-label="${p} shell finish" ${pressed(p===r.paint)}`)).join('')}</div>`;
+ const trimSwatches=rp?`<div class="twocol row-head"><b>ROMOMO joint flanges &amp; sole accent</b><small>${esc(r.trim)} · Included</small></div>
+   <div class="paint-choice">${finishes.map(t=>rb('trim',t,'','swatch',`style="--color:${palette[t]}" title="${t} accent trim" aria-label="${t} accent trim" ${pressed(t===r.trim)}`)).join('')}</div>
+   <div class="callsign-row"><label class="twocol row-head" for="r-callsign"><b>Custom 3D-printed chest callsign</b><small>Optional · Free</small></label>
+   <input id="r-callsign" maxlength="22" placeholder="e.g. ROBOTO-01, CSAIL-A, STEADWELL" value="${esc(r.callsign||'')}"></div>`:'';
+ const poseMarkup=poses(r).length>1?`<div class="twocol row-head"><b>3D studio pose</b><small>Live kinematics</small></div><div class="switch pose">${poses(r).map(v=>rb('pose',v,v,'',pressed(v===r.pose))).join('')}</div>`:'';
+ return presetsMarkup+shellSwatches+trimSwatches+poseMarkup;
 }
+
+function fleetPanel(r){
+ const q=quote(r);
+ const unitBtns=[1,2,3,4,5].map(n=>{
+  const pct=FLEET_TIERS[n];
+  return rb('qty',String(n),`<b>${n}</b><small>${pct?`−${pct}%`:'Single'}</small>`,'qty-btn',pressed(r.qty===n));
+ }).join('');
+ let mix='';
+ if(r.qty>1){
+  const steps=[];
+  for(let p=0;p<=r.qty;p++){
+   const stdCnt=r.qty-p;
+   const lbl=p===0?`All ${r.qty}× RP1`:p===r.qty?`All ${r.qty}× RP1 Pro`:`${stdCnt}× RP1 + ${p}× Pro`;
+   steps.push(rb('pro-mix',String(p),lbl,'livery-chip',pressed(q.proCount===p)));
+  }
+  mix=`<div class="twocol row-head"><b>Split RP1 &amp; RP1 Pro mix</b><small>Same −${q.tierPercent}% fleet tier</small></div>
+   <div class="preset-chips">${steps.join('')}</div>`;
+ }
+ return `<p class="smallrow fleet-lede">Multi-unit orders share one consolidated crated US customs &amp; freight booking — and you can freely mix RP1 (locomotion RL) with RP1 Pro (dexterous manipulation) at the same fleet discount tier.</p>
+  <div class="qty-grid" role="group" aria-label="Unit count">${unitBtns}</div>
+  ${mix}
+  ${q.discount>0?`<div class="fleet-saving-banner">${icon('truck',18)}<span><b>Saves ${money(q.discount)} (−${q.tierPercent}% fleet tier)</b> · Consolidated single-shipment US crated freight &amp; customs entry</span></div>`:''}`;
+}
+
 function detailsPanel(r){
  const custom=['mini','rover','quad'].includes(r.id);
  const choices=(k,name,list)=>`<div class="twocol row-head"><b>${name}</b></div><div class="switch pose">${list.map(([v,n])=>rb('trait',k+'-'+v,n,'',pressed(r[k]===v))).join('')}</div>`;
  return `${choices('body','Proportions',[['Regular','Regular'],['Round','Round'],['Tall','Tall']])}
    ${custom?choices('ears','Ears',[['none','None'],['pointed','Pointed'],['round','Round'],['long','Long'],['floppy','Floppy']])+choices('base','Movement',[['default','Original'],['wheels','Wheels'],['tracks','Tracks'],['legs','Legs']])+`<div class="example-list">${[['tail','Tail'],['screen','Screen'],['antenna','Antennas']].map(([v,n])=>rb('toggle-detail',v,icon(r[v]?'check':'plus',14)+n,'prompt-pill',pressed(r[v]))).join('')}</div>`:''}`;
 }
+
 function row(name,val){return `<div class="info-line"><span>${name}</span><b>${val}</b></div>`;}
 function group(k,label,choice,price,body,open){
  return `<section class="group robot-group ${open?'active':''}" id="r-${k}"><h2>
-  ${rb('group',k,`${icon(partsIcons[k],20)}<strong>${label}</strong><span class="summary">${choice}</span><b class="line-price">${price}</b>${icon('down',17)}`,'group-title',`aria-expanded="${open}"`)}
+  ${rb('group',k,`${icon(partsIcons[k]||'layers',20)}<strong>${label}</strong><span class="summary">${choice}</span><b class="line-price">${price}</b>${icon('down',17)}`,'group-title',`aria-expanded="${open}"`)}
  </h2>${open?`<div class="r-options">${body}</div>`:''}</section>`;
 }
+
 function buildList(search,r,esc){
  const q=search.trim().toLowerCase(),list=catalog.filter(p=>(p.name+' '+p.type).toLowerCase().includes(q));
  return list.length?list.map(p=>robotTile(p,p.id===r.id,esc)).join(''):'<p class="list-empty">No matching models. Try another name or type.</p>';
 }
+
 function extrasMarkup(r,groupKey){
- return Object.entries(labels).map(([k,n])=>{
+ const mapLabels=isRp1(r)?rp1Labels:labels;
+ return Object.entries(mapLabels).map(([k,n])=>{
   if(moduleOptions(r,k).length<2)return '';
   const a=option(r,k);
   return group(k,n,a[1],a[2]?'+'+money(a[2]):'Included',editOption(r,k),groupKey===k);
  }).join('');
 }
+
 function fileRequest(file){
  return file.slice(0,20).arrayBuffer().then(async buf=>{
   if(buf.byteLength<20)throw new Error('Short file');
@@ -86,12 +134,17 @@ function fileRequest(file){
   return true;
  });
 }
-export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,systemOn}){
- let active=false,custom=false,member=false,full=false,step=0,groupKey='model',libraryData=[],std=start(),concept=null,draft=phrases[0][1],stageApi=null,instance,serial=0,working=false,receipt=null;
+
+export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,systemOn,getCatalogState}){
+ let active=false,custom=false,member=false,full=false,step=0,groupKey='head',libraryData=[],std=start('rp1'),concept=null,draft=phrases[0][1],stageApi=null,instance,serial=0,working=false,receipt=null;
+ let paymentPlan='deposit',busyCheckout=false;
+ let rPromo=null,rPromoOpen=false,rPromoDraft='',rPromoErr='',rPromoBusy=false;
+ let poForm={name:'',email:'',organization:'',phone:'',targetDate:'',notes:''},poError='';
+
  const editing=()=>custom&&groupKey==='prompt'&&!!concept;
  try{member=sessionStorage.getItem(sessionKey)==='demo';}catch{}
  try{
-  const raw=JSON.parse(localStorage.getItem(key));
+  const raw=JSON.parse(localStorage.getItem(key)||localStorage.getItem(legacyKey));
   if(Array.isArray(raw))libraryData=raw.filter(i=>i?.data&&typeof i.name==='string'&&typeof i.id==='string'&&i.id.match(/^[a-zA-Z0-9-]+$/)).map(v=>({...v,data:clean(v.data)})).filter(i=>i.data);
  }catch{}
  const selected=()=>custom?member&&concept?concept:guest:std;
@@ -99,6 +152,13 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
  const saveRecords=next=>{try{localStorage.setItem(key,JSON.stringify(next.filter(i=>!lookup(i.data.id).file)));libraryData=next;counter();return true;}catch{toast('Unable to save this record. Check local browser storage.');return false;}};
  const visibleRecords=()=>libraryData.filter(v=>member||!v.data.custom);
  const counter=()=>{if(!active){updateCount();return;}const n=visibleRecords().length;$('#saved-count').textContent=n?'('+n+')':'';};
+
+ function effectivePromoDiscountDollars(q){
+   if(!rPromo||paymentPlan!=='full')return 0;
+   const d=Math.round((rPromo.discountCents||0)/100);
+   return Math.min(q.total,Math.max(0,d));
+ }
+
  function membership(){
   $('#connect-label').textContent=member?'Connected':'Connect';
   $('.heartbutton').classList.toggle('connected',member);
@@ -111,10 +171,10 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
  }
  function connect(){
    modal(icon('heart',24)+' HeartBadge Connect',`<div class="heart-hero"><span class="tag">${member?'Demo member':'Member access'}</span>
-     <h3>${member?'You’re connected':'Design a custom robot'}</h3>
-     <p>${member?'Your demo session lets you design, save and order custom robots on this browser.':'Describe your robot, explore the 3D concept and place a demo order. Standard models are open to everyone.'}</p></div>
-     <p class="smallrow">${icon('lock',16)}Simulated sign-in for this tab. No credentials or payments are needed. No HeartBadge account will be changed.</p>
-     ${member?rb('open-custom','','Open custom builder','primary wide'):rb('login','',icon('heart',18)+'Continue as demo member','primary wide')}
+     <h3>${member?'You’re connected':'Prompt-to-3D concept studio'}</h3>
+     <p>${member?'Your session lets you generate and save free-text 3D concept robots on this browser.':'RoboParty RP1 & RP1 Pro are open to configure and order immediately without an account. Connect a demo HeartBadge session to try the free-text concept generator.'}</p></div>
+     <p class="smallrow">${icon('lock',16)}Simulated sign-in for this tab. No credentials needed.</p>
+     ${member?rb('open-custom','','Open concept generator','primary wide'):rb('login','',icon('heart',18)+'Continue as demo member','primary wide')}
      ${!active?rb('sponsor-old','','Preview part sponsorship','secondary wide'):''}
      ${member?rb('logout','','Disconnect','secondary wide'):''}`);
  }
@@ -129,92 +189,286 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
    const toRobots=location.hash==='#robotics'||location.hash==='#robotics/custom';
    custom=location.hash==='#robotics/custom';
    if(toRobots&&!active)systemOn();
-   active=toRobots;step=0;groupKey=custom?'finish':'model';receipt=null;
+   active=toRobots;
+   if(step===3)receipt=null;
+   if(!active)step=0;
+   groupKey=custom?'finish':isRp1(std)?'finish':'model';
    $('#systemApp').hidden=active;$('#robotApp').hidden=!active;
    document.body.classList.toggle('robot-mode',active);
    $('[data-robot="systems"]').setAttribute('aria-pressed',!active);
    $('[data-robot="robotics"]').setAttribute('aria-pressed',active);
-   document.title=active?'Steadwell Robotics · '+(custom?'Custom robot':'Robot builder'):'Build your Steadwellian · Steadwell Solutions';
+   document.title=active?'Steadwell Robotics · '+(custom?'Custom concept':'Roboto 01 (RP1 & RP1 Pro)'):'Build your Steadwellian · Steadwell Solutions';
    counter();
    if(active)render(true);
    else{stageApi?.pause();++serial;}
  }
+
  async function draw(){
-   const r=selected(),n=++serial;
+   const r=selected(),n=++serial,m=lookup(r.id);
    $('#robot-stage').dataset.color=r.scene;
-   $('#robot-caption').innerHTML=`<span>${custom&&(!member||!concept)?'Custom example':esc(lookup(r.id).type)+' · 3D preview'}</span><strong>${esc(r.name)}</strong>`;
+   if(isRp1(r)&&(!custom||(member&&concept))){
+     const dof=configuredDof(r);
+     const headShort=r.head==='screen'?'2-DoF OLED Head':r.head==='perception'?'2-DoF VLA Head':'0-DoF Simple Head';
+     const handShort=r.hands==='rphand'?'5-Finger RP Hands':r.hands==='gripper'?'Force Grippers':'Impact Hands';
+     $('#robot-caption').innerHTML=`<span>FOR SALE NOW · OPEN-SOURCE HUMANOID${r.callsign?' · '+esc(r.callsign):''}</span>
+       <strong>${esc(m.name)}</strong>
+       <div class="stage-telemetry"><em>${dof.bodyDof}${dof.handDof?'+'+dof.handDof:''} DoF</em><em>1.35 m · 160 N·m</em><em>${esc(headShort)}</em><em>${esc(handShort)}</em></div>`;
+   }else{
+     $('#robot-caption').innerHTML=`<span>${custom&&(!member||!concept)?'Custom example':esc(m.type)+' · 3D preview'}</span><strong>${esc(r.name)}</strong>`;
+   }
    $('#robot-colors').innerHTML=colors.map(([name,c],i)=>rb('room',i,'','swatch',`style="--color:${c}" ${pressed(i===r.scene)} aria-label="${name} studio background" title="${name} background"`)).join('');
    try{
-    if(!instance){$('.load-state').textContent='Opening 3D studio…';instance=import('./viewer.mjs').then(m=>m.viewer($('#robot-stage')));}
+    if(!instance){$('.load-state').textContent='Opening 3D studio…';instance=import('./viewer.mjs').then(mod=>mod.viewer($('#robot-stage')));}
     stageApi=await instance;if(n!==serial||!active)return;await stageApi.show(r);
    }catch(e){$('.load-state').textContent='Unable to load the 3D studio. Reload to try again.';console.warn(e);}
  }
+
  function expand(on){
   full=on;
   $('#robot-stage').classList.toggle('expanded',on);
   $('.mast').inert=on;$('#robot-panel').inert=on;
   const btn=$('[data-robot="full"]');btn.innerHTML=icon(on?'close':'expand',22);btn.setAttribute('aria-label',on?'Close enlarged preview':'Expand 3D preview');btn.focus({preventScroll:true});
  }
+
+ function rp1HeroPicker(r){
+  const rpModels=[lookup('rp1'),lookup('rp1-pro')];
+  const cards=rpModels.map(m=>{
+   const on=r.id===m.id;
+   return rb('switch-edition',m.id,`<div class="rp-card-top"><span class="rp-thumb"><img alt="" src="./models/${m.id}.png"></span><span class="rp-badge">${m.id==='rp1-pro'?'Flagship Manipulation':'Open Locomotion Base'}</span>${on?mark:''}</div>
+     <div class="rp-card-body"><b>${esc(m.shortName)}</b><strong>${money(m.base)}</strong>
+     <small>${m.id==='rp1-pro'?'30 DoF · 7-DoF arms · Dual 5-finger RP Hands · 2-DoF OLED head · Orin NX 16GB':'24 DoF · 5-DoF arms · 160 N·m ROMOMO · 0-DoF simple head · RK3588S'}</small></div>`,'rp-edition-card',pressed(on));
+  }).join('');
+  const p=lookup(r.id);
+  const specGrid=p.specs?`<div class="rp-spec-pills">
+    <span><b>Height</b>${esc(p.specs.height)}</span>
+    <span><b>Actuators</b>${esc(p.specs.torque)}</span>
+    <span><b>Max speed</b>${esc(p.specs.speed)}</span>
+    <span><b>Power</b>${esc(p.specs.battery)}</span>
+    <span><b>Onboard</b>${esc(p.specs.compute)}</span>
+  </div>`:'';
+  return `<div class="rp-banner">
+    <div class="rp-banner-top">
+      <span class="live-dot-badge"><i class="live-dot"></i>For Sale Now · Q1 2027 Allocation</span>
+      <div class="rp-ext-links">
+        <a href="https://roboparty.com/products/RP1" target="_blank" rel="noopener">RP1 Specs ${icon('ext',13)}</a>
+        <a href="https://lab.roboparty.com/" target="_blank" rel="noopener">RoboParty Lab ${icon('ext',13)}</a>
+        <a href="https://github.com/Roboparty/RP1" target="_blank" rel="noopener">Open CAD ${icon('ext',13)}</a>
+      </div>
+    </div>
+    <p class="rp-subcopy">Full-stack open-source humanoid (CAD, 14 PCBs, ROMOMO actuators &amp; Party OS) — delivered turnkey in the US with customs clearance, 48-hr Steadwell joint burn-in, and offline CoRA / Keystone safety integration.</p>
+   </div>
+   <div class="rp-edition-grid" role="group" aria-label="Choose Roboto 01 edition">${cards}</div>
+   ${specGrid}
+   <div class="twocol catalog-link">${rb('browse','',icon('layout',16)+'Explore other robots ('+catalog.length+')','textlink')}${rb('import','','Import custom GLB','import-link')}</div>`;
+ }
+
  function initial(r){
-  const p=lookup(r.id),list=catalog.slice(0,3);
-  if(!list.includes(p))list.splice(2,1,p);
-  const tiles=`<div class="model-grid">${list.map(m=>robotTile(m,r.id===m.id,esc)).join('')}</div>
+  if(isRp1(r))return rp1HeroPicker(r);
+  const p=lookup(r.id),list=[lookup('rp1'),lookup('rp1-pro'),p];
+  const unique=[...new Map(list.map(x=>[x.id,x])).values()].slice(0,3);
+  if(unique.length<3)for(const m of catalog)if(!unique.includes(m)&&unique.length<3)unique.push(m);
+  const tiles=`<div class="model-grid">${unique.map(m=>robotTile(m,r.id===m.id,esc)).join('')}</div>
    <div class="twocol catalog-link">${rb('browse','',icon('layout',16)+'Browse all '+catalog.length+' models','textlink')}${rb('import','','Import GLBs','import-link')}</div>
    <p class="model-copy">${esc(p.title)}</p>`;
   return group('model','Body',esc(r.name),money(p.base),tiles,groupKey==='model');
  }
+
  function prompt(){
   return `<div class="designer">
     <label class="label" for="r-description">Describe your robot</label>
     <textarea id="r-description" rows="4" maxlength="400" placeholder="Describe the body, color, movement and special features you have in mind.">${esc(draft)}</textarea>
     <div class="example-list">${phrases.map(([name,p],i)=>rb('example',i,name,'prompt-pill',pressed(draft===p))).join('')}</div>
-    <p class="smallrow">${icon('sparkle',17)}<span>This demo assembles a 3D concept from familiar shapes, colors and parts. Your full description stays with the order.</span></p>
+    <p class="smallrow">${icon('sparkle',17)}<span>This generator assembles a 3D concept from open shapes, colors and parts — including custom RP1 humanoids.</span></p>
     ${concept?'<p class="smallrow">Generating a new preview replaces your current shape, finish and part choices.</p>':''}
   </div>`;
  }
+
  function buildScreen(r){
-  const top=`<h1>Steadwell Robotics</h1>
-    <div class="switch ways">${rb('standard','',icon('bot',18)+'Standard','',pressed(!custom))}${rb('custom','',icon('heart',17)+'Custom','',pressed(custom))}</div>`;
+  const rp=isRp1(r)&&!custom;
+  const top=`<div class="twocol heading"><h1>${rp?'Roboto 01 Humanoid':'Steadwell Robotics'}</h1>${rp?'<span class="tag sale-tag">From $45,000</span>':''}</div>
+    <div class="switch ways">${rb('standard','',icon('bot',18)+'Lineup & RP1','',pressed(!custom))}${rb('custom','',icon('heart',17)+'Prompt Studio','',pressed(custom))}</div>`;
   if(locked())return top+`<div class="gate">
     <div class="gate-stamp">${icon('lock',18)} HeartBadge members</div>
-    <h2>What would you build?</h2><p>Start with a description and watch a 3D concept take shape. Try Roo Roo’s articulated design or invent your own companion.</p>
-    <blockquote>“A bright yellow kangaroo with blue ears, a chest display and a backpack to greet visitors.”</blockquote>
+    <h2>What would you build?</h2><p>Start with a description and watch a 3D concept take shape. Standard RoboParty RP1 &amp; RP1 Pro humanoids are open to everyone under Lineup &amp; RP1.</p>
+    <blockquote>“A graphite RP1 Pro humanoid with coral accents, OLED screen head and 5-finger hands for greeting visitors.”</blockquote>
     <p class="smallrow">Test it with a demo membership. No email, wallet or payment required.</p></div>`;
   if(custom&&!concept)return top+prompt();
   if(editing())return top+`<div class="twocol edit-header"><b>Edit your design</b>${rb('edit-prompt','','Cancel edits','textlink')}</div>`+prompt();
+
   const model=custom?`<div class="idea-box"><div class="twocol"><b>${icon('sparkle',17)} ${esc(r.name)}</b>${rb('edit-prompt','','Edit description','textlink')}</div>
     <p>${esc(traits(r).join(' · '))}</p></div>`:initial(r);
   const portion=custom&&['mini','quad','rover','duck','roo'].includes(r.id)?group('detail','Shape',r.body,'',detailsPanel(r),groupKey==='detail'):'';
-  const looks=group('finish',poses(r).length>1?'Finish & pose':'Finish',r.paint+(poses(r).length>1?' · '+r.pose:''),'',finishPanel(r),groupKey==='finish');
-  return top+`<div class="r-groups">${model}${custom?portion+looks:''}${extrasMarkup(r,groupKey)}${!custom?looks:''}</div>
-   <div class="robot-note">${custom?rb('export','',icon('cube',16)+'Download 3D concept (.glb)','textlink'):rb('browse','',icon('layout',16)+'Open model catalog','textlink')}
-   <p class="smallrow">${custom?'Shape and module placement are illustrative. An engineer would confirm the final design and quote.':'Sample configurations and prices for testing. Hardware compatibility and availability require review.'}</p></div>`;
- }
- function taskScreen(r){
-  return `<h1>What’s your robot’s job?</h1><p class="lede">Choose a purpose to include with the build. You can also describe a specific task below.</p>
-    <div class="goals">${tasks.map(([id,label,desc],i)=>rb('task',id,icon(['users','bot','eye','wave','layers'][i],20)+`<span><b>${label}</b>${r.task===id?`<small>${desc}</small>`:''}</span>${r.task===id?mark:'<span class="radio"></span>'}`,'goal',pressed(r.task===id))).join('')}</div>
-    <label for="r-notes" class="label">Task details <span>Optional</span></label>
-    <textarea rows="3" maxlength="240" id="r-notes" placeholder="Greet visitors at our booth and help them find the right demo.">${esc(r.purpose)}</textarea>
-    <p class="smallrow">${icon('info',16)}Your purpose is part of the design brief. It won’t program or control a real robot.</p>`;
- }
- function review(r){
+  const finishSummary=isRp1(r)?`${r.paint} / ${r.trim} · ${r.pose}`:r.paint+(poses(r).length>1?' · '+r.pose:'');
+  const looks=group('finish',isRp1(r)?'Colorway & pose':(poses(r).length>1?'Finish & pose':'Finish'),finishSummary,'Included',finishPanel(r,esc),groupKey==='finish');
+  const fleet=rp?(()=>{
    const q=quote(r);
-   return `<div class="twocol heading"><h1>Review your robot</h1><span class="tag">Demo only</span></div>
+   const sum=r.qty===1?'1 unit':`${r.qty} units (−${q.tierPercent}%)`;
+   return group('fleet','Fleet units & mix',sum,q.discount>0?'−'+money(q.discount):'1–5+ units',fleetPanel(r),groupKey==='fleet');
+  })():'';
+
+  return top+(rp?model:'')+`<div class="r-groups">${rp?'':model}${custom?portion+looks:''}${rp?looks:''}${extrasMarkup(r,groupKey)}${!custom&&!rp?looks:''}${fleet}</div>
+   <div class="robot-note">
+     <div class="twocol">${isRp1(r)||custom?rb('export','',icon('cube',16)+'Export configured 3D (.glb)','textlink'):rb('browse','',icon('layout',16)+'Open model catalog','textlink')}
+     ${rp?rb('download-brief','','Download spec brief (.txt)','import-link'):''}</div>
+     <p class="smallrow">${rp?'100% open-source mechanical STEP/CAD, schematics & Party OS included. Custom shell colors & heads are fabricated and bench-calibrated to order.':'Concept configuration for preview and exploration.'}</p>
+   </div>`;
+ }
+
+ function taskScreen(r){
+  const rp=isRp1(r);
+  return `<h1>${rp?'Mission & deployment profile':'What’s your robot’s job?'}</h1>
+    <p class="lede">${rp?'Tell our robotics engineers how you plan to deploy Roboto 01 so we pre-flash the right Party OS policies, ROS 2 drivers, and Keystone safety bounds during 48-hour burn-in.':'Choose a purpose to include with the build. You can also describe a specific task below.'}</p>
+    <div class="goals">${tasks.map(([id,label,desc],i)=>rb('task',id,icon(['users','chip','hand','eye','wave','layers'][i]||'bot',20)+`<span><b>${label}</b>${r.task===id?`<small>${desc}</small>`:''}</span>${r.task===id?mark:'<span class="radio"></span>'}`,'goal',pressed(r.task===id))).join('')}</div>
+    <label for="r-notes" class="label">${rp?'Lab, venue or custom CAD notes':'Task details'} <span>Optional</span></label>
+    <textarea rows="3" maxlength="240" id="r-notes" placeholder="${rp?'e.g. University RL & manipulation lab — need Isaac Lab + ROS 2 Jazzy pre-verified and custom lab logo on chest shell.':'Greet visitors at our booth and help them find the right demo.'}">${esc(r.purpose)}</textarea>
+    <p class="smallrow">${icon('info',16)}${rp?'Included on your Steadwell build ticket and factory calibration checklist.':'Your purpose is saved as part of your build brief.'}</p>`;
+ }
+
+ function rp1PromoMarkup(r){
+  if(paymentPlan!=='full')return '';
+  const m=lookup(r.id);
+  if(rPromo){
+   return `<div class="promo-slot"><div class="promo-applied"><span><b>${esc(rPromo.code)}</b> · −${money(Math.round(rPromo.discountCents/100))}</span>${rb('r-promo-remove','','Remove','textlink')}</div></div>`;
+  }
+  if(!rPromoOpen){
+   return `<div class="promo-slot">${rb('r-promo-open','','Have an institutional or founder promo code?','promo-trigger')}</div>`;
+  }
+  return `<div class="promo-slot"><form class="promo-form" id="r-promo-form">
+   <input class="promo-input" id="r-promo-input" value="${esc(rPromoDraft)}" maxlength="40" placeholder="Promo code for ${esc(m.shortName)}" ${rPromoBusy?'disabled':''}>
+   <button type="submit" class="promo-apply" ${rPromoBusy?'disabled':''}>${rPromoBusy?'Checking…':'Apply'}</button>
+   ${rb('r-promo-close','','Cancel','promo-cancel')}
+  </form>${rPromoErr?`<div class="promo-err" role="alert">${esc(rPromoErr)}</div>`:''}</div>`;
+ }
+
+ function commercialReview(r){
+  const q=quote(r),m=lookup(r.id),dof=configuredDof(r);
+  const catState=getCatalogState?getCatalogState():{};
+  const promoDollars=effectivePromoDiscountDollars(q);
+  const netTurnkey=Math.max(0,q.total-promoDollars);
+  const tagTxt=catState.stripeMode==='test'?'Stripe Test Mode':'Turnkey US Sale';
+  const balanceAfterDeposit=Math.max(0,q.total-q.depositTotal);
+
+  return `<div class="twocol heading"><h1>Order ${esc(m.shortName)}</h1><span class="tag sale-tag">${tagTxt}</span></div>
+   <div class="rp-manifest">
+     <div class="rp-manifest-head">
+       <div class="rp-manifest-title">
+         <span class="dual-dot lg" style="--c1:${palette[r.paint]};--c2:${palette[r.trim]}"></span>
+         <div>
+           <b>${esc(m.name)}${r.callsign?` · “${esc(r.callsign)}”`:''}</b>
+           <small>${dof.bodyDof} body DoF${dof.handDof?` + ${dof.handDof}-axis hands`:''} · ${r.qty>1?`${r.qty}-unit fleet (${q.rp1Count?q.rp1Count+'× RP1':''}${q.rp1Count&&q.proCount?' + ':''}${q.proCount?q.proCount+'× RP1 Pro':''})`:'Single turnkey unit'}</small>
+         </div>
+       </div>
+       ${rb('step',0,'Edit build','textlink')}
+     </div>
+     <div class="rp-manifest-actions">
+       ${rb('export','',icon('cube',15)+'Download 3D (.glb)','textlink')}
+       ${rb('download-brief','',icon('copy',15)+'Download BOM brief','textlink')}
+     </div>
+   </div>
+
+   <div class="estimate rp-estimate">
+     ${q.lines.map(([label,value,amount])=>`<div class="${amount<0?'discount-line':''}"><span>${label}</span><b>${esc(value)}</b><strong>${amount===0?'Included':money(amount)}</strong></div>`).join('')}
+     ${promoDollars>0?`<div class="discount-line"><span>Promo</span><b>${esc(rPromo.code)}</b><strong>−${money(promoDollars)}</strong></div>`:''}
+     <div class="total-line"><span>Turnkey total</span><b>US customs, crated freight &amp; 48-hr burn-in included</b><strong>${money(netTurnkey)}</strong></div>
+   </div>
+   ${rp1PromoMarkup(r)}
+
+   ${r.task||r.purpose?`<div class="twocol purpose-line"><b>${esc(tasks.find(t=>t[0]===r.task)?.[1]||'Deployment brief')}</b>${rb('step',1,'Edit','textlink')}</div>${r.purpose?`<p class="model-copy">${esc(r.purpose)}</p>`:''}`:''}
+
+   <div class="rp-roadmap">
+     <b>Turnkey delivery &amp; calibration timeline</b>
+     <ol class="rp-steps">
+       <li><strong>1. Allocation &amp; Open-CAD Lock</strong><span>Reserves your ${esc(r.paint)}/${esc(r.trim)} shell livery, ${r.head} head &amp; ${r.hands==='rphand'?'5-finger RP Hands':r.hands} BOM.</span></li>
+       <li><strong>2. Factory Build Window</strong><span>First single-unit builds ready mid/late Q1 2027; multi-unit fleets follow +4–6 weeks.</span></li>
+       <li><strong>3. Steadwell 48-Hr US Burn-In</strong><span>US import duties &amp; battery hazmat cleared, ROMOMO joints calibrated, Party OS + CoRA verified.</span></li>
+       <li><strong>4. Consolidated Crated Delivery</strong><span>${r.qty>1?`Single consolidated ${r.qty}-unit crated shipment to your door`:'Crated delivery to your US facility'} + commissioning call.</span></li>
+     </ol>
+   </div>
+
+   <h3>Choose how to order</h3>
+   <div class="pay-cards" role="group" aria-label="Payment plan">
+     ${rb('pay-plan','deposit',`<span class="radio">${paymentPlan==='deposit'?icon('check',14):''}</span>
+       <div><div class="twocol"><b>Reserve Q1 2027 Build Slot</b><strong class="plan-amt">${money(q.depositTotal)} today</strong></div>
+       <small>${money(DEPOSIT_PER_UNIT_USD)}/unit refundable deposit via Stripe Checkout · Credited 100% toward ${money(q.total)} turnkey total (${money(balanceAfterDeposit)} balance due before US dispatch).</small></div>`,'pay-card',pressed(paymentPlan==='deposit'))}
+     ${rb('pay-plan','full',`<span class="radio">${paymentPlan==='full'?icon('check',14):''}</span>
+       <div><div class="twocol"><b>Pay Full Turnkey Total</b><strong class="plan-amt">${money(netTurnkey)}</strong></div>
+       <small>Complete payment now via Stripe Checkout · Priority Q1 2027 build queue &amp; consolidated crated US delivery included.</small></div>`,'pay-card',pressed(paymentPlan==='full'))}
+     ${rb('pay-plan','po',`<span class="radio">${paymentPlan==='po'?icon('check',14):''}</span>
+       <div><div class="twocol"><b>University / Enterprise PO &amp; Wire</b><strong class="plan-amt">Formal Quote</strong></div>
+       <small>Receive an official Steadwell Robotics quotation for purchase orders, wire/ACH, or custom target delivery dates.</small></div>`,'pay-card',pressed(paymentPlan==='po'))}
+   </div>
+
+   ${paymentPlan==='po'?`<div class="po-box">
+     <div class="po-grid">
+       <div><label class="label" for="po-name">Your name *</label><input id="po-name" maxlength="100" placeholder="Dr. Maya Lin" value="${esc(poForm.name)}"></div>
+       <div><label class="label" for="po-email">Work / university email *</label><input id="po-email" type="email" maxlength="140" placeholder="mlin@university.edu" value="${esc(poForm.email)}"></div>
+       <div><label class="label" for="po-org">Organization / lab</label><input id="po-org" maxlength="120" placeholder="Embodied AI Lab" value="${esc(poForm.organization)}"></div>
+       <div><label class="label" for="po-date">Target delivery date <span>Optional</span></label><input id="po-date" maxlength="70" placeholder="e.g. ICRA May 2027 — build schedule backward" value="${esc(poForm.targetDate)}"></div>
+     </div>
+     <label class="label" for="po-notes">Procurement or shipping notes <span>Optional</span></label>
+     <textarea id="po-notes" rows="2" maxlength="320" placeholder="DAP door freight, tax-exempt certificate, or mixed RP1 / RP1 Pro split adjustments before production lock.">${esc(poForm.notes)}</textarea>
+     ${poError?`<div class="promo-err" role="alert">${esc(poError)}</div>`:''}
+   </div>`:`<p class="smallrow">${icon('lock',15)}Processed securely by Stripe · US shipping address &amp; automatic tax calculated at checkout. You can adjust RP1 / RP1 Pro fleet split before production lock.</p>`}`;
+ }
+
+ function review(r){
+   if(lookup(r.id)?.forSale&&!r.custom)return commercialReview(r);
+   const q=quote(r);
+   return `<div class="twocol heading"><h1>Review your robot</h1><span class="tag">Concept preview</span></div>
     <div class="idea-box"><div class="twocol"><b>${icon('bot',19)} ${esc(r.name)}</b>${rb('step',0,'Edit build','textlink')}</div>
-    <p>${r.custom?esc(r.prompt):'Standard model · '+esc(lookup(r.id).type)}</p>
-    ${r.custom?rb('export','',icon('cube',15)+'Download 3D concept','textlink'):''}</div>
+    <p>${r.custom?esc(r.prompt):'Concept model · '+esc(lookup(r.id).type)}</p>
+    ${r.custom||isRp1(r)?rb('export','',icon('cube',15)+'Download 3D concept','textlink'):''}</div>
     <div class="estimate">${q.lines.map(([label,value,amount])=>`<div><span>${label}</span><b>${esc(value)}</b><strong>${amount===0?'Included':money(amount)}</strong></div>`).join('')}</div>
     <div class="twocol purpose-line"><b>${esc(tasks.find(t=>t[0]===r.task)?.[1]||'Purpose')}</b>${rb('step',1,'Edit purpose','textlink')}</div>
     ${r.purpose?`<p class="model-copy">${esc(r.purpose)}</p>`:''}
     ${r.custom?`<div class="member-line">${icon('heart',18)}Connected as a demo HeartBadge member</div>`:''}
-    <p class="smallrow">${icon('info',16)}This creates a demo order on this browser. Prices are illustrative, before tax and shipping. No payment, manufacturing request or delivery will be triggered.</p>`;
+    <p class="smallrow">${icon('info',16)}This concept model saves a local preview order on this browser. Switch to Roboto 01 (RP1 or RP1 Pro) for live commercial orders.</p>`;
  }
+
  function doneScreen(r){
-   return `<div class="done-screen"><span class="big-check">${icon('check',30)}</span><h1>Demo order created</h1><p class="lede">Your ${esc(r.name)} configuration is saved ${lookup(r.id).file?'until you reload this tab':'on this browser'}. No payment was taken or order sent.</p>
-    <div class="estimate">${row('Demo order',esc(receipt.id))}${row('Robot',esc(r.name))}${row('Type',r.custom?'Custom · HeartBadge':'Standard')}${row('Sample subtotal',money(quote(r).total))}</div>
-    ${rb('download-brief','','Download order summary','secondary wide')}${r.custom?rb('export','',icon('cube',18)+'Download 3D concept','secondary wide'):''}
+   const isPo=receipt?.poQuote;
+   const q=quote(r);
+   return `<div class="done-screen"><span class="big-check">${icon('check',30)}</span>
+    <h1>${isPo?'Formal quotation registered':'Concept order saved'}</h1>
+    <p class="lede">${isPo?`Reference <b>${esc(receipt.id)}</b> is logged${receipt.persisted?' with Steadwell Robotics':''}. Download your itemized specification &amp; wire/PO brief below.`:`Your ${esc(r.name)} configuration is saved ${lookup(r.id).file?'until you reload this tab':'on this browser'}.`}</p>
+    <div class="estimate">
+      ${row(isPo?'Quote reference':'Reference',esc(receipt.id))}
+      ${row('Platform',esc(lookup(r.id).name))}
+      ${isPo?row('Organization',esc([receipt.po?.name,receipt.po?.organization].filter(Boolean).join(' · '))):row('Type',r.custom?'Custom · HeartBadge':'Concept')}
+      ${isPo&&receipt.po?.targetDate?row('Target window',esc(receipt.po.targetDate)):''}
+      ${row(isPo?'Turnkey total':'Sample subtotal',money(q.total))}
+      ${isPo?row('Slot deposit option',money(q.depositTotal)+' ('+money(DEPOSIT_PER_UNIT_USD)+'/unit)'):''}
+    </div>
+    ${rb('download-brief','',isPo?'Download formal PO & BOM brief (.txt)':'Download order summary','primary wide')}
+    ${isRp1(r)||r.custom?rb('export','',icon('cube',18)+'Download configured 3D (.glb)','secondary wide'):''}
     ${rb('library','','View saved builds','textlink guide')}</div>`;
  }
+
+ function footerTotals(r,q){
+   if(locked())return rb('connect','',icon('heart',19)+'Connect with HeartBadge','primary wide');
+   if(custom&&(!concept||editing())){
+     return rb('generate','',icon('sparkle',20)+(concept?'Generate new preview':'Generate 3D preview'),'primary wide',draft.trim()&&draft.trim()!==concept?.prompt?'':'disabled');
+   }
+   const commercial=Boolean(lookup(r.id)?.forSale&&!r.custom);
+   if(step===3){
+     return `<div class="sum" aria-live="polite"><small>Status</small><strong>${receipt?.poQuote?'Quoted':'Saved'}</strong><span>${esc(receipt?.id||'Ready')}</span></div>${rb('next','','Configure another','primary')}`;
+   }
+   if(commercial&&step===2){
+     const promoDollars=effectivePromoDiscountDollars(q);
+     const netTurnkey=Math.max(0,q.total-promoDollars);
+     if(paymentPlan==='deposit'){
+       return `<div class="sum" aria-live="polite"><small>Slot deposit due today</small><strong>${money(q.depositTotal)}</strong><span>Turnkey total ${money(q.total)} · Credited 100%</span></div>${rb('next','',busyCheckout?'Redirecting…':`Reserve slot · ${money(q.depositTotal)}`,'primary',busyCheckout?'disabled':'')}`;
+     }
+     if(paymentPlan==='full'){
+       return `<div class="sum" aria-live="polite"><small>Turnkey total</small><strong>${money(netTurnkey)}</strong><span>${q.discount>0?`Includes −${q.tierPercent}% fleet tier`:'Customs & 48-hr burn-in included'}</span></div>${rb('next','',busyCheckout?'Redirecting…':'Proceed to checkout','primary',busyCheckout?'disabled':'')}`;
+     }
+     return `<div class="sum" aria-live="polite"><small>Quoted turnkey total</small><strong>${money(q.total)}</strong><span>PO / Wire · Consolidated freight</span></div>${rb('next','',busyCheckout?'Submitting…':'Request formal PO quote','primary',busyCheckout?'disabled':'')}`;
+   }
+   const btnText=step===2?'Save concept order':step===1?(commercial?'Proceed to order':'Review robot'):'Choose mission';
+   const subLabel=commercial?(r.qty>1?`${r.qty}-unit fleet (−${q.tierPercent}%)`:`Or ${money(DEPOSIT_PER_UNIT_USD)} slot deposit`):'Concept estimate';
+   return `<div class="sum" aria-live="polite"><small>${commercial?'Turnkey price':'Concept subtotal'}</small><strong>${money(q.total)}</strong><span>${subLabel}</span></div>${rb('next','',btnText,'primary')}`;
+ }
+
  function render(reset=false){
    if(!active)return;
    if(locked()||custom&&!concept)step=0;
@@ -225,14 +479,12 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
    });
    $('#r-flow .save-icon').disabled=custom&&(!concept||editing());
    $('#r-page').innerHTML=[buildScreen,taskScreen,review,doneScreen][step](r);
-   const buttons=step===3?'Build another robot':step===2?'Place demo order':step===1?'Review robot':'Choose purpose';
-   $('#r-total').innerHTML=locked()?rb('connect','',icon('heart',19)+'Connect with HeartBadge','primary wide'):custom&&(!concept||editing())?
-    rb('generate','',icon('sparkle',20)+(concept?'Generate new preview':'Generate 3D preview'),'primary wide',draft.trim()&&draft.trim()!==concept?.prompt?'':'disabled'):
-     `<div class="sum" aria-live="polite"><small>${step===3?'Status':'Demo subtotal'}</small><strong>${step===3?'Saved':money(q.total)}</strong><span>${step===3?(lookup(r.id).file?'This tab only':'This browser only'):'Sample prices only'}</span></div>${rb('next','',buttons,'primary')}`;
+   $('#r-total').innerHTML=footerTotals(r,q);
    if(reset)$('#r-scroll').scrollTop=0;
    if(focus)$$('[data-robot]').find(b=>b.dataset.robot===focus&&b.dataset.key===prev&&!b.disabled)?.focus({preventScroll:true});
    draw();
  }
+
  function showGroup(k){
    groupKey=groupKey===k?'':k;render();
    const a=$('#r-'+k),b=$('#r-scroll');
@@ -242,18 +494,18 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
    }
  }
  function browse(){
-   modal('Robot catalog',`<p>Sample bodies for exploring the builder. Import self-contained GLB models to try your own lineup.</p>
-     <label class="label" for="r-search">Find a model</label><input id="r-search" type="search" placeholder="Search by name or type">
+   modal('Steadwell Robotics Lineup',`<p>Order open-source RoboParty RP1 &amp; RP1 Pro humanoids today, or explore Steadwell’s companion &amp; concept robots.</p>
+     <label class="label" for="r-search">Find a model</label><input id="r-search" type="search" placeholder="Search RP1, humanoid, QUACK, rover…">
      <div id="catalog-grid" class="model-grid">${buildList('',std,esc)}</div>
-     ${rb('import','',icon('plus',17)+'Import GLB files','secondary wide')}
-     <p class="smallrow">Local files stay in this tab and disappear on reload. No files are uploaded.</p>`);
+     ${rb('import','',icon('plus',17)+'Import custom GLB files','secondary wide')}
+     <p class="smallrow">Local GLB files stay in this browser tab and are never uploaded.</p>`);
    $('#dialog').classList.add('catalog-dialog');
  }
  function importFiles(){
-   modal('Import robot models',`<p>Choose one or more self-contained GLB files. Each model becomes a selectable body in this tab. Imported bodies use quote-based pricing.</p>
+   modal('Import robot models',`<p>Choose one or more self-contained GLB 2.0 files to inspect in the 3D studio.</p>
      <label for="r-files" class="label">GLB models</label><input id="r-files" type="file" accept=".glb,model/gltf-binary" multiple>
-     <p class="smallrow">Use uncompressed GLB 2.0 files with embedded textures and geometry. These files stay on this device. Reloading the tab clears the models.</p>
-     <div id="r-import-status" role="status"></div>${rb('browse','','View catalog','secondary wide')}`);
+     <p class="smallrow">Use uncompressed GLB 2.0 files with embedded geometry. Reloading clears local files.</p>
+     <div id="r-import-status" role="status"></div>${rb('browse','','View lineup','secondary wide')}`);
  }
  async function importModels(files){
    const status=$('#r-import-status'),added=[];let count=0,first=null;
@@ -264,7 +516,7 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
      await fileRequest(file);
      const name=file.name.replace(/\.glb$/i,'').slice(0,48);
      const id='file-'+Date.now().toString(36)+'-'+catalog.length;
-     catalog.push({id,name,file,type:'Imported',title:'Local model. Select Original under Finish to keep the imported materials. Pricing by quote.',form:'import',paint:'Original',base:null});first||=id;count++;added.push(lookup(id));
+     catalog.push({id,name,file,type:'Imported',title:'Local model. Select Original under Finish to keep imported materials. Pricing by quote.',form:'import',paint:'Original',base:null});first||=id;count++;added.push(lookup(id));
     }catch{}
    }
    if(!count){status.textContent='No compatible models found. Choose an uncompressed, self-contained GLB.';return;}
@@ -272,62 +524,165 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
    if(!status.isConnected||!$('#dialog').open||!active||custom)return;
    std=start(first);groupKey='model';render(true);browse();
    $('#modal-alert').textContent=`${count} model${count===1?'':'s'} added to this tab.${count<files.length?' Some files were unsupported.':''}`;
-   const grid=$('#catalog-grid'),selected=grid.querySelector('[aria-pressed="true"]');
-   if(selected)grid.scrollTop=selected.getBoundingClientRect().top-grid.getBoundingClientRect().top-3;
+   const grid=$('#catalog-grid'),sel=grid.querySelector('[aria-pressed="true"]');
+   if(sel)grid.scrollTop=sel.getBoundingClientRect().top-grid.getBoundingClientRect().top-3;
  }
  function fileSave(bytes,name,type){
    const uri=URL.createObjectURL(new Blob([bytes],{type}));
    const link=document.createElement('a');link.href=uri;link.download=name;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(uri),30000);
  }
  function brief(r,id){
-   const q=quote(r);
-   return ['Steadwell Robotics','Demo order '+id,'',r.custom?'Custom · simulated HeartBadge member':'Standard',r.name,r.prompt,'',...q.lines.map(([key,name,amt])=>[key,name,amt===0?'Included':money(amt)].join('  ·  ')),'','Purpose',tasks.find(t=>t[0]===r.task)?.[1]||'Unspecified',r.purpose,'','Demo subtotal  '+money(q.total),'Illustrative prices before tax and shipping. No payment, manufacturing request or shipment.','The preview is a visual concept. The final design, compatibility and price need engineering review.'].join('\n');
+   const q=quote(r),m=lookup(r.id),commercial=Boolean(m?.forSale&&!r.custom);
+   const lines=[
+    'STEADWELL ROBOTICS × ROBOPARTY OPEN-SOURCE HUMANOID BRIEF',
+    (commercial?'Reference: ':'Concept ID: ')+id,
+    'Generated: '+new Date().toISOString(),
+    '',
+    'Platform: '+m.name+(r.callsign?` ("${r.callsign}")`:''),
+    commercial?'Upstream ecosystem: https://roboparty.com/products/RP1 · https://lab.roboparty.com/':'Mode: Concept preview',
+    r.prompt?'Prompt: '+r.prompt:'',
+    '',
+    'CONFIGURATION & PRICING',
+    ...q.lines.map(([k,name,amt])=>`  • ${k}: ${name}  [${amt===0?'Included':money(amt)}]`),
+    '',
+    'Turnkey Total: '+money(q.total)+(commercial?` (or ${money(q.depositTotal)} Q1 2027 Build Slot Deposit)`:''),
+    '',
+    'DEPLOYMENT BRIEF',
+    '  Mission: '+(tasks.find(t=>t[0]===r.task)?.[1]||'General robotics R&D'),
+    r.purpose?'  Notes: '+r.purpose:'',
+   ];
+   if(receipt?.po){
+     lines.push('','PROCUREMENT CONTACT',`  Contact: ${receipt.po.name} <${receipt.po.email}>`,receipt.po.organization?`  Organization: ${receipt.po.organization}`:'',receipt.po.targetDate?`  Target delivery window: ${receipt.po.targetDate}`:'',receipt.po.notes?`  Notes: ${receipt.po.notes}`:'');
+   }
+   lines.push('',commercial?'Includes US customs entry, battery hazmat clearance, consolidated crated freight, and 48-hour Steadwell ROMOMO joint & Party OS calibration.':'Concept estimate for local design exploration.');
+   return lines.filter(x=>x!==undefined).join('\n');
  }
+
  async function exportGlb(b){
-   if(!member||!custom||!concept||working)return;
-   working=true;const text=b.innerHTML;b.disabled=true;b.textContent='Preparing model…';
+   const r=clean(selected());
+   if(!r||(!isRp1(r)&&(!member||!custom||!concept))||working)return;
+   working=true;const text=b.innerHTML;b.disabled=true;b.textContent='Preparing 3D GLB…';
    try{
-     const r=clean(concept);
      const bytes=await (await import('./viewer.mjs')).exportMesh(r);
-     if(member&&custom)fileSave(bytes,(r.name.replace(/[^a-zA-Z0-9_-]+/g,'-')||'Steadwell')+'-concept.glb','model/gltf-binary');
-   }catch(e){toast('Could not export this concept. Save the build to keep your design.');console.warn(e);}
+     const slug=((r.callsign||lookup(r.id).shortName||r.name).replace(/[^a-zA-Z0-9_-]+/g,'-')||'Steadwell-RP1');
+     fileSave(bytes,`${slug}-configured.glb`,'model/gltf-binary');
+   }catch(e){toast('Could not export this 3D model.');console.warn(e);}
    finally{working=false;b.disabled=false;b.innerHTML=text;}
  }
+
  function saveRobot(){
    if(locked()||custom&&!concept)return;
    const r=selected();
    if(lookup(r.id).file){
-      modal('Local model',`<p>Imported models are available for this tab only. Download the parts list to keep your selections.</p>${rb('download-brief','','Download parts list','primary wide')}`);return;
+     modal('Local model',`<p>Imported models live in this tab only. Download the BOM brief to save your configuration.</p>${rb('download-brief','','Download BOM brief','primary wide')}`);return;
    }
-   modal('Save robot build',`<p>Keep your part choices and description on this browser. You’ll need the demo membership to reopen custom builds.</p>
-   <form id="save-robot"><label class="label" for="robot-name">Build name</label><input id="robot-name" required maxlength="55" value="${esc(r.name)}"><button type="submit" class="primary wide">Save build</button></form>`);
+   const defaultName=isRp1(r)?`${lookup(r.id).shortName} (${r.paint}/${r.trim}${r.qty>1?' ×'+r.qty:''})`:r.name;
+   modal('Save robot configuration',`<p>Save your colorway, modular parts and deployment notes on this browser.</p>
+   <form id="save-robot"><label class="label" for="robot-name">Configuration name</label><input id="robot-name" required maxlength="55" value="${esc(defaultName)}"><button type="submit" class="primary wide">Save configuration</button></form>`);
    $('#robot-name').select();
  }
+
  function library(){
    const list=visibleRecords();
-   modal('Saved robots',`<p>Builds and demo orders on this browser.</p>
+   modal('Saved robots & quotes',`<p>Configurations and quotes saved on this browser.</p>
     ${list.length?list.map(v=>`<div class="bookmark-row">
-    ${rb('load',v.id,`${icon(v.data.custom?'heart':'bot',21)}<span><b>${esc(v.name)}</b><small>${v.order?'Demo order '+esc(v.id):'Saved build'} · ${money(quote(v.data).total)}</small></span>`,'row-info')}
+    ${rb('load',v.id,`${icon(v.data.custom?'heart':'bot',21)}<span><b>${esc(v.name)}</b><small>${v.poQuote?'PO Quote '+esc(v.id):v.order?'Concept '+esc(v.id):'Saved build'} · ${money(quote(v.data).total)}</small></span>`,'row-info')}
     ${rb('delete',v.id,icon('trash',17),'circle',`aria-label="Remove ${esc(v.name)}"`)}</div>`).join(''):'<div class="empty">No robots saved yet.</div>'}
-    ${member?'':rb('connect','','Connect for custom builds','secondary wide')}
-    ${!locked()&&!editing()&&(!custom||concept)&&step!==3?rb('save','','Save current robot','primary wide'):''}`);
+    ${!locked()&&!editing()&&(!custom||concept)&&step!==3?rb('save','','Save current configuration','primary wide'):''}`);
  }
+
+ async function applyRobotPromo(){
+   const r=selected(),code=rPromoDraft.trim();
+   if(!code){rPromoErr='Enter a promo code.';render();return;}
+   rPromoBusy=true;rPromoErr='';render();
+   try{
+     const res=await fetch('/api/promo/validate',{
+       method:'POST',
+       headers:{'Content-Type':'application/json'},
+       body:JSON.stringify({itemKey:r.id,code,unitAmountCents:quote(r).total*100})
+     });
+     const data=await res.json().catch(()=>({}));
+     if(!res.ok||!data.valid||!data.promo)throw new Error(data.error||'Invalid promo code.');
+     rPromo=data.promo;rPromoOpen=false;rPromoDraft='';rPromoErr='';rPromoBusy=false;
+     render();
+     toast(`${data.promo.code} applied to ${lookup(r.id).shortName}.`);
+   }catch(err){
+     rPromoBusy=false;rPromoErr=err.message||'Could not validate promo code.';render();
+   }
+ }
+
+ async function startRoboticsStripeCheckout(){
+   if(busyCheckout)return;
+   const r=clean(selected());
+   busyCheckout=true;render();
+   try{
+     const promosPayload=(paymentPlan==='full'&&rPromo)?{[r.id]:rPromo.code}:{};
+     const res=await fetch('/api/checkout',{
+       method:'POST',
+       headers:{'Content-Type':'application/json'},
+       body:JSON.stringify({robotBuild:r,paymentPlan,promos:promosPayload})
+     });
+     const data=await res.json().catch(()=>({}));
+     if(!res.ok||!data.url)throw new Error(data.error||'Stripe Checkout is not active on this preview host. Request a Formal PO / Wire Quote below or save your build.');
+     window.location.assign(data.url);
+   }catch(err){
+     busyCheckout=false;render();
+     toast(err.message||'Unable to start Stripe Checkout.');
+   }
+ }
+
+ async function submitPoQuote(){
+   if(busyCheckout)return;
+   const name=poForm.name.trim(),email=poForm.email.trim();
+   if(!name){poError='Enter your name.';render();$('#po-name')?.focus();return;}
+   if(!email||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){poError='Enter a valid work or university email.';render();$('#po-email')?.focus();return;}
+   poError='';busyCheckout=true;render();
+   const r=clean(selected());
+   let refId='SW-RP-'+Date.now().toString(36).toUpperCase(),persisted=false;
+   try{
+     const res=await fetch('/api/robotics/inquiry',{
+       method:'POST',
+       headers:{'Content-Type':'application/json'},
+       body:JSON.stringify({...poForm,name,email,robotBuild:r})
+     });
+     const data=await res.json().catch(()=>({}));
+     if(res.ok&&data.orderNumber){refId=data.orderNumber;persisted=Boolean(data.persisted);}
+     else if(res.status===400)throw new Error(data.error||'Check your form details.');
+   }catch(err){
+     if(err.message&&/email|name|Invalid/i.test(err.message)){
+       busyCheckout=false;poError=err.message;render();return;
+     }
+   }
+   busyCheckout=false;
+   const entry={id:refId,name:`${lookup(r.id).shortName} ×${r.qty}`,data:r,order:true,poQuote:true,persisted,po:{...poForm,name,email}};
+   saveRecords([entry,...libraryData]);
+   receipt=entry;step=3;counter();render(true);
+   toast('Formal quotation logged. Download your PO brief below.');
+ }
+
  function next(){
   if(locked()){connect();return;}
   if(custom&&!concept)return;
+  const r=selected(),commercial=Boolean(lookup(r.id)?.forSale&&!r.custom);
   if(step===2){
-    const r=selected(),q=quote(r);
-    modal('Confirm demo order',`<p>Save a simulated order for ${esc(r.name)} on this browser?</p>
-      <div class="estimate">${row('Build',custom?'Custom':'Standard')}${row('Sample subtotal',money(q.total))}</div>
-      <p class="smallrow">No payment will be taken and nothing will be sent. ${lookup(r.id).file?'This imported build lasts for this tab only.':''}</p>
-      ${rb('order','','Confirm demo order','primary wide')}${rb('cancel','','Keep reviewing','secondary wide')}`);
+    if(commercial){
+      if(paymentPlan==='po')submitPoQuote();
+      else startRoboticsStripeCheckout();
+      return;
+    }
+    const q=quote(r);
+    modal('Save concept order',`<p>Save a local preview order for ${esc(r.name)} on this browser?</p>
+      <div class="estimate">${row('Model',esc(r.name))}${row('Concept subtotal',money(q.total))}</div>
+      <p class="smallrow">Concept models are illustrative. Switch to Roboto 01 (RP1 or RP1 Pro) for live commercial purchase.</p>
+      ${rb('order','','Save concept order','primary wide')}${rb('cancel','','Keep reviewing','secondary wide')}`);
     return;
   }
   if(step===3){
-    receipt=null;if(custom){concept=null;draft=phrases[0][1];}else std=start();step=0;groupKey=custom?'finish':'model';
+    receipt=null;if(custom){concept=null;draft=phrases[0][1];}else std=start('rp1');step=0;groupKey=custom?'finish':'finish';
   }else step++;
   render(true);
  }
+
  function place(){
   if(step!==2||locked()||custom&&!concept||receipt)return;
   const r=selected(),id='SW-'+Date.now().toString(36).toUpperCase();
@@ -336,6 +691,7 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
   else if(!saveRecords([entry,...libraryData]))return;
   receipt=entry;close();step=3;counter();render(true);
  }
+
  function buildCustom(){
    if(!member||!custom||!draft.trim())return;
    const next=design(draft,concept||{scene:guest.scene});
@@ -343,13 +699,41 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
    concept=next;receipt=null;step=0;draft=next.prompt;groupKey='finish';
    render(true);
  }
+
+ function switchModelPreservingPrefs(targetId){
+   if(std.id===targetId)return;
+   const prev=std,fresh=start(targetId);
+   const wasRp=isRp1(prev),nowRp=isRp1(fresh);
+   fresh.scene=prev.scene;
+   fresh.task=prev.task;
+   fresh.purpose=prev.purpose;
+   if(wasRp&&nowRp){
+     fresh.paint=prev.paint;
+     fresh.trim=prev.trim;
+     fresh.callsign=prev.callsign;
+     fresh.stack=prev.stack;
+     fresh.vision=prev.vision;
+     fresh.brain=prev.brain;
+     fresh.power=prev.power;
+     fresh.tool=prev.tool;
+     fresh.pose=prev.pose;
+     fresh.qty=prev.qty;
+     fresh.proQty=targetId==='rp1-pro'?prev.qty:0;
+     if(prev.head==='perception')fresh.head='perception';
+   }else{
+     Object.assign(fresh,{brain:prev.brain,vision:prev.vision,tool:prev.tool,power:prev.power});
+   }
+   if(rPromo&&rPromo.itemKey!==targetId)rPromo=null;
+   std=clean(fresh);
+ }
+
  function handle(act,v,b){
    if(act==='systems'||act==='robotics'){route(act);return;}
    if(act==='login'){
      setMember(true);close();
      if(active&&custom)render(true);
      else if(active)route('custom');
-     else toast('Demo member connected. Open Robotics to design a custom robot.');
+     else toast('Demo member connected. Open Prompt Studio to generate custom concepts.');
      return;
    }
    if(act==='sponsor-old'){heart();return;}
@@ -386,9 +770,13 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
    if(act==='save'){saveRobot();return;}
    if(act==='next'){next();return;}
    if(act==='order'){place();return;}
-   if(act==='download-brief'){fileSave(brief(r,receipt?.id||'draft'),'Steadwell-'+(receipt?.id||'build')+'.txt','text/plain');return;}
+   if(act==='download-brief'){fileSave(brief(r,receipt?.id||'DRAFT'),'Steadwell-'+(receipt?.id||'RP1-brief')+'.txt','text/plain');return;}
    if(act==='export'){exportGlb(b);return;}
    if(act==='task'){r.task=r.task===v?'':v;render();return;}
+   if(act==='pay-plan'){paymentPlan=v;poError='';render();return;}
+   if(act==='r-promo-open'){rPromoOpen=true;rPromoErr='';render();$('#r-promo-input')?.focus();return;}
+   if(act==='r-promo-close'){rPromoOpen=false;rPromoErr='';render();return;}
+   if(act==='r-promo-remove'){rPromo=null;rPromoErr='';render();toast('Promo code removed.');return;}
    if(act==='example'&&custom){draft=phrases[+v][1];render();$('#r-description').focus({preventScroll:true});return;}
    if(act==='generate'){buildCustom();return;}
    if(act==='edit-prompt'){
@@ -397,26 +785,48 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
    }
    if(act==='browse'&&!custom){browse();return;}
    if(act==='import'&&!custom){importFiles();return;}
-   if(act==='pick-model'&&!custom){
+   if((act==='pick-model'||act==='switch-edition')&&!custom){
      if($('#dialog').open)close();
-     if(std.id!==v){
-       const fresh=start(v);
-       Object.assign(fresh,{task:std.task,purpose:std.purpose,scene:std.scene,brain:std.brain,vision:std.vision,tool:std.tool,power:std.power});
-       std=clean(fresh);
-
-     }
-     groupKey='model';render(true);return;
+     switchModelPreservingPrefs(v);
+     if(!isRp1(std))groupKey='model';
+     render(act==='pick-model');return;
    }
    if(act==='group'){showGroup(v);return;}
-   if(act==='spec'||act==='trait'){
-      const [k,value]=v.split('-');
-      if(act==='spec'&&Object.hasOwn(labels,k)&&moduleOptions(r,k).some(x=>x[0]===value))r[k]=value;
-      if(act==='trait'&&custom&&['body','ears','base'].includes(k))r[k]=value;
+   if(act==='color-preset'){
+     const [p,t]=v.split('__');
+     if(palette[p])r.paint=p;
+     if(palette[t])r.trim=t;
+     render();return;
+   }
+   if(act==='qty'&&isRp1(r)){
+     const nextQ=Math.max(1,Math.min(5,+v||1));
+     r.qty=nextQ;
+     r.proQty=r.id==='rp1-pro'?nextQ:Math.min(nextQ,r.proQty||0);
+     render();return;
+   }
+   if(act==='pro-mix'&&isRp1(r)){
+     r.proQty=Math.max(0,Math.min(r.qty,+v||0));
+     render();return;
+   }
+   if(act==='spec'){
+     const idx=v.indexOf('__');
+     const k=idx>0?v.slice(0,idx):v.split('-')[0];
+     const value=idx>0?v.slice(idx+2):v.split('-').slice(1).join('-');
+     const mapL=isRp1(r)?rp1Labels:labels;
+     if(Object.hasOwn(mapL,k)&&moduleOptions(r,k).some(x=>x[0]===value)){
+       r[k]=value;
+       if(k==='head')r.screen=value==='screen';
+     }
+   }else if(act==='trait'){
+     const [k,value]=v.split('-');
+     if(custom&&['body','ears','base'].includes(k))r[k]=value;
    }else if(act==='toggle-detail'&&custom&&['tail','screen','antenna'].includes(v))r[v]=!r[v];
    else if(act==='paint')r.paint=v;
+   else if(act==='trim'&&palette[v])r.trim=v;
    else if(act==='pose')r.pose=v;
    render();
  }
+
  document.addEventListener('input',e=>{
    if(e.target.id==='r-search')$('#catalog-grid').innerHTML=buildList(e.target.value,std,esc);
    if(!active||locked())return;
@@ -427,14 +837,26 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
      if(a)a.disabled=!draft.trim()||concept?.prompt===draft.trim();
    }
    if(e.target.id==='r-notes')selected().purpose=e.target.value.slice(0,240);
+   if(e.target.id==='r-callsign'&&isRp1(selected())){
+     selected().callsign=e.target.value.replace(/[^\w .#-]/g,'').slice(0,22);
+     const cap=$('#robot-caption span');
+     if(cap)cap.textContent='FOR SALE NOW · OPEN-SOURCE HUMANOID'+(selected().callsign.trim()?' · '+selected().callsign.trim():'');
+   }
+   if(e.target.id==='r-promo-input'){rPromoDraft=e.target.value;if(rPromoErr)rPromoErr='';}
+   if(e.target.id==='po-name')poForm.name=e.target.value;
+   if(e.target.id==='po-email')poForm.email=e.target.value;
+   if(e.target.id==='po-org')poForm.organization=e.target.value;
+   if(e.target.id==='po-date')poForm.targetDate=e.target.value;
+   if(e.target.id==='po-notes')poForm.notes=e.target.value;
  });
  document.addEventListener('change',e=>{if(e.target.id==='r-files'&&!custom&&active)importModels(Array.from(e.target.files));});
  document.addEventListener('submit',e=>{
+   if(e.target.id==='r-promo-form'){e.preventDefault();applyRobotPromo();return;}
    if(e.target.id!=='save-robot')return;e.preventDefault();
    if(locked()||custom&&!concept)return;
-   const value=$('#robot-name').value.trim();if(!value){toast('Enter a build name.');return;}
+   const value=$('#robot-name').value.trim();if(!value){toast('Enter a configuration name.');return;}
    const entry={id:'b-'+Date.now().toString(36),data:clean(selected()),name:value,order:false};
-   if(saveRecords([entry,...libraryData])){close();toast('Robot saved on this browser.');}
+   if(saveRecords([entry,...libraryData])){close();toast('Configuration saved on this browser.');}
  });
  document.addEventListener('click',e=>{
    const b=e.target.closest('button[data-robot]');
@@ -446,5 +868,12 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
  window.addEventListener('popstate',sync);
  window.addEventListener('hashchange',()=>{if(active!==location.hash.startsWith('#robotics')||custom!==(location.hash==='#robotics/custom'))sync();});
  membership();sync();
- return {active:()=>active,library,connect,escape:()=>{if(full)expand(false);}};
+ return {
+  active:()=>active,
+  library,
+  connect,
+  goCheckout:()=>{if(!active)route('robotics');step=2;render(true);},
+  refresh:()=>{if(active&&step===2)render();},
+  escape:()=>{if(full)expand(false);}
+ };
 }

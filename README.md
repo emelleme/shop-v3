@@ -1,6 +1,6 @@
 # Steadwell Shop v3
 
-The Steadwellian builder runs on Cloudflare Pages with Pages Functions, D1 order storage, and Stripe Checkout (US shipping, automatic Stripe Tax, and webhook order tracking). Robotics remains a separate quote/preview builder in the same app.
+The Steadwellian and Robotics builders run on Cloudflare Pages with Pages Functions, D1 order storage, and Stripe Checkout (US shipping, automatic Stripe Tax, and webhook order tracking). Robotics now features open-source **RoboParty Roboto 01 (`RP1` & `RP1 Pro`)** humanoids for live turnkey purchase, production slot deposit reservations, and institutional PO/wire quotations.
 
 ## Local preview and tests
 
@@ -42,7 +42,7 @@ STRIPE_WEBHOOK_SECRET=whsec_...
 - Production (`DB`): `steadwell-shop-v3` (`d570c953-894f-45d9-be8b-8d850273c636`)
 - Preview (`DB`): `steadwell-shop-v3-preview` (`ab23f5b9-e074-4e81-8475-21b65264708a`)
 
-Schema migrations live in `migrations/0001_init.sql`, `migrations/0002_fulfillment_crm.sql`, `migrations/0003_add_bluetooth_mic.sql`, and `migrations/0004_promo_codes.sql` (`orders`, `customers`, `order_events`, `webhook_events`, `catalog_items`, `promo_codes`).
+Schema migrations live in `migrations/0001_init.sql`, `migrations/0002_fulfillment_crm.sql`, `migrations/0003_add_bluetooth_mic.sql`, `migrations/0004_promo_codes.sql`, and `migrations/0005_robotics_rp1.sql` (`orders`, `customers`, `order_events`, `webhook_events`, `catalog_items`, `promo_codes`).
 
 ### Orders & CRM console
 
@@ -66,4 +66,4 @@ Visit `/admin` to view the fulfillment queue, orders, customer CRM records, trac
 - **Live-ready SKUs:** CoRA TH-01 ($499), Steadwell Sight: Halo Edition ($499), Steadwell Sound ($299 — custom 360 headphones with clip-on circular touch terminal, Bluetooth mic & speaker, optional 3.5 mm jack), Steadwell Bluetooth Mic ($35 — optional add-on on all packages), VITA Edge ($2,499), VITA Studio ($4,199), Foundry GX1 ($4,299), Steadwell Pocket ($499), Creator Pack ($299).
 - **Coupon codes:** Each priced product supports product-scoped coupon codes (starting with `FOUNDER37` on CoRA TH-01: $200 off, reducing $499 → $299, synced with Stripe coupon `itUWBWUl` / promotion code `promo_1UqLBOEXI0uHuSUF2pQXbLHG`). Manage or create new product codes in `/admin` → **Promo codes**.
 - **HeartBadge sponsorship:** Remains a client-side preview in this release; self-pay Stripe Checkout is live once `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` are added.
-- **Robotics:** Quote/preview only in this release.
+- **Robotics (For Sale Now):** Open-source **RoboParty Roboto 01 (`RP1` starting at $45,000 · `RP1 Pro` starting at $55,000)** with real-time 3D customization (two-tone armor & ROMOMO joint livery, Simple 0-DoF / OLED Screen 2-DoF / VLA Perception 2-DoF heads, 5-finger RP Hands & parallel grippers, Party OS + CoRA/Keystone stacks, 1–5 unit mixed fleet discounts) and three live checkout paths: $2,500/unit Stripe build-slot reservation deposit, full turnkey Stripe Checkout, and D1-backed institutional PO/wire quotations (`/api/robotics/inquiry`).

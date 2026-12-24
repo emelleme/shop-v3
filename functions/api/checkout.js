@@ -1,4 +1,4 @@
-import { DEFAULT_TAX_CODE, resolveOrderFromBuild } from '../_lib/catalog.mjs';
+import { DEFAULT_TAX_CODE, resolveOrderFromBuild, resolveRoboticsOrderFromBuild } from '../_lib/catalog.mjs';
 import { logOrderEvent } from '../_lib/crm.mjs';
 import { resolvePromosForOrder } from '../_lib/promos.mjs';
 import {
@@ -41,7 +41,9 @@ export async function handleCreateCheckout({ request, env, fetchImpl = fetch, no
   const taxCode = env?.STRIPE_TAX_CODE || DEFAULT_TAX_CODE;
   let order;
   try {
-    order = resolveOrderFromBuild(body?.build, stripeMode, taxCode);
+    order = body?.robotBuild
+      ? resolveRoboticsOrderFromBuild(body.robotBuild, body.paymentPlan, stripeMode, taxCode)
+      : resolveOrderFromBuild(body?.build, stripeMode, taxCode);
   } catch (err) {
     return Response.json({ error: err.message || 'Invalid build configuration.' }, { status: 400 });
   }
@@ -66,7 +68,7 @@ export async function handleCreateCheckout({ request, env, fetchImpl = fetch, no
   }));
 
   const freeShipping = isFreeShippingActive(env, nowMs);
-  if (order.hasShippable && !freeShipping.active) {
+  if (order.hasShippable && !order.customShippingOption && !freeShipping.active) {
     return Response.json(
       { error: 'The holiday free-shipping window has ended. Configure a shipping rate before accepting new physical orders.' },
       { status: 503 }
@@ -77,7 +79,7 @@ export async function handleCreateCheckout({ request, env, fetchImpl = fetch, no
   const origin = resolveAllowedOrigin(request, env);
   const orderId = crypto.randomUUID();
   const orderNumber = makeOrderNumber();
-  const freeShippingApplied = order.hasShippable && freeShipping.active ? 1 : 0;
+  const freeShippingApplied = order.hasShippable && (order.customShippingOption || freeShipping.active) ? 1 : 0;
 
   await env.DB.prepare(
     `INSERT INTO orders (

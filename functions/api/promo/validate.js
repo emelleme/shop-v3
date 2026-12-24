@@ -1,4 +1,5 @@
 import { products } from '../../../dist/model.mjs';
+import { lookup as lookupRobot } from '../../../dist/robot-model.mjs';
 import { validatePromoForItem } from '../../_lib/promos.mjs';
 
 export async function handleValidatePromo({ request, env, nowMs = Date.now() }) {
@@ -15,14 +16,20 @@ export async function handleValidatePromo({ request, env, nowMs = Date.now() }) 
   const itemKey = typeof body?.itemKey === 'string' ? body.itemKey.trim() : '';
   const code = typeof body?.code === 'string' ? body.code : '';
   const product = products[itemKey];
-  if (!product || typeof product.price !== 'number' || product.price <= 0) {
+  const robot = !product ? lookupRobot(itemKey) : null;
+  let basePriceCents = product && typeof product.price === 'number' ? product.price : null;
+  if (!basePriceCents && robot?.forSale && typeof robot.base === 'number') {
+    const requested = Number.isInteger(body?.unitAmountCents) ? body.unitAmountCents : robot.base * 100;
+    basePriceCents = Math.max(robot.base * 100, Math.min(99_999_999, requested));
+  }
+  if (!basePriceCents || basePriceCents <= 0) {
     return Response.json({ error: 'This product is not eligible for a coupon code.' }, { status: 400 });
   }
 
   const result = await validatePromoForItem(env.DB, {
     itemKey,
     code,
-    unitAmountCents: product.price,
+    unitAmountCents: basePriceCents,
     nowMs,
   });
 

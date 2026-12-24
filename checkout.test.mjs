@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { products, seed } from './dist/model.mjs';
-import { resolveOrderFromBuild, stripeCatalog } from './functions/_lib/catalog.mjs';
+import { resolveOrderFromBuild, resolveRoboticsOrderFromBuild, stripeCatalog } from './functions/_lib/catalog.mjs';
 import {
   computeStripeSignature,
   encodeStripeForm,
@@ -11,6 +11,7 @@ import {
   verifyStripeSignature,
 } from './functions/_lib/stripe.mjs';
 import { handleCreateCheckout } from './functions/api/checkout.js';
+import { handleCreateRoboticsInquiry } from './functions/api/robotics/inquiry.js';
 import { handleGetOrder } from './functions/api/order.js';
 import { handleValidatePromo } from './functions/api/promo/validate.js';
 import { handleStripeWebhook } from './functions/api/stripe/webhook.js';
@@ -538,4 +539,96 @@ test('Per-product promo FOUNDER37 reduces CoRA TH-01 from $499 to $299 and rejec
   assert.equal(orderRow.discount_cents, 20000);
   assert.equal(orderRow.total_cents, 33400);
   assert.equal(orderRow.promo_code, 'FOUNDER37');
+});
+
+test('Robotics RP1 & RP1 Pro support $2,500/unit slot deposits, full turnkey Stripe Checkout (even post-holiday), and PO inquiries', async () => {
+  const db = createMockDb();
+  let capturedBody = null;
+  const fetchImpl = async (_url, init) => {
+    capturedBody = new URLSearchParams(init.body);
+    return new Response(JSON.stringify({ id: 'cs_live_rp1', url: 'https://checkout.stripe.com/c/pay/cs_live_rp1' }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  };
+  const env = {
+    DB: db,
+    STRIPE_SECRET_KEY: 'sk_live_fake_for_unit_test',
+    ALLOWED_SHIPPING_COUNTRIES: 'US',
+    FREE_SHIPPING_UNTIL: '2026-12-31T23:59:59-05:00',
+    SITE_URL: 'https://shop.steadwell.solutions',
+  };
+
+  // 1) Deposit reservation for 3-unit mixed fleet (2x RP1 + 1x RP1 Pro), ignoring spoofed client price
+  const depRes = await handleCreateCheckout({
+    request: new Request('https://shop.steadwell.solutions/api/checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', origin: 'https://shop.steadwell.solutions' },
+      body: JSON.stringify({
+        paymentPlan: 'deposit',
+        robotBuild: { id: 'rp1', paint: 'Graphite', trim: 'Cobalt', head: 'simple', hands: 'standard', qty: 3, proQty: 1, total: 1 },
+      }),
+    }),
+    env,
+    fetchImpl,
+    nowMs: Date.parse('2027-01-15T12:00:00-05:00'), // Post-holiday date still succeeds with consolidated crated freight!
+  });
+  assert.equal(depRes.status, 200);
+  const depData = await depRes.json();
+  assert.equal(capturedBody.get('line_items[0][price_data][unit_amount]'), '250000');
+  assert.equal(capturedBody.get('line_items[0][quantity]'), '3');
+  assert.equal(capturedBody.get('metadata[order_kind]'), 'robotics');
+  assert.equal(capturedBody.get('metadata[payment_plan]'), 'deposit');
+  assert.ok(capturedBody.get('success_url').endsWith('#robotics'));
+  const depStored = db.orders.get(depData.orderId);
+  assert.equal(depStored.subtotal_cents, 750000);
+  const depBuild = JSON.parse(depStored.build_json);
+  assert.equal(depBuild.configuredTotalCents, 13630000);
+  assert.equal(depBuild.balanceDueCents, 12880000);
+
+  // 2) Full turnkey checkout for customized RP1 Pro ($55,000 + $900 perception head + $4,299 Foundry GX1 = $60,199)
+  const fullRes = await handleCreateCheckout({
+    request: new Request('https://shop.steadwell.solutions/api/checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', origin: 'https://shop.steadwell.solutions' },
+      body: JSON.stringify({
+        paymentPlan: 'full',
+        robotBuild: { id: 'rp1-pro', paint: 'Pearl', trim: 'Forest', head: 'perception', hands: 'rphand', brain: 'foundry', callsign: 'MIT-01' },
+      }),
+    }),
+    env,
+    fetchImpl,
+    nowMs: Date.parse('2027-01-15T12:00:00-05:00'),
+  });
+  assert.equal(fullRes.status, 200);
+  assert.equal(capturedBody.get('line_items[0][price_data][unit_amount]'), '6019900');
+  assert.equal(capturedBody.get('line_items[0][quantity]'), '1');
+  assert.ok(capturedBody.get('line_items[0][price_data][product_data][name]').includes('MIT-01'));
+
+  // 3) Rejects non-commercial concept robots on live checkout
+  assert.throws(() => resolveRoboticsOrderFromBuild({ id: 'rover' }, 'full', 'live'));
+
+  // 4) Institutional PO / Wire quotation persists to D1 orders & customers
+  const poRes = await handleCreateRoboticsInquiry({
+    request: new Request('https://shop.steadwell.solutions/api/robotics/inquiry', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Dr. Maya Lin',
+        email: 'mlin@csail.mit.edu',
+        organization: 'MIT Embodied AI Lab',
+        targetDate: 'ICRA May 2027',
+        notes: 'Consolidated DAP door freight',
+        robotBuild: { id: 'rp1', qty: 2, proQty: 1 },
+      }),
+    }),
+    env,
+  });
+  assert.equal(poRes.status, 200);
+  const poData = await poRes.json();
+  assert.equal(poData.ok, true);
+  assert.equal(poData.persisted, true);
+  // 1x RP1 ($45,000) + 1x RP1 Pro ($55,000) = $100,000 gross -> -4% ($4,000) = $96,000 -> 9600000 cents
+  assert.equal(poData.configuredTotalCents, 9600000);
+  assert.ok(poData.orderNumber.startsWith('SW-RP-'));
 });

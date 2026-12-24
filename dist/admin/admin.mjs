@@ -185,6 +185,8 @@ function renderPromos() {
     ['foundry', 'Foundry GX1 ($4,299)'],
     ['pocket', 'Steadwell Pocket ($499)'],
     ['creator', 'Creator Pack ($299)'],
+    ['rp1', 'Roboto 01 · RP1 ($45,000)'],
+    ['rp1-pro', 'Roboto 01 · RP1 Pro ($55,000)'],
   ];
   return `<div class="grid-2">
     <div class="card">
@@ -234,7 +236,7 @@ function renderControls() {
     </select>
     ${tab === 'orders' ? `
       <select id="status-filter">
-        ${['all', 'paid', 'pending', 'payment_failed', 'expired', 'refunded'].map((s) => `<option value="${s}" ${filters.status === s ? 'selected' : ''}>Payment: ${s}</option>`).join('')}
+        ${['all', 'paid', 'po_requested', 'pending', 'payment_failed', 'expired', 'refunded'].map((s) => `<option value="${s}" ${filters.status === s ? 'selected' : ''}>Payment: ${s}</option>`).join('')}
       </select>
       <select id="fulfillment-filter">
         ${['all', 'unfulfilled', 'processing', 'shipped', 'delivered', 'canceled'].map((s) => `<option value="${s}" ${filters.fulfillment === s ? 'selected' : ''}>Fulfillment: ${s}</option>`).join('')}

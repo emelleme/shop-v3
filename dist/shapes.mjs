@@ -1,5 +1,5 @@
 import * as T from './vendor/studio.mjs';
-import {palette,lookup} from './robot-model.mjs';
+import {palette,lookup,isRp1} from './robot-model.mjs';
 const pi=Math.PI;
 const geo=new Map(),mats=new Map();
 function geometry(id,fn){if(!geo.has(id))geo.set(id,fn());return geo.get(id);}
@@ -64,11 +64,13 @@ function camera(g,x,y,z,scalar=1){
   orb(a,aqua,.159*i,0,.087,.016);
  }
  box(a,glass,0,0,.062,.113,.063,.026,.012);
+ return a;
 }
 function scanner(g,x,y,z,s=1){
  const d=assembly(g,x,y,z);d.scale.setScalar(s);
  disc(d,graphite,0,0,0,.16,.062);disc(d,glass,0,.06,0,.14,.105);
  disc(d,aqua,0,.085,0,.142,.018);disc(d,silver,0,.13,0,.148,.044);
+ return d;
 }
 function cargo(g,x,y,z,s=1){
  const a=assembly(g,x,y,z);a.scale.setScalar(s);
@@ -78,6 +80,7 @@ function cargo(g,x,y,z,s=1){
   box(a,rubber,i*.23,.02,0,.075,.51,.49,.019);
   box(a,amber,i*.23,0,.252,.05,.09,.035,.01);
  }
+ return a;
 }
 function eye(p,x,y,z,r,light=aqua){
  disc(p,graphite,x,y,z,r,.07,'z');ring(p,silver,x,y,z+.035,r*.86,.014);
@@ -304,12 +307,156 @@ async function readGLB(m){
  cache.set(m.id,promise);
  try{return await promise;}catch(e){cache.delete(m.id);throw e;}
 }
+function rp1ScreenHead(parent,shell,trim){
+ // Parent is joint__head_pitch_joint in URDF coordinates (+X forward, +Y left, +Z up)
+ const g=assembly(parent,0,0,.072);
+ // Neck collar & 2-DoF actuator gimbal
+ disc(g,graphite,0,0,-.056,.031,.034,'z');
+ disc(g,trim,0,0,-.042,.034,.014,'z');
+ // Sculpted rounded outer helmet shell (15.2 cm deep x 17.6 cm wide x 13.4 cm tall)
+ box(g,shell,-.006,0,.004,.152,.176,.132,.048);
+ // Front trim bezel & curved obsidian OLED face visor (+X forward)
+ box(g,trim,.056,0,.004,.044,.162,.114,.034);
+ box(g,glass,.065,0,.003,.036,.152,.104,.03);
+ // Side acoustic speaker & 2-DoF ear medallions (+Y / -Y)
+ for(const s of [-1,1]){
+  disc(g,trim,-.004,s*.086,.002,.038,.018,'z');
+  g.children.at(-1).rotation.x=pi/2;
+  disc(g,silver,-.004,s*.094,.002,.024,.008,'z');
+  g.children.at(-1).rotation.x=pi/2;
+  ring(g,aqua,-.004,s*.098,.002,.015,.0028,'x');
+  // Expressive glowing OLED eyes on the +X visor
+  orb(g,aqua,.083,s*.038,.01,.004,.014,.024);
+  orb(g,pale,.085,s*.035,.018,.002,.005,.007);
+ }
+ // Animated OLED voice waveform bars along lower visor
+ for(let i=-3;i<=3;i++){
+  const bh=.006+Math.abs(Math.cos(i*.8))*.011;
+  box(g,aqua,.083,i*.011,-.026,.004,.005,bh,.002);
+ }
+ // Integrated monocular RGB camera lens at top brow
+ disc(g,silver,.081,0,.042,.009,.006,'x');
+ disc(g,glass,.084,0,.042,.0065,.005,'x');
+ return g;
+}
+function rp1PerceptionArray(parent,trim){
+ // Mounts inside & above the open-loop simple head in URDF coords (+X forward, +Y left, +Z up)
+ const g=assembly(parent,.008,0,.065);
+ // Inner VLA dual wide-angle fisheye camera bar inside the open head loop
+ box(g,graphite,.036,0,.006,.038,.118,.034,.012);
+ for(const s of [-1,1]){
+  disc(g,silver,.055,s*.036,.006,.014,.008,'x');
+  orb(g,glass,.058,s*.036,.006,.009,.011,.011);
+  ring(g,aqua,.059,s*.036,.006,.008,.0018,'x');
+ }
+ // Top brow stereo RGB-D bar (matches rp1-hero.jpg brow module)
+ box(g,trim,.044,0,.074,.036,.106,.024,.008);
+ box(g,glass,.06,0,.074,.008,.088,.016,.004);
+ for(const s of [-1,1])orb(g,aqua,.063,s*.03,.074,.003,.005,.005);
+ return g;
+}
 export function applyRig(data,r){
  const p=lookup(r.id),root=new T.Group();
  const scene=T.cloneSkinned(data.scene);
  root.add(scene);root.name=r.name;
  const shell=finish(palette[r.paint]||palette.Pearl);
- if(r.id==='x2'){
+ const trimMat=finish(palette[r.trim]||palette.Cobalt,.3,.3);
+ if(isRp1(r)){
+   scene.rotation.y=-pi/2;
+   const useProArms=r.hands==='rphand'||r.hands==='gripper';
+   const useSimpleHead=r.head!=='screen';
+   scene.traverse(o=>{
+     if(o.name.startsWith('pro_branch__'))o.visible=useProArms;
+     if(o.name.startsWith('std_branch__'))o.visible=!useProArms;
+     if(o.name==='head__simple')o.visible=useSimpleHead;
+     if(!o.isMesh)return;
+     if(!o.geometry.attributes.normal)o.geometry.computeVertexNormals();
+     if(o.name.startsWith('trim__')||o.name.startsWith('logo__'))o.material=trimMat;
+     else if(o.name.includes('digit__'))o.material=r.hands==='gripper'?graphite:silver;
+     else o.material=shell;
+   });
+   const J=n=>scene.getObjectByName('joint__'+n)||scene.getObjectByName('pro_branch__joint__'+n)||scene.getObjectByName('std_branch__joint__'+n);
+   // Subtle natural athletic baseline stance
+   J('left_shoulder_roll_joint')?.rotateX(.09);
+   J('right_shoulder_roll_joint')?.rotateX(-.09);
+   J('left_elbow_joint')?.rotateY(-.22);
+   J('right_elbow_joint')?.rotateY(-.22);
+
+   if(r.pose==='Wave'){
+     J('right_shoulder_pitch_joint')?.rotateY(-.28);
+     J('right_shoulder_roll_joint')?.rotateX(-1.28);
+     J('right_shoulder_yaw_joint')?.rotateZ(-1.32);
+     J('right_elbow_joint')?.rotateY(-.52);
+     J('left_elbow_joint')?.rotateY(-.32);
+     J('waist_yaw_joint')?.rotateZ(-.12);
+     J('head_yaw_joint')?.rotateZ(-.16);
+     J('head_pitch_joint')?.rotateY(.06);
+   }else if(r.pose==='Reach'){
+     J('left_shoulder_pitch_joint')?.rotateY(-1.02);
+     J('right_shoulder_pitch_joint')?.rotateY(-1.02);
+     J('left_elbow_joint')?.rotateY(-.52);
+     J('right_elbow_joint')?.rotateY(-.52);
+     J('head_pitch_joint')?.rotateY(.14);
+   }else if(r.pose==='Sprint'){
+     // Iconic RP1 dynamic running stride (matches RoboParty hero stance)
+     J('left_hip_pitch_joint')?.rotateY(-.58);
+     J('left_knee_joint')?.rotateY(.74);
+     J('left_ankle_pitch_joint')?.rotateY(-.18);
+     J('right_hip_pitch_joint')?.rotateY(.44);
+     J('right_knee_joint')?.rotateY(.56);
+     J('right_ankle_pitch_joint')?.rotateY(.22);
+     J('right_shoulder_pitch_joint')?.rotateY(-.78);
+     J('right_elbow_joint')?.rotateY(-.95);
+     J('left_shoulder_pitch_joint')?.rotateY(.52);
+     J('left_elbow_joint')?.rotateY(-.88);
+     J('waist_yaw_joint')?.rotateZ(.14);
+     J('head_yaw_joint')?.rotateZ(-.12);
+   }else if(r.pose==='Look'){
+     J('waist_yaw_joint')?.rotateZ(-.26);
+     J('head_yaw_joint')?.rotateZ(-.34);
+     J('head_pitch_joint')?.rotateY(.12);
+     J('left_shoulder_pitch_joint')?.rotateY(-.55);
+     J('left_elbow_joint')?.rotateY(-.75);
+   }
+
+   // Head variants & perception sensors attached directly to articulated head pitch joint
+   const headPitch=scene.getObjectByName('joint__head_pitch_joint');
+   if(headPitch){
+     if(r.head==='screen')rp1ScreenHead(headPitch,shell,trimMat);
+     else if(r.head==='perception')rp1PerceptionArray(headPitch,trimMat);
+     if(r.vision==='depth'&&r.head!=='perception'){
+       const brow=camera(headPitch,.052,0,.135,.22);
+       brow.rotation.set(0,pi/2,0);
+       brow.rotateZ(pi/2);
+     }
+     if(r.vision==='lidar'){
+       const dome=scanner(headPitch,.008,0,.142,.26);
+       dome.rotation.x=pi/2;
+     }
+   }
+
+   // Parallel Force Grippers option on wrists
+   if(r.hands==='gripper'){
+     for(const side of ['left','right']){
+       if(useProArms){
+         scene.traverse(o=>{if(o.name.includes(`pro_arm__`)&&o.name.includes(`${side==='left'?'lh':'rh'}_`))o.visible=false;});
+         const wp=scene.getObjectByName(`pro_arm__link__${side}_wrist_pitch_link`);
+         if(wp){const gr=assembly(wp,.055,side==='left'?-.025:.025,0);gr.rotation.y=pi/2;toolGripper(gr,0,0,0,.22);}
+       }else{
+         const wl=scene.getObjectByName(`std_arm__link__${side}_wrist_link`);
+         if(wl){const gr=assembly(wl,.185,0,0);gr.rotation.y=pi/2;toolGripper(gr,0,0,0,.22);}
+       }
+     }
+   }
+
+   // Dorsal expansion pack on waist_yaw_link rear 19V/12V rail (-X in URDF)
+   const torsoLink=scene.getObjectByName('link__waist_yaw_link');
+   if(torsoLink&&r.tool==='pack'){
+     const pack=cargo(torsoLink,-.135,0,.12,.25);
+     pack.rotation.set(pi/2,-pi/2,0);
+   }
+   scene.updateMatrixWorld(true);
+ }else if(r.id==='x2'){
    root.rotation.y=0;
    scene.rotation.y=-pi/2;
    scene.traverse(o=>{

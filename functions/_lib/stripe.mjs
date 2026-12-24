@@ -98,7 +98,7 @@ export function buildCheckoutSessionParams({
   const useDiscountedPriceData = appliedPromos.length > 0 && !useSingleStripePromo;
 
   const lineItems = order.items.map((item) => {
-    if (!useDiscountedPriceData && stripeMode === 'live' && item.stripePriceId) {
+    if (!item.forceDynamicPrice && !useDiscountedPriceData && stripeMode === 'live' && item.stripePriceId) {
       return { price: item.stripePriceId, quantity: item.quantity };
     }
     const unitAmount = useDiscountedPriceData && Number.isInteger(item.finalUnitAmountCents)
@@ -128,6 +128,7 @@ export function buildCheckoutSessionParams({
   });
 
   const promoCodesSummary = appliedPromos.map((p) => p.code).join(',');
+  const returnHash = typeof order.returnHash === 'string' && order.returnHash.startsWith('#') ? order.returnHash : '';
   const params = {
     mode: 'payment',
     line_items: lineItems,
@@ -136,10 +137,12 @@ export function buildCheckoutSessionParams({
     customer_creation: 'if_required',
     phone_number_collection: { enabled: true },
     client_reference_id: orderId,
-    success_url: `${origin}/?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
-    cancel_url: `${origin}/?checkout=canceled&order=${encodeURIComponent(orderNumber)}`,
+    success_url: `${origin}/?checkout=success&session_id={CHECKOUT_SESSION_ID}${returnHash}`,
+    cancel_url: `${origin}/?checkout=canceled&order=${encodeURIComponent(orderNumber)}${returnHash}`,
     metadata: {
       source: 'shop-v3',
+      order_kind: order.kind || 'steadwellian',
+      payment_plan: order.paymentPlan || 'full',
       order_id: orderId,
       order_number: orderNumber,
       purpose: order.purpose.slice(0, 100),
@@ -166,7 +169,21 @@ export function buildCheckoutSessionParams({
     params.shipping_address_collection = {
       allowed_countries: allowedCountries,
     };
-    if (freeShipping?.active) {
+    if (order.customShippingOption) {
+      params.shipping_options = [
+        {
+          shipping_rate_data: {
+            type: 'fixed_amount',
+            fixed_amount: { amount: order.customShippingOption.amountCents || 0, currency: 'usd' },
+            display_name: order.customShippingOption.displayName,
+            delivery_estimate: {
+              minimum: { unit: 'business_day', value: order.customShippingOption.minBusinessDays || 20 },
+              maximum: { unit: 'business_day', value: order.customShippingOption.maxBusinessDays || 45 },
+            },
+          },
+        },
+      ];
+    } else if (freeShipping?.active) {
       params.shipping_options = [
         {
           shipping_rate_data: {

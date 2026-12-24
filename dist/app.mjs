@@ -31,6 +31,9 @@ function toast(t){
   clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.textContent='',3900);
 }
 function art(k){
+  if(k==='rp1'||k==='rp1-pro'){
+    return `<span aria-hidden="true" class="art art-robot-thumb"><img src="./models/${k}.png" alt="" style="width:100%;height:100%;object-fit:contain"></span>`;
+  }
   return `<span aria-hidden="true" class="art art-${k}"><span class="shape">${k==='smol'?icon('chip',60):k==='creator'?icon('wave',60):k==='mic'?icon('mic',60):''}</span></span>`;
 }
 function resetSponsor(){
@@ -419,6 +422,7 @@ async function loadCatalogState(){
       freeShippingLabel:data.freeShipping?.label||null
     };
     if(step===2)render();
+    robots?.refresh?.();
   }catch{}
 }
 function showOrderReceipt(order){
@@ -445,7 +449,9 @@ async function checkCheckoutReturn(){
   const sessionId=params.get('session_id');
   window.history.replaceState({},'',window.location.pathname+window.location.hash);
   if(status==='canceled'){
-    go(2);toast('Checkout canceled. Your build is still ready.');
+    if(window.location.hash.startsWith('#robotics'))robots.goCheckout();
+    else go(2);
+    toast('Checkout canceled. Your configuration is still ready.');
     return;
   }
   if(status==='success'&&sessionId){
@@ -560,6 +566,6 @@ document.addEventListener('submit',e=>{
 $$('[data-icon]').forEach(el=>el.outerHTML=icon(el.dataset.icon));
 render(true);
 
-const robots=robotBuilders({modal,close,esc,toast,colors,heart,updateCount,systemOn:()=>{if(expanded)setExpanded(false);highlight=null;stage();}});
+const robots=robotBuilders({modal,close,esc,toast,colors,heart,updateCount,getCatalogState:()=>catalogState,systemOn:()=>{if(expanded)setExpanded(false);highlight=null;stage();}});
 loadCatalogState();
 checkCheckoutReturn();

@@ -1,4 +1,14 @@
 import { products, restore, estimate, purposes } from '../../dist/model.mjs';
+import {
+  catalog as robotCatalog,
+  clean as cleanRobot,
+  quote as quoteRobot,
+  isRp1,
+  lookup as lookupRobot,
+  tasks as robotTasks,
+  configuredDof,
+  DEPOSIT_PER_UNIT_USD,
+} from '../../dist/robot-model.mjs';
 
 export const DEFAULT_TAX_CODE = 'txcd_10000000';
 export const DEFAULT_FREE_SHIPPING_UNTIL = '2026-12-31T23:59:59-05:00';
@@ -87,6 +97,22 @@ export const stripeCatalog = {
     shippable: true,
     taxCode: DEFAULT_TAX_CODE,
   },
+  rp1: {
+    sku: 'roboparty-rp1',
+    name: 'Roboto 01 · RP1 Humanoid',
+    stripeProductId: null,
+    stripePriceId: null,
+    shippable: true,
+    taxCode: DEFAULT_TAX_CODE,
+  },
+  'rp1-pro': {
+    sku: 'roboparty-rp1-pro',
+    name: 'Roboto 01 · RP1 Pro Humanoid',
+    stripeProductId: null,
+    stripePriceId: null,
+    shippable: true,
+    taxCode: DEFAULT_TAX_CODE,
+  },
 };
 
 export function resolveOrderFromBuild(rawBuild, stripeMode = 'live', taxCodeOverride = null) {
@@ -154,4 +180,133 @@ export function publicCatalogSnapshot() {
     };
   }
   return out;
+}
+
+export function roboticsCatalogSnapshot() {
+  const out = {};
+  for (const model of robotCatalog) {
+    if (!model.forSale) continue;
+    out[model.id] = {
+      sku: model.sku,
+      name: model.name,
+      basePriceCents: model.base * 100,
+      depositPerUnitCents: DEPOSIT_PER_UNIT_USD * 100,
+      purchasable: true,
+      shippable: true,
+    };
+  }
+  return out;
+}
+
+// Stripe Checkout single-session USD ceiling ($999,999.99)
+const STRIPE_MAX_CHECKOUT_CENTS = 99_999_999;
+
+export function summarizeRobotConfig(robot, q) {
+  const dof = configuredDof(robot);
+  const headLabel = robot.head === 'screen' ? '2-DoF OLED Screen Head' : robot.head === 'perception' ? '2-DoF Perception Head' : '0-DoF Simple Head';
+  const handLabel = robot.hands === 'rphand' ? '5-Finger RP Hands' : robot.hands === 'gripper' ? 'Parallel Force Grippers' : 'Sculpted Impact Hands';
+  const mix = q.qty > 1
+    ? `${q.qty} units (${[q.rp1Count ? `${q.rp1Count}x RP1` : '', q.proCount ? `${q.proCount}x RP1 Pro` : ''].filter(Boolean).join(' + ')})`
+    : lookupRobot(robot.id).shortName;
+  return `${mix} · ${dof.bodyDof}${dof.handDof ? '+' + dof.handDof : ''} DoF · ${robot.paint}/${robot.trim}${robot.callsign ? ` "${robot.callsign}"` : ''} · ${headLabel} · ${handLabel}`;
+}
+
+export function resolveRoboticsOrderFromBuild(rawRobotBuild, paymentPlan = 'deposit', stripeMode = 'live', taxCodeOverride = null) {
+  if (!rawRobotBuild || typeof rawRobotBuild !== 'object') {
+    throw new Error('Invalid robotics build payload.');
+  }
+  const robot = cleanRobot(rawRobotBuild);
+  if (!robot || !isRp1(robot)) {
+    throw new Error('Only RoboParty RP1 and RP1 Pro configurations are eligible for live checkout.');
+  }
+  const model = lookupRobot(robot.id);
+  const q = quoteRobot(robot);
+  if (!q || typeof q.total !== 'number' || q.total <= 0) {
+    throw new Error('Unable to compute configuration total.');
+  }
+  const plan = paymentPlan === 'full' ? 'full' : 'deposit';
+  const configuredTotalCents = Math.round(q.total * 100);
+  const depositTotalCents = Math.round(q.depositTotal * 100);
+  const chargeCents = plan === 'deposit' ? depositTotalCents : configuredTotalCents;
+
+  if (chargeCents > STRIPE_MAX_CHECKOUT_CENTS) {
+    throw new Error('Orders above $999,999 exceed card/session limits. Select Build Slot Deposit or request a Wire / PO Invoice.');
+  }
+
+  const summary = summarizeRobotConfig(robot, q);
+  const effectiveTaxCode = taxCodeOverride || DEFAULT_TAX_CODE;
+  const itemName = plan === 'deposit'
+    ? `${model.name} — Q1 2027 Build Slot Deposit (${summary})`
+    : `${model.name} — Turnkey Custom Build (${summary})`;
+
+  const unitAmountCents = plan === 'deposit'
+    ? DEPOSIT_PER_UNIT_USD * 100
+    : chargeCents;
+  const quantity = plan === 'deposit' ? q.qty : 1;
+
+  const items = [
+    {
+      key: robot.id,
+      sku: model.sku,
+      name: itemName.slice(0, 240),
+      category: plan === 'deposit' ? 'Production Deposit' : 'Turnkey Humanoid',
+      unitAmountCents,
+      quantity,
+      shippable: true,
+      forceDynamicPrice: true,
+      stripeProductId: null,
+      stripePriceId: null,
+      taxCode: effectiveTaxCode,
+    },
+  ];
+
+  const balanceDueCents = Math.max(0, configuredTotalCents - chargeCents);
+  const laterItems = balanceDueCents > 0
+    ? [{
+        key: `${robot.id}-balance`,
+        sku: `${model.sku}-balance`,
+        name: `Remaining turnkey balance due prior to crated US dispatch ($${(balanceDueCents / 100).toLocaleString('en-US')})`,
+        amountCents: balanceDueCents,
+      }]
+    : [];
+
+  const taskRow = robotTasks.find((t) => t[0] === robot.task);
+  const purposeLabel = taskRow ? taskRow[1] : '';
+
+  const customShippingOption = {
+    displayName: q.qty > 1
+      ? `Consolidated Crated US Delivery (${q.qty}-unit single customs & freight booking)`
+      : 'Turnkey Crated US Delivery & 48-hr Burn-In Calibration',
+    amountCents: 0,
+    minBusinessDays: 30,
+    maxBusinessDays: 60,
+  };
+
+  return {
+    kind: 'robotics',
+    paymentPlan: plan,
+    stripeMode,
+    build: {
+      kind: 'robotics',
+      paymentPlan: plan,
+      configuredTotalCents,
+      depositTotalCents,
+      balanceDueCents,
+      tierPercent: q.tierPercent,
+      fleetDiscountCents: Math.round((q.discount || 0) * 100),
+      robot,
+      lines: q.lines,
+    },
+    items,
+    laterItems,
+    hasShippable: true,
+    customShippingOption,
+    returnHash: '#robotics',
+    subtotalCents: chargeCents,
+    configuredTotalCents,
+    balanceDueCents,
+    purpose: robot.task || '',
+    purposeLabel,
+    purposeNote: robot.purpose || '',
+  };
 }

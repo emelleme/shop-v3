@@ -1,0 +1,146 @@
+import { resolveRoboticsOrderFromBuild } from '../../_lib/catalog.mjs';
+import { logOrderEvent, upsertCustomerForOrder } from '../../_lib/crm.mjs';
+
+function makeQuoteNumber() {
+  const bytes = new Uint8Array(4);
+  crypto.getRandomValues(bytes);
+  const code = [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+  const year = new Date().getUTCFullYear();
+  return `SW-RP-${year}-${code}`;
+}
+
+export async function handleCreateRoboticsInquiry({ request, env }) {
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return Response.json({ error: 'Invalid JSON request body.' }, { status: 400 });
+  }
+
+  const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 160) {
+    return Response.json({ error: 'Enter a valid work or university email address.' }, { status: 400 });
+  }
+  const name = typeof body?.name === 'string' ? body.name.trim().slice(0, 120) : '';
+  if (!name) {
+    return Response.json({ error: 'Enter your name or organization.' }, { status: 400 });
+  }
+  const organization = typeof body?.organization === 'string' ? body.organization.trim().slice(0, 140) : '';
+  const phone = typeof body?.phone === 'string' ? body.phone.trim().slice(0, 40) : '';
+  const targetDate = typeof body?.targetDate === 'string' ? body.targetDate.trim().slice(0, 80) : '';
+  const notes = typeof body?.notes === 'string' ? body.notes.trim().slice(0, 500) : '';
+
+  let resolved;
+  try {
+    resolved = resolveRoboticsOrderFromBuild(body?.robotBuild, 'full', 'live');
+  } catch (err) {
+    return Response.json({ error: err.message || 'Invalid robot configuration.' }, { status: 400 });
+  }
+
+  const orderId = crypto.randomUUID();
+  const orderNumber = makeQuoteNumber();
+  const contactDisplay = [name, organization].filter(Boolean).join(' · ');
+  const combinedNote = [
+    resolved.purposeNote,
+    targetDate ? `Target schedule: ${targetDate}` : '',
+    notes,
+  ].filter(Boolean).join(' | ').slice(0, 600);
+
+  const buildPayload = {
+    ...resolved.build,
+    procurement: {
+      type: 'po_wire_invoice',
+      name,
+      organization,
+      email,
+      phone,
+      targetDate,
+      notes,
+    },
+  };
+
+  let persisted = false;
+  if (env?.DB) {
+    await env.DB.prepare(
+      `INSERT INTO orders (
+        id, order_number, status, stripe_mode, customer_email, customer_name, customer_phone,
+        build_json, items_json, later_items_json, purpose, purpose_note, currency,
+        subtotal_cents, discount_cents, promo_code, promo_codes_json,
+        shipping_cents, tax_cents, total_cents, free_shipping_applied
+      ) VALUES (?, ?, 'po_requested', 'invoice', ?, ?, ?, ?, ?, '[]', ?, ?, 'usd', ?, ?, NULL, '[]', 0, 0, ?, 1)`
+    )
+      .bind(
+        orderId,
+        orderNumber,
+        email,
+        contactDisplay,
+        phone || null,
+        JSON.stringify(buildPayload),
+        JSON.stringify(resolved.items.map(({ key, sku, name: itemName, category, unitAmountCents, quantity }) => ({
+          key,
+          sku,
+          name: itemName,
+          category: 'PO / Wire Quotation',
+          unitAmountCents,
+          finalUnitAmountCents: unitAmountCents,
+          discountCents: 0,
+          quantity,
+          shippable: true,
+        }))),
+        resolved.purpose,
+        combinedNote,
+        resolved.configuredTotalCents,
+        resolved.build.fleetDiscountCents || 0,
+        resolved.configuredTotalCents
+      )
+      .run();
+
+    await upsertCustomerForOrder(env.DB, {
+      orderId,
+      email,
+      name: contactDisplay,
+      phone: phone || null,
+      shippingCountry: 'US',
+    });
+
+    await logOrderEvent(env.DB, {
+      orderId,
+      actor: 'customer',
+      eventType: 'robotics_po_requested',
+      summary: `PO / Wire quotation requested for ${resolved.items[0].name}`,
+      data: {
+        organization,
+        targetDate,
+        configuredTotalCents: resolved.configuredTotalCents,
+        depositTotalCents: resolved.build.depositTotalCents,
+      },
+    });
+    persisted = true;
+  }
+
+  console.log(JSON.stringify({
+    event: 'robotics_po_requested',
+    orderId,
+    orderNumber,
+    persisted,
+    configuredTotalCents: resolved.configuredTotalCents,
+  }));
+
+  return Response.json(
+    {
+      ok: true,
+      persisted,
+      orderId,
+      orderNumber,
+      configuredTotalCents: resolved.configuredTotalCents,
+      depositTotalCents: resolved.build.depositTotalCents,
+      itemName: resolved.items[0].name,
+      targetDate: targetDate || 'Q1 2027 standard queue',
+    },
+    { headers: { 'Cache-Control': 'no-store' } }
+  );
+}
+
+export function onRequestPost(context) {
+  return handleCreateRoboticsInquiry(context);
+}

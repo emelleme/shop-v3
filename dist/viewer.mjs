@@ -22,7 +22,7 @@ export function viewer(host){
  const clamp=(v,lo,hi)=>Math.max(lo,Math.min(v,hi));
  function home(){
    yaw=keyId==='arm'?1.04:keyId==='quad'||keyId==='rover'?.69:.49;
-   pitch=keyId==='x2'?.083:keyId==='roo'?.102:.18;zoom=1;span=0;invalidate();
+   pitch=keyId==='x2'||keyId==='rp1'||keyId==='rp1-pro'?.088:keyId==='roo'?.102:.18;zoom=1;span=0;invalidate();
  }
  function draw(time=0){
    req=0;
@@ -66,7 +66,7 @@ export function viewer(host){
  return {
   async show(r){
    active=true;
-   const signature=JSON.stringify([r.id,r.paint,r.trim,r.vision,r.tool,r.base,r.pose,r.ears,r.tail,r.screen,r.antenna,r.body,r.prompt]);
+   const signature=JSON.stringify([r.id,r.paint,r.trim,r.head,r.hands,r.vision,r.tool,r.base,r.pose,r.ears,r.tail,r.screen,r.antenna,r.body,r.prompt]);
    const n=++token;
    clearTimeout(delay);
    loading.textContent='';
@@ -82,7 +82,7 @@ export function viewer(host){
      scene.add(object);
      const d=Math.max(size.x,size.y,size.z);
      Object.assign(key.shadow.camera,{left:-d,right:d,top:d,bottom:-d,near:.01,far:40});key.shadow.normalBias=.002*d;key.shadow.camera.updateProjectionMatrix();
-     if(keyId!==r.id||r.pose!==JSON.parse(hash||'[]')[6]){keyId=r.id;home();}
+     if(keyId!==r.id||r.pose!==JSON.parse(hash||'[]')[8]){keyId=r.id;home();}
      span=0;hash=signature;
      loading.textContent='';clearTimeout(delay);c.setAttribute('aria-label',r.name+' 3D preview. Drag or use arrow keys to rotate and plus or minus to zoom.');
      c.style.visibility='';shadow.hidden=false;
