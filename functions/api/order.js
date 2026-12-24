@@ -4,16 +4,21 @@ import { extractSessionDetails, stripeModeFromKey, stripeRequest } from '../_lib
 function formatOrder(row) {
   let items = [];
   let laterItems = [];
+  let promoCodes = [];
   try { items = JSON.parse(row.items_json || '[]'); } catch {}
   try { laterItems = JSON.parse(row.later_items_json || '[]'); } catch {}
+  try { promoCodes = JSON.parse(row.promo_codes_json || '[]'); } catch {}
   return {
     orderNumber: row.order_number,
     status: row.status,
     stripeMode: row.stripe_mode,
     items,
     laterItems,
+    promoCode: row.promo_code || null,
+    promoCodes,
     currency: row.currency,
     subtotalCents: row.subtotal_cents,
+    discountCents: row.discount_cents || 0,
     shippingCents: row.shipping_cents,
     taxCents: row.tax_cents,
     totalCents: row.total_cents,
@@ -35,8 +40,8 @@ export async function handleGetOrder({ request, env, fetchImpl = fetch }) {
   }
 
   let row = await env.DB.prepare(
-    `SELECT id, order_number, status, stripe_mode, items_json, later_items_json, currency,
-            subtotal_cents, shipping_cents, tax_cents, total_cents, free_shipping_applied,
+    `SELECT id, order_number, status, stripe_mode, items_json, later_items_json, promo_code, promo_codes_json, currency,
+            subtotal_cents, discount_cents, shipping_cents, tax_cents, total_cents, free_shipping_applied,
             shipping_country, paid_at, created_at
      FROM orders WHERE stripe_session_id = ? LIMIT 1`
   )
@@ -72,6 +77,7 @@ export async function handleGetOrder({ request, env, fetchImpl = fetch }) {
                shipping_name = COALESCE(?, shipping_name),
                shipping_address_json = COALESCE(?, shipping_address_json),
                shipping_country = COALESCE(?, shipping_country),
+               discount_cents = CASE WHEN ? > 0 THEN ? ELSE discount_cents END,
                shipping_cents = ?,
                tax_cents = ?,
                total_cents = COALESCE(?, total_cents),
@@ -88,6 +94,8 @@ export async function handleGetOrder({ request, env, fetchImpl = fetch }) {
             details.shippingName,
             details.shippingAddressJson,
             details.shippingCountry,
+            details.discountCents,
+            details.discountCents,
             details.shippingCents,
             details.taxCents,
             details.totalCents,
@@ -116,6 +124,7 @@ export async function handleGetOrder({ request, env, fetchImpl = fetch }) {
         row = {
           ...row,
           status: nextStatus,
+          discount_cents: details.discountCents > 0 ? details.discountCents : row.discount_cents,
           shipping_cents: details.shippingCents,
           tax_cents: details.taxCents,
           total_cents: details.totalCents ?? row.total_cents,

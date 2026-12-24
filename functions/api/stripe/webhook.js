@@ -49,12 +49,13 @@ export async function handleStripeWebhook({ request, env, nowSeconds = Math.floo
     const isPaid = event.type === 'checkout.session.async_payment_succeeded' || details.paymentStatus === 'paid';
     const nextStatus = isPaid ? 'paid' : 'pending';
     const row = await env.DB.prepare(
-      `SELECT id FROM orders WHERE stripe_session_id = ? OR id = ? LIMIT 1`
+      `SELECT id, status, promo_codes_json FROM orders WHERE stripe_session_id = ? OR id = ? LIMIT 1`
     )
       .bind(obj.id || '', hintedOrderId)
       .first();
     if (row) {
       orderId = row.id;
+      const wasPaid = row.status === 'paid';
       await env.DB.prepare(
         `UPDATE orders
          SET status = CASE WHEN status = 'refunded' THEN 'refunded' ELSE ? END,
@@ -66,6 +67,7 @@ export async function handleStripeWebhook({ request, env, nowSeconds = Math.floo
              shipping_name = COALESCE(?, shipping_name),
              shipping_address_json = COALESCE(?, shipping_address_json),
              shipping_country = COALESCE(?, shipping_country),
+             discount_cents = CASE WHEN ? > 0 THEN ? ELSE discount_cents END,
              shipping_cents = ?,
              tax_cents = ?,
              total_cents = COALESCE(?, total_cents),
@@ -83,6 +85,8 @@ export async function handleStripeWebhook({ request, env, nowSeconds = Math.floo
           details.shippingName,
           details.shippingAddressJson,
           details.shippingCountry,
+          details.discountCents,
+          details.discountCents,
           details.shippingCents,
           details.taxCents,
           details.totalCents,
@@ -90,6 +94,20 @@ export async function handleStripeWebhook({ request, env, nowSeconds = Math.floo
           orderId
         )
         .run();
+      if (isPaid && !wasPaid && row.promo_codes_json) {
+        let applied = [];
+        try { applied = JSON.parse(row.promo_codes_json || '[]'); } catch {}
+        for (const p of applied) {
+          if (p?.code) {
+            await env.DB.prepare(
+              `UPDATE promo_codes SET times_redeemed = times_redeemed + 1, updated_at = datetime('now') WHERE code = ?`
+            )
+              .bind(p.code)
+              .run()
+              .catch(() => {});
+          }
+        }
+      }
       if (details.customerEmail) {
         await upsertCustomerForOrder(env.DB, {
           orderId,

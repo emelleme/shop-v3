@@ -35,7 +35,7 @@ export async function onRequestGet({ request, env }) {
     `SELECT id, order_number, status, fulfillment_status, stripe_mode, stripe_session_id,
             customer_id, customer_email, customer_name, customer_phone, shipping_name,
             shipping_address_json, shipping_country, items_json, later_items_json,
-            purpose, purpose_note, currency, subtotal_cents, shipping_cents, tax_cents,
+            purpose, purpose_note, currency, subtotal_cents, discount_cents, promo_code, promo_codes_json, shipping_cents, tax_cents,
             total_cents, amount_refunded_cents, free_shipping_applied,
             tracking_carrier, tracking_number, tracking_url, shipped_at, delivered_at,
             internal_notes, paid_at, created_at, updated_at

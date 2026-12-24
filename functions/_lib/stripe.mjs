@@ -88,24 +88,38 @@ export function buildCheckoutSessionParams({
   allowedCountries,
   freeShipping,
   taxCode,
+  appliedPromos = [],
 }) {
   const effectiveTaxCode = taxCode || DEFAULT_TAX_CODE;
+  const useSingleStripePromo =
+    stripeMode === 'live' &&
+    appliedPromos.length === 1 &&
+    Boolean(appliedPromos[0].stripePromotionCodeId);
+  const useDiscountedPriceData = appliedPromos.length > 0 && !useSingleStripePromo;
+
   const lineItems = order.items.map((item) => {
-    if (stripeMode === 'live' && item.stripePriceId) {
+    if (!useDiscountedPriceData && stripeMode === 'live' && item.stripePriceId) {
       return { price: item.stripePriceId, quantity: item.quantity };
     }
+    const unitAmount = useDiscountedPriceData && Number.isInteger(item.finalUnitAmountCents)
+      ? item.finalUnitAmountCents
+      : item.unitAmountCents;
+    const itemName = useDiscountedPriceData && item.promoCode
+      ? `${item.name} (${item.promoCode})`
+      : item.name;
     return {
       quantity: item.quantity,
       price_data: {
         currency: 'usd',
-        unit_amount: item.unitAmountCents,
+        unit_amount: unitAmount,
         tax_behavior: 'exclusive',
         product_data: {
-          name: item.name,
+          name: itemName,
           tax_code: item.taxCode || effectiveTaxCode,
           metadata: {
             shop_key: item.key,
             sku: item.sku || '',
+            promo_code: item.promoCode || '',
             source: 'shop-v3',
           },
         },
@@ -113,6 +127,7 @@ export function buildCheckoutSessionParams({
     };
   });
 
+  const promoCodesSummary = appliedPromos.map((p) => p.code).join(',');
   const params = {
     mode: 'payment',
     line_items: lineItems,
@@ -120,7 +135,6 @@ export function buildCheckoutSessionParams({
     billing_address_collection: 'auto',
     customer_creation: 'if_required',
     phone_number_collection: { enabled: true },
-    allow_promotion_codes: false,
     client_reference_id: orderId,
     success_url: `${origin}/?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
     cancel_url: `${origin}/?checkout=canceled&order=${encodeURIComponent(orderNumber)}`,
@@ -130,15 +144,23 @@ export function buildCheckoutSessionParams({
       order_number: orderNumber,
       purpose: order.purpose.slice(0, 100),
       item_keys: order.items.map((i) => i.key).join(',').slice(0, 400),
+      promo_codes: promoCodesSummary.slice(0, 200),
     },
     payment_intent_data: {
       metadata: {
         source: 'shop-v3',
         order_id: orderId,
         order_number: orderNumber,
+        promo_codes: promoCodesSummary.slice(0, 200),
       },
     },
   };
+
+  if (useSingleStripePromo) {
+    params.discounts = [{ promotion_code: appliedPromos[0].stripePromotionCodeId }];
+  } else if (appliedPromos.length === 0) {
+    params.allow_promotion_codes = true;
+  }
 
   if (order.hasShippable) {
     params.shipping_address_collection = {
@@ -257,6 +279,7 @@ export function extractSessionDetails(session) {
     shippingAddressJson: shippingAddress ? JSON.stringify(shippingAddress) : null,
     shippingCountry: shippingAddress?.country || null,
     subtotalCents: Number.isInteger(session?.amount_subtotal) ? session.amount_subtotal : null,
+    discountCents: Number.isInteger(session?.total_details?.amount_discount) ? session.total_details.amount_discount : 0,
     shippingCents: Number.isInteger(session?.total_details?.amount_shipping) ? session.total_details.amount_shipping : 0,
     taxCents: Number.isInteger(session?.total_details?.amount_tax) ? session.total_details.amount_tax : 0,
     totalCents: Number.isInteger(session?.amount_total) ? session.amount_total : null,

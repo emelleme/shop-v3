@@ -14,6 +14,7 @@ const storageKey='steadwellian.builds.1';
 let build=seed(),step=0,section=0,view='part',part='terminal',expanded=false;
 let method='self',target='all',covered='',shareNote=false,builds=[],toastTimer,highlight=null;
 let returnFocus=null,checkingOut=false;
+let promos={},promoOpen={},promoDraft={},promoError={},promoBusy='';
 let catalogState={configured:null,stripeMode:null,freeShippingActive:true,freeShippingLabel:'Free holiday shipping (US) through Dec 31, 2026'};
 try{
   const stored=JSON.parse(localStorage.getItem(storageKey));
@@ -36,9 +37,40 @@ function resetSponsor(){
   if(covered)toast('Build changed. The simulated gift has been cleared.');
   covered='';target='all';shareNote=false;
 }
+function prunePromos(nextBuild=build){
+  const pricedKeys=new Set(estimate(nextBuild).priced.map(r=>r.key));
+  for(const k of Object.keys(promos)){
+    if(!pricedKeys.has(k)){delete promos[k];delete promoOpen[k];delete promoError[k];}
+  }
+}
+function promoSummary(q){
+  let discountCents=0,count=0;
+  for(const r of q.priced){
+    const p=promos[r.key];
+    if(p&&p.discountCents>0){discountCents+=Math.min(r.amount,p.discountCents);count+=1;}
+  }
+  return {discountCents,netTotal:Math.max(0,q.total-discountCents),count};
+}
+function promoBox(k,triggerLabel='Have a coupon code?'){
+  if(!P[k]||!P[k].price||(k==='terminal'&&build.owned))return '';
+  const applied=promos[k];
+  if(applied){
+    return `<div class="promo-slot"><div class="promo-applied"><span><b>${esc(applied.code)}</b> · −${usd(applied.discountCents)}</span>${btn('promo-remove',k,'Remove','textlink')}</div></div>`;
+  }
+  if(!promoOpen[k]){
+    return `<div class="promo-slot">${btn('promo-open',k,triggerLabel,'promo-trigger')}</div>`;
+  }
+  const busy=promoBusy===k;
+  return `<div class="promo-slot"><form class="promo-form" data-promo-form="${k}">
+    <input class="promo-input" data-promo-input="${k}" value="${esc(promoDraft[k]||'')}" maxlength="40" placeholder="Code for ${esc(P[k].name)}" aria-label="Coupon code for ${esc(P[k].name)}" ${busy?'disabled':''}>
+    <button type="submit" class="promo-apply" ${busy?'disabled':''}>${busy?'Checking…':'Apply'}</button>
+    ${btn('promo-close',k,'Cancel','promo-cancel','type="button"')}
+  </form>${promoError[k]?`<div class="promo-err" role="alert">${esc(promoError[k])}</div>`:''}</div>`;
+}
 function updateBuild(next,key,mode='part'){
   if(JSON.stringify(next)!==JSON.stringify(build))resetSponsor();
   build=next;part=key;view=mode;highlight=null;
+  prunePromos(build);
   render();
 }
 function thing(k){
@@ -84,15 +116,17 @@ function selectFlag(action,selected,label){
 }
 function selection(group){
   let k=group===0?build.main:build.brain;
-  const meta=group===0?interfaces.map(v=>tile(v,build.main,P[v].name,v==='terminal'&&build.owned?'Owned':price(v))):
-    [tile('smol',k),tile(k==='studio'?'studio':'edge',k),tile('foundry',k)];
+  const tilePrice=v=>v==='terminal'&&build.owned?'Owned':promos[v]?usd(promos[v].finalPriceCents):price(v);
+  const meta=group===0?interfaces.map(v=>tile(v,build.main,P[v].name,tilePrice(v))):
+    [tile('smol',k),tile(k==='studio'?'studio':'edge',k,P[k==='studio'?'studio':'edge'].name,tilePrice(k==='studio'?'studio':'edge')),tile('foundry',k,P.foundry.name,tilePrice('foundry'))];
   const vita=['edge','studio'].includes(k);
   return `<div class="choices">${meta.join('')}</div>
-    ${vita?`<div class="switch">${['edge','studio'].map(v=>btn('pick',v,`${P[v].name} · ${price(v)}`,'',pressed(k===v))).join('')}</div>`:''}
+    ${vita?`<div class="switch">${['edge','studio'].map(v=>btn('pick',v,`${P[v].name} · ${tilePrice(v)}`,'',pressed(k===v))).join('')}</div>`:''}
     <p class="description">${P[k].copy}</p>
     <div class="under">${btn('specs',k,'View specs','textlink')}
       ${k==='terminal'?selectFlag('owned',build.owned,'I already own this'):''}
     </div>
+    ${promoBox(k,'Have a coupon code for '+P[k].name+'?')}
     ${k==='smol'&&build.main!=='terminal'&&!build.extras.includes('terminal')?noteBox('Wearables need a compatible host to run Local Smol.'):''}`;
 }
 function addOns(){
@@ -100,22 +134,26 @@ function addOns(){
   return `<div class="extras">${rows.map(k=>{
     const chosen=build.extras.includes(k),need=required(k,build.brain);
     const labels={sight:'Halo Edition smart glasses',sound:'360 headphones · touch terminal',mic:'Clip-on wireless mic',terminal:'Terminal tablet',duck:'Robot companion',pocket:'Translation handset',creator:'Local media models'};
+    const rowPrice=need?'':k==='terminal'&&build.owned?'Owned':promos[k]?`<span class="amt-wrap"><s class="amt-old">${price(k)}</s><span class="amt-new">${usd(promos[k].finalPriceCents)}</span></span>`:price(k);
     return `<div class="extra-wrap"><div class="extra-row">
       ${btn('specs',k,`<span class="mini">${art(k)}</span><span class="extra-name"><b>${P[k].name}</b><small>${labels[k]}</small></span>`,'row-info',`aria-label="View ${P[k].name} details"`)}
-      <span class="row-price">${need?'':k==='terminal'&&build.owned?'Owned':price(k)}</span>
+      <span class="row-price">${rowPrice}</span>
       ${btn('extra',k,icon(chosen?'check':need?'info':'plus',19),'add',`${pressed(chosen)} title="${chosen?'Remove':need?'Requirements for':'Add'} ${P[k].name}" aria-label="${chosen?'Remove':need?'Requirements for':'Add'} ${P[k].name}"`)}
       </div>
       ${need?`<div class="need">${need} ${btn('section',1,'Choose brain','textlink')}</div>`:''}
       ${chosen&&k==='duck'?`<div class="switch">${['Kit','Assembled'].map(v=>btn('edition',v,v,'',pressed(build.edition===v))).join('')}</div>`:''}
       ${chosen&&k==='terminal'?selectFlag('owned',build.owned,'I already own this'):''}
+      ${chosen?promoBox(k,'+ Coupon code'):''}
       ${chosen&&k==='pocket'?noteBox('Your VITA needs an installed translation model.'):''}
       </div>`;
   }).join('')}</div>`;
 }
 function buildPage(){
   const {rows}=estimate(build),n=build.extras.length;
-  let rest=rows.slice(2).reduce((sum,r)=>sum+(r.amount||0),0);
-  const summary=[[P[build.main].name,rows[0].label],[P[build.brain].name,rows[1].label],[n?`${n} selected`:'Optional',rest?usd(rest):n?'Planned':'']];
+  const rowNet=r=>r.amount>0&&promos[r.key]?promos[r.key].finalPriceCents:(r.amount||0);
+  const rowLabel=r=>r.amount>0&&promos[r.key]?usd(promos[r.key].finalPriceCents):r.label;
+  let rest=rows.slice(2).reduce((sum,r)=>sum+rowNet(r),0);
+  const summary=[[P[build.main].name,rowLabel(rows[0])],[P[build.brain].name,rowLabel(rows[1])],[n?`${n} selected`:'Optional',rest?usd(rest):n?'Planned':'']];
   return `<h1>Build your Steadwellian</h1>
     <div class="groups">${sections.map(([label,symbol],i)=>{
       const open=section===i;
@@ -142,10 +180,18 @@ function purposePage(){
     <textarea id="note" rows="3" maxlength="180" placeholder="I want to remember who I met at each event and follow up the next day.">${esc(build.note)}</textarea>
     <div class="smallrow">${icon('lock',15)}Private unless you choose to share it.</div>`;
 }
-const rowMarkup=(r,edit=false)=>`<div class="order-row">${btn('specs',r.key,`<span class="mini">${art(r.key)}</span><span><small>${r.category}</small><b>${r.name}</b></span>`,'row-info',`aria-label="${r.name} specifications"`)}<span class="amt">${r.label}</span>${edit?btn('edit',r.key,'Edit','textlink'):''}</div>`;
+const rowMarkup=(r,edit=false,withPromo=false)=>{
+  const p=r.amount>0?promos[r.key]:null;
+  const amt=p?`<span class="amt amt-wrap"><s class="amt-old">${r.label}</s><span class="amt-new">${usd(p.finalPriceCents)}</span></span>`:`<span class="amt">${r.label}</span>`;
+  const inner=`<div class="order-row">${btn('specs',r.key,`<span class="mini">${art(r.key)}</span><span><small>${r.category}</small><b>${r.name}</b></span>`,'row-info',`aria-label="${r.name} specifications"`)}${amt}${edit?btn('edit',r.key,'Edit','textlink'):''}</div>`;
+  if(!withPromo)return inner;
+  const slot=r.amount>0?promoBox(r.key,'+ Coupon code'):'';
+  return `<div class="order-item">${inner}${slot}</div>`;
+};
 const purposeText=()=>[purposes[build.purpose]?.name,build.note.trim()].filter(Boolean).join(' · ');
 function checkoutPage(){
   const q=estimate(build),included=q.rows.filter(r=>r.amount!==null);
+  const ps=promoSummary(q);
   const funded=covered?support(build,covered):null;
   const opts=q.priced.length===1?q.priced:[{key:'all',name:'All priced parts',amount:q.total},...q.priced];
   if(!opts.some(r=>r.key===target))target=opts[0]?.key||'all';
@@ -153,7 +199,8 @@ function checkoutPage(){
   const tagLabel=isSponsor?'Preview':catalogState.stripeMode==='test'?'Test mode':catalogState.configured===false?'Setup pending':'US checkout';
   const shippingLine=catalogState.freeShippingActive&&catalogState.freeShippingLabel?catalogState.freeShippingLabel:'US shipping calculated at checkout';
   return `<div class="twocol heading"><h1>Review your build</h1><span class="tag">${tagLabel}</span></div>
-    <div class="receipt">${included.map(r=>rowMarkup(r,true)).join('')}</div>
+    <div class="receipt">${included.map(r=>rowMarkup(r,true,true)).join('')}</div>
+    ${ps.discountCents?`<div class="twocol purpose-line"><b>Coupon savings</b><strong class="amt-new">−${usd(ps.discountCents)}</strong></div>`:''}
     ${q.later.length?`<h3>For later</h3><p class="lede">These parts have no confirmed price yet. They’re saved with your build and excluded from checkout.</p>${q.later.map(r=>rowMarkup(r,true)).join('')}`:''}
     ${q.notes.length?noteBox(q.notes.join(' ')):''}
     ${build.purpose?`<div class="twocol purpose-line"><b>${purposes[build.purpose].name}</b>${btn('step',1,'Edit purpose','textlink')}</div>`:''}
@@ -172,14 +219,15 @@ function checkoutPage(){
     ${isSponsor?`<p class="smallrow disclaimer">Preview only for sponsorship requests.</p>`:`<p class="smallrow disclaimer">Payments are processed by Stripe. Order confirmation appears when you return from checkout.</p>`}`;
 }
 function totals(){
-  const q=estimate(build),funded=covered?support(build,covered):null;
-  let value=q.total?usd(q.total):q.later.length?'Pending':usd(0);
+  const q=estimate(build),ps=promoSummary(q),funded=covered?support(build,covered):null;
+  let value=q.total?usd(ps.netTotal):q.later.length?'Pending':usd(0);
   const sponsor=step===2&&method==='sponsor'&&!covered&&q.total;
   let label=q.later.length?'Priced parts':'Subtotal';
   if(funded){label='Your share';value=usd(funded.remaining);}
   if(sponsor){label='Request amount';value=usd(support(build,target).amount);}
   let action=step===0?['Choose brain','Add accessories','Choose purpose'][section]||'Choose purpose':step===1?'Review build':!q.total?'Save build':sponsor?'Preview request':funded?'Preview checkout':checkingOut?'Redirecting…':'Proceed to checkout';
-  const hint=step===2&&sponsor?`You cover ${usd(support(build,target).remaining)}`:q.later.length?`${q.later.length} for later`:catalogState.freeShippingActive?'Free US shipping · Tax at checkout':'Before tax and shipping';
+  const baseHint=catalogState.freeShippingActive?'Free US shipping · Tax at checkout':'Before tax and shipping';
+  const hint=step===2&&sponsor?`You cover ${usd(support(build,target).remaining)}`:q.later.length?`${q.later.length} for later`:ps.discountCents?`Saves ${usd(ps.discountCents)} · ${baseHint}`:baseHint;
   $('#total').innerHTML=`<div class="sum" aria-live="polite"><small>${label}</small><strong>${value}</strong><span>${hint}</span></div>${btn('next','',action,'primary',checkingOut?'disabled':'')}`;
 }
 function focusKey(){
@@ -312,14 +360,42 @@ function showFunding(){
   close();method='sponsor';go(2);
   if(estimate(build).total)$('#scroll').scrollTop=$('#scroll').scrollHeight;
 }
+async function applyPromo(k){
+  const code=(promoDraft[k]||'').trim();
+  if(!code){promoError[k]='Enter a coupon code.';render();return;}
+  promoBusy=k;promoError[k]='';render();
+  try{
+    const res=await fetch('/api/promo/validate',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({itemKey:k,code})
+    });
+    const data=await res.json().catch(()=>({}));
+    if(!res.ok||!data.valid||!data.promo){
+      throw new Error(data.error||'Invalid coupon code.');
+    }
+    promos[k]=data.promo;
+    promoOpen[k]=false;
+    promoDraft[k]='';
+    promoError[k]='';
+    promoBusy='';
+    render();
+    toast(`${data.promo.code} applied to ${P[k].name} (−${usd(data.promo.discountCents)}).`);
+  }catch(err){
+    promoBusy='';
+    promoError[k]=err.message||'Could not validate code.';
+    render();
+  }
+}
 async function startCheckout(){
   if(checkingOut)return;
   checkingOut=true;totals();
   try{
+    const activePromos=Object.fromEntries(Object.entries(promos).map(([k,p])=>[k,p.code]));
     const res=await fetch('/api/checkout',{
       method:'POST',
       headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({build})
+      body:JSON.stringify({build,promos:activePromos})
     });
     const data=await res.json().catch(()=>({}));
     if(!res.ok||!data.url){
@@ -355,6 +431,7 @@ function showOrderReceipt(order){
     <p>${order.status==='paid'?'Thank you! Your order has been recorded and Stripe will email your receipt.':'Your order record is saved. Refresh in a moment if payment just completed.'}</p></div>
     ${itemRows}
     <div class="twocol sum-line"><b>Subtotal</b><span>${usd(order.subtotalCents)}</span></div>
+    ${order.discountCents?`<div class="twocol sum-line"><b>Discount${order.promoCode?` (${esc(order.promoCode)})`:''}</b><span class="amt-new">−${usd(order.discountCents)}</span></div>`:''}
     <div class="twocol sum-line"><b>Shipping</b><span>${shipLabel}</span></div>
     <div class="twocol sum-line"><b>Sales tax</b><span>${usd(order.taxCents)}</span></div>
     <div class="twocol sum-line"><b>Total</b><strong>${usd(order.totalCents)}</strong></div>
@@ -395,7 +472,7 @@ function setExpanded(yes){
   $('#expand').focus({preventScroll:true});
 }
 function load(data){
-  close();resetSponsor();method='self';build=restore(data);go(0);
+  close();resetSponsor();method='self';promos={};promoOpen={};promoDraft={};promoError={};build=restore(data);go(0);
 }
 function handle(act,v,b){
   const key=focusKey();
@@ -408,7 +485,10 @@ function handle(act,v,b){
     case 'confirm-brain':close();updateBuild(restore({...build,brain:v}),v==='smol'?build.main:v,v==='smol'?'setup':'part');break;
     case 'extra':toggleExtra(v);break;
     case 'edition':build.edition=v;render();break;
-    case 'owned':resetSponsor();build.owned=!build.owned;render();break;
+    case 'owned':resetSponsor();build.owned=!build.owned;prunePromos(build);render();break;
+    case 'promo-open':promoOpen[v]=true;promoError[v]='';render();$(`[data-promo-input="${v}"]`)?.focus();break;
+    case 'promo-close':promoOpen[v]=false;promoError[v]='';render();break;
+    case 'promo-remove':delete promos[v];promoError[v]='';render();toast('Coupon removed.');break;
     case 'color':build.color=+v;stage();refocus(key);break;
     case 'view':view=v;highlight=null;stage();break;
     case 'focus':view='part';part=v;highlight=null;stage();break;
@@ -460,11 +540,17 @@ document.addEventListener('keydown',e=>{
 });
 document.addEventListener('input',e=>{
   if(e.target.id==='note'){build.note=e.target.value.slice(0,180);shareNote=false;}
+  else if(e.target.dataset?.promoInput){const k=e.target.dataset.promoInput;promoDraft[k]=e.target.value;if(promoError[k])promoError[k]='';}
 });
 document.addEventListener('change',e=>{
   if(e.target.id==='sponsor-target'){target=e.target.value;totals();}
 });
 document.addEventListener('submit',e=>{
+  if(e.target.dataset?.promoForm){
+    e.preventDefault();
+    applyPromo(e.target.dataset.promoForm);
+    return;
+  }
   if(e.target.id!=='save-form')return;
   e.preventDefault();
   const name=$('#build-name').value.trim();

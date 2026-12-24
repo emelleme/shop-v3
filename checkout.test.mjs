@@ -12,6 +12,7 @@ import {
 } from './functions/_lib/stripe.mjs';
 import { handleCreateCheckout } from './functions/api/checkout.js';
 import { handleGetOrder } from './functions/api/order.js';
+import { handleValidatePromo } from './functions/api/promo/validate.js';
 import { handleStripeWebhook } from './functions/api/stripe/webhook.js';
 import { requireAdmin } from './functions/_lib/admin.mjs';
 import { sanitizeTrackingUrl } from './functions/_lib/crm.mjs';
@@ -21,6 +22,23 @@ function createMockDb() {
   const webhookEvents = new Map();
   const customers = new Map();
   const orderEvents = [];
+  const promoCodes = new Map([
+    ['FOUNDER37', {
+      code: 'FOUNDER37',
+      item_key: 'terminal',
+      stripe_coupon_id: 'itUWBWUl',
+      stripe_promotion_code_id: 'promo_1UqLBOEXI0uHuSUF2pQXbLHG',
+      discount_type: 'fixed_amount',
+      amount_off_cents: 20000,
+      percent_off: null,
+      target_price_cents: 29900,
+      label: 'Founder cost pricing — $299',
+      active: 1,
+      max_redemptions: null,
+      times_redeemed: 0,
+      expires_at: null,
+    }],
+  ]);
 
   function matchOrder(query, params) {
     if (query.includes('WHERE stripe_session_id = ? OR id = ?')) {
@@ -51,6 +69,7 @@ function createMockDb() {
     webhookEvents,
     customers,
     orderEvents,
+    promoCodes,
     prepare(sql) {
       const normalized = sql.replace(/\s+/g, ' ').trim();
       return {
@@ -60,6 +79,9 @@ function createMockDb() {
           return this;
         },
         async first() {
+          if (normalized.includes('FROM promo_codes WHERE code = ?')) {
+            return promoCodes.get(this.params[0]) ? { ...promoCodes.get(this.params[0]) } : null;
+          }
           if (normalized.includes('FROM webhook_events WHERE id = ?')) {
             return webhookEvents.get(this.params[0]) || null;
           }
@@ -78,7 +100,8 @@ function createMockDb() {
           if (normalized.startsWith('INSERT INTO orders')) {
             const [
               id, order_number, stripe_mode, build_json, items_json, later_items_json,
-              purpose, purpose_note, subtotal_cents, total_cents, free_shipping_applied,
+              purpose, purpose_note, subtotal_cents, discount_cents, promo_code, promo_codes_json,
+              total_cents, free_shipping_applied,
             ] = this.params;
             orders.set(id, {
               id,
@@ -89,6 +112,7 @@ function createMockDb() {
               stripe_payment_intent_id: null,
               customer_email: null,
               customer_name: null,
+              customer_phone: null,
               shipping_name: null,
               shipping_address_json: null,
               shipping_country: null,
@@ -99,6 +123,9 @@ function createMockDb() {
               purpose_note,
               currency: 'usd',
               subtotal_cents,
+              discount_cents,
+              promo_code,
+              promo_codes_json,
               shipping_cents: 0,
               tax_cents: 0,
               total_cents,
@@ -130,7 +157,7 @@ function createMockDb() {
           if (normalized.includes("SET status = CASE WHEN status = 'refunded'")) {
             const [
               nextStatus, sessionId, piId, email, name, phone, shipName, shipAddr,
-              shipCountry, shipCents, taxCents, totalCents, paidCheck, id,
+              shipCountry, discountCheck, discountVal, shipCents, taxCents, totalCents, paidCheck, id,
             ] = this.params;
             const row = orders.get(id);
             if (row) {
@@ -143,11 +170,18 @@ function createMockDb() {
               row.shipping_name = shipName || row.shipping_name;
               row.shipping_address_json = shipAddr || row.shipping_address_json;
               row.shipping_country = shipCountry || row.shipping_country;
+              if (discountCheck > 0) row.discount_cents = discountVal;
               row.shipping_cents = shipCents;
               row.tax_cents = taxCents;
               if (totalCents !== null) row.total_cents = totalCents;
               if (paidCheck === 'paid' && !row.paid_at) row.paid_at = '2026-12-24T22:01:00Z';
             }
+            return { success: true };
+          }
+          if (normalized.startsWith('UPDATE promo_codes SET times_redeemed')) {
+            const code = this.params[0];
+            const p = promoCodes.get(code);
+            if (p) p.times_redeemed = (p.times_redeemed || 0) + 1;
             return { success: true };
           }
           if (normalized.startsWith('INSERT INTO customers')) {
@@ -440,4 +474,68 @@ test('Admin CRM auth fails closed and tracking URL sanitizer rejects unsafe sche
   );
   assert.equal(sanitizeTrackingUrl('https://tools.usps.com/go/TrackConfirmAction?tLabels=123'), 'https://tools.usps.com/go/TrackConfirmAction?tLabels=123');
   assert.equal(sanitizeTrackingUrl('javascript:alert(1)'), null);
+});
+
+test('Per-product promo FOUNDER37 reduces CoRA TH-01 from $499 to $299 and rejects wrong products', async () => {
+  const db = createMockDb();
+  const env = { DB: db, STRIPE_SECRET_KEY: 'sk_live_fake_for_unit_test', SITE_URL: 'https://shop.steadwell.solutions' };
+
+  // Valid on terminal (case-insensitive)
+  const okRes = await handleValidatePromo({
+    request: new Request('https://shop.steadwell.solutions/api/promo/validate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ itemKey: 'terminal', code: ' founder37 ' }),
+    }),
+    env,
+  });
+  assert.equal(okRes.status, 200);
+  const okData = await okRes.json();
+  assert.equal(okData.valid, true);
+  assert.equal(okData.promo.code, 'FOUNDER37');
+  assert.equal(okData.promo.discountCents, 20000);
+  assert.equal(okData.promo.finalPriceCents, 29900);
+
+  // Rejected on Sight
+  const badProdRes = await handleValidatePromo({
+    request: new Request('https://shop.steadwell.solutions/api/promo/validate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ itemKey: 'sight', code: 'FOUNDER37' }),
+    }),
+    env,
+  });
+  assert.equal(badProdRes.status, 400);
+
+  // Checkout passes Stripe promotion_code directly and records $200 discount
+  let capturedBody = null;
+  const fetchImpl = async (_url, init) => {
+    capturedBody = new URLSearchParams(init.body);
+    return new Response(JSON.stringify({ id: 'cs_live_founder', url: 'https://checkout.stripe.com/c/pay/cs_live_founder' }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  };
+  const checkoutRes = await handleCreateCheckout({
+    request: new Request('https://shop.steadwell.solutions/api/checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        build: { main: 'terminal', brain: 'smol', extras: ['mic'] },
+        promos: { terminal: 'FOUNDER37' },
+      }),
+    }),
+    env,
+    fetchImpl,
+    nowMs: Date.parse('2026-12-24T18:00:00-05:00'),
+  });
+  assert.equal(checkoutRes.status, 200);
+  const created = await checkoutRes.json();
+  assert.equal(capturedBody.get('discounts[0][promotion_code]'), 'promo_1UqLBOEXI0uHuSUF2pQXbLHG');
+  assert.equal(capturedBody.get('allow_promotion_codes'), null);
+  const orderRow = db.orders.get(created.orderId);
+  assert.equal(orderRow.subtotal_cents, 53400);
+  assert.equal(orderRow.discount_cents, 20000);
+  assert.equal(orderRow.total_cents, 33400);
+  assert.equal(orderRow.promo_code, 'FOUNDER37');
 });

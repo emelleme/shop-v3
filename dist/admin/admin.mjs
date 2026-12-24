@@ -17,7 +17,7 @@ const TOKEN_KEY = 'steadwell.admin.token';
 let token = sessionStorage.getItem(TOKEN_KEY) || '';
 let tab = 'queue';
 let filters = { q: '', status: 'all', fulfillment: 'all', mode: 'all' };
-let state = { overview: null, orders: [], customers: [] };
+let state = { overview: null, orders: [], customers: [], promos: [] };
 let toastTimer;
 
 function toast(msg) {
@@ -62,12 +62,13 @@ function showApp() {
 }
 
 async function loadAll() {
-  const [overview, ordersData, customersData] = await Promise.all([
+  const [overview, ordersData, customersData, promosData] = await Promise.all([
     api('/api/admin/overview'),
     api('/api/admin/orders'),
     api('/api/admin/customers'),
+    api('/api/admin/promos'),
   ]);
-  state = { overview, orders: ordersData.orders || [], customers: customersData.customers || [] };
+  state = { overview, orders: ordersData.orders || [], customers: customersData.customers || [], promos: promosData.promos || [] };
   const pill = $('#mode-pill');
   const mode = overview.readiness?.stripeMode;
   pill.textContent = mode ? `Stripe: ${mode}` : 'Stripe not set';
@@ -173,8 +174,53 @@ function renderReadiness() {
   </div>`;
 }
 
+function renderPromos() {
+  const productOpts = [
+    ['terminal', 'CoRA TH-01 ($499)'],
+    ['sight', 'Steadwell Sight: Halo Edition ($499)'],
+    ['sound', 'Steadwell Sound ($299)'],
+    ['mic', 'Steadwell Bluetooth Mic ($35)'],
+    ['edge', 'VITA Edge ($2,499)'],
+    ['studio', 'VITA Studio ($4,199)'],
+    ['foundry', 'Foundry GX1 ($4,299)'],
+    ['pocket', 'Steadwell Pocket ($499)'],
+    ['creator', 'Creator Pack ($299)'],
+  ];
+  return `<div class="grid-2">
+    <div class="card">
+      <h2 style="margin:0 0 12px">Active &amp; archived coupon codes</h2>
+      ${state.promos.length ? `<table><thead><tr><th>Code</th><th>Product</th><th>Discount</th><th>Used</th><th>Status</th><th></th></tr></thead>
+      <tbody>${state.promos.map((p) => `<tr>
+        <td><strong class="mono">${esc(p.code)}</strong><br><span class="muted">${esc(p.label || '')}</span></td>
+        <td class="mono">${esc(p.item_key)}</td>
+        <td>${p.discount_type === 'percent_off' ? `${p.percent_off}% off` : `−${usd(p.amount_off_cents)}${p.target_price_cents != null ? `<br><span class="muted">→ ${usd(p.target_price_cents)}</span>` : ''}`}</td>
+        <td>${p.times_redeemed || 0}${p.max_redemptions ? ` / ${p.max_redemptions}` : ''}</td>
+        <td><span class="pill ${p.active ? 'ok' : ''}">${p.active ? 'Active' : 'Paused'}</span></td>
+        <td><button class="btn ghost" data-toggle-promo="${esc(p.code)}" data-next-active="${p.active ? '0' : '1'}">${p.active ? 'Pause' : 'Enable'}</button></td>
+      </tr>`).join('')}</tbody></table>` : '<p class="muted">No coupon codes created yet.</p>'}
+    </div>
+    <form id="new-promo-form" class="card form-grid">
+      <h2 style="margin:0">Create product coupon</h2>
+      <p class="muted" style="margin:0">Creates a product-scoped coupon &amp; promotion code in Stripe (live mode) and saves it to D1 immediately.</p>
+      <div class="form-row">
+        <label>Code<input name="code" required placeholder="FOUNDER37" style="text-transform:uppercase"></label>
+        <label>Product<select name="itemKey">${productOpts.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>
+      </div>
+      <div class="form-row">
+        <label>Target price (USD)<input name="targetPriceDollars" type="number" step="0.01" min="0" placeholder="299"></label>
+        <label>Or amount off (USD)<input name="amountOffDollars" type="number" step="0.01" min="0.01" placeholder="200"></label>
+      </div>
+      <div class="form-row">
+        <label>Max redemptions (optional)<input name="maxRedemptions" type="number" min="1" placeholder="Unlimited"></label>
+        <label>Label<input name="label" placeholder="Founder cost pricing"></label>
+      </div>
+      <button type="submit" class="btn primary wide">Create &amp; sync to Stripe</button>
+    </form>
+  </div>`;
+}
+
 function renderControls() {
-  if (tab === 'readiness') { $('#controls').innerHTML = ''; return; }
+  if (tab === 'readiness' || tab === 'promos') { $('#controls').innerHTML = ''; return; }
   if (tab === 'customers') {
     $('#controls').innerHTML = `<input id="q-input" value="${esc(filters.q)}" placeholder="Search customers by name, email, phone, or tag">`;
     return;
@@ -206,6 +252,7 @@ function render() {
   renderControls();
   if (tab === 'queue' || tab === 'orders') $('#content').innerHTML = renderOrdersTable(filteredOrders());
   else if (tab === 'customers') $('#content').innerHTML = renderCustomersTable();
+  else if (tab === 'promos') $('#content').innerHTML = renderPromos();
   else $('#content').innerHTML = renderReadiness();
 }
 
@@ -239,6 +286,7 @@ async function openOrder(id) {
         <hr style="border:0;border-top:1px solid var(--line);margin:12px 0">
         <div style="display:grid;gap:4px;font-size:.9rem">
           <div style="display:flex;justify-content:space-between"><span>Subtotal</span><span>${usd(order.subtotal_cents)}</span></div>
+          ${order.discount_cents ? `<div style="display:flex;justify-content:space-between"><span>Discount${order.promo_code ? ` (${esc(order.promo_code)})` : ''}</span><span>−${usd(order.discount_cents)}</span></div>` : ''}
           <div style="display:flex;justify-content:space-between"><span>Shipping</span><span>${order.shipping_cents ? usd(order.shipping_cents) : 'Free'}</span></div>
           <div style="display:flex;justify-content:space-between"><span>Tax</span><span>${usd(order.tax_cents)}</span></div>
           <div style="display:flex;justify-content:space-between"><strong>Total</strong><strong>${usd(order.total_cents)}</strong></div>
@@ -386,7 +434,26 @@ document.addEventListener('click', (ev) => {
   if (orderRow) { openOrder(orderRow.dataset.orderId).catch((e) => toast(e.message)); return; }
   const custRow = ev.target.closest('[data-customer-id]');
   if (custRow) { openCustomer(custRow.dataset.customerId); return; }
+  const togglePromo = ev.target.closest('[data-toggle-promo]');
+  if (togglePromo) {
+    const code = togglePromo.dataset.togglePromo;
+    const active = togglePromo.dataset.nextActive === '1';
+    api(`/api/admin/promos/${encodeURIComponent(code)}`, { method: 'PATCH', body: JSON.stringify({ active }) })
+      .then(() => loadAll())
+      .then(() => toast(`${code} ${active ? 'enabled' : 'paused'}.`))
+      .catch((e) => toast(e.message));
+    return;
+  }
   if (ev.target === $('#drawer')) $('#drawer').close();
+});
+document.addEventListener('submit', (ev) => {
+  if (ev.target.id !== 'new-promo-form') return;
+  ev.preventDefault();
+  const fd = new FormData(ev.target);
+  api('/api/admin/promos', { method: 'POST', body: JSON.stringify(Object.fromEntries(fd.entries())) })
+    .then(() => loadAll())
+    .then(() => toast('Coupon code created and synced.'))
+    .catch((e) => toast(e.message));
 });
 document.addEventListener('input', (ev) => {
   if (ev.target.id === 'q-input') { filters.q = ev.target.value; $('#content').innerHTML = tab === 'customers' ? renderCustomersTable() : renderOrdersTable(filteredOrders()); }

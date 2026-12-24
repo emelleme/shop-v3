@@ -1,5 +1,6 @@
 import { DEFAULT_TAX_CODE, resolveOrderFromBuild } from '../_lib/catalog.mjs';
 import { logOrderEvent } from '../_lib/crm.mjs';
+import { resolvePromosForOrder } from '../_lib/promos.mjs';
 import {
   buildCheckoutSessionParams,
   isFreeShippingActive,
@@ -52,6 +53,18 @@ export async function handleCreateCheckout({ request, env, fetchImpl = fetch, no
     );
   }
 
+  const promoResult = await resolvePromosForOrder(env.DB, order.items, body?.promos, nowMs);
+  if (!promoResult.ok) {
+    return Response.json({ error: promoResult.error, itemKey: promoResult.itemKey || null }, { status: 400 });
+  }
+  const orderWithPromos = { ...order, items: promoResult.items };
+  const discountCents = promoResult.totalDiscountCents;
+  const netSubtotalCents = Math.max(0, order.subtotalCents - discountCents);
+  const promoCodePrimary = promoResult.applied.map((p) => p.code).join(',') || null;
+  const promoCodesPublic = promoResult.applied.map(({ code, itemKey, label, discountCents: dc, finalPriceCents }) => ({
+    code, itemKey, label, discountCents: dc, finalPriceCents,
+  }));
+
   const freeShipping = isFreeShippingActive(env, nowMs);
   if (order.hasShippable && !freeShipping.active) {
     return Response.json(
@@ -69,21 +82,24 @@ export async function handleCreateCheckout({ request, env, fetchImpl = fetch, no
   await env.DB.prepare(
     `INSERT INTO orders (
       id, order_number, status, stripe_mode, build_json, items_json, later_items_json,
-      purpose, purpose_note, currency, subtotal_cents, shipping_cents, tax_cents, total_cents,
-      free_shipping_applied
-    ) VALUES (?, ?, 'pending', ?, ?, ?, ?, ?, ?, 'usd', ?, 0, 0, ?, ?)`
+      purpose, purpose_note, currency, subtotal_cents, discount_cents, promo_code, promo_codes_json,
+      shipping_cents, tax_cents, total_cents, free_shipping_applied
+    ) VALUES (?, ?, 'pending', ?, ?, ?, ?, ?, ?, 'usd', ?, ?, ?, ?, 0, 0, ?, ?)`
   )
     .bind(
       orderId,
       orderNumber,
       stripeMode,
       JSON.stringify(order.build),
-      JSON.stringify(order.items.map(({ key, sku, name, category, unitAmountCents, quantity, shippable }) => ({
+      JSON.stringify(orderWithPromos.items.map(({ key, sku, name, category, unitAmountCents, finalUnitAmountCents, discountCents: itemDiscount, promoCode, quantity, shippable }) => ({
         key,
         sku,
         name,
         category,
         unitAmountCents,
+        finalUnitAmountCents: finalUnitAmountCents ?? unitAmountCents,
+        discountCents: itemDiscount || 0,
+        promoCode: promoCode || null,
         quantity,
         shippable,
       }))),
@@ -91,13 +107,16 @@ export async function handleCreateCheckout({ request, env, fetchImpl = fetch, no
       order.purpose,
       order.purposeNote,
       order.subtotalCents,
-      order.subtotalCents,
+      discountCents,
+      promoCodePrimary,
+      JSON.stringify(promoCodesPublic),
+      netSubtotalCents,
       freeShippingApplied
     )
     .run();
 
   const sessionParams = buildCheckoutSessionParams({
-    order,
+    order: orderWithPromos,
     orderId,
     orderNumber,
     stripeMode,
@@ -105,6 +124,7 @@ export async function handleCreateCheckout({ request, env, fetchImpl = fetch, no
     allowedCountries,
     freeShipping,
     taxCode,
+    appliedPromos: promoResult.applied,
   });
 
   try {
