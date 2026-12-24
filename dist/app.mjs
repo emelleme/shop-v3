@@ -1,0 +1,402 @@
+import {robotBuilders} from './robotics.mjs';
+import {products as P,interfaces,extras,purposes,usd,seed,restore,changeInterface,estimate,support,required,preset} from './model.mjs';
+import {icon} from './icons.mjs';
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const colors=[['Mint','#a4d8a7'],['Glacier','#a9cfea'],['Apricot','#f2c49c'],['Iris','#c6b4e6'],['Stone','#d9d9d5']];
+const sections=[['Interface','tablet'],['Brain','chip'],['Accessories','layers']];
+const btn=(act,value,content,cl='',other='')=>`<button class="${cl}" data-act="${act}" data-value="${value}" ${other}>${content}</button>`;
+const pressed=on=>`aria-pressed="${on}"`;
+const check=()=>`<span class="checked">${icon('check',14)}</span>`;
+const noteBox=txt=>`<p class="hint">${icon('info',17)}<span>${txt}</span></p>`;
+const price=k=>P[k].price===null?'Coming soon':!P[k].price?'Included':usd(P[k].price);
+const storageKey='steadwellian.builds.1';
+let build=seed(),step=0,section=0,view='part',part='terminal',expanded=false;
+let method='self',target='all',covered='',shareNote=false,builds=[],toastTimer,highlight=null;
+let returnFocus=null;
+try{
+  const stored=JSON.parse(localStorage.getItem(storageKey));
+  if(Array.isArray(stored)) builds=stored.filter(v=>v&&typeof v.name==='string').map(v=>({name:v.name.slice(0,55),build:restore(v.build)}));
+}catch{}
+function storeBuilds(next){
+  try{localStorage.setItem(storageKey,JSON.stringify(next));builds=next;updateCount();return true;}
+  catch{toast('This browser could not save changes. Check site storage settings.');return false;}
+}
+function updateCount(){$('#saved-count').textContent=builds.length?'('+builds.length+')':'';}
+function toast(t){
+  const el=$('#dialog').open?$('#modal-alert'):$('#message');
+  el.textContent=t;
+  clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.textContent='',3900);
+}
+function art(k){
+  return `<span aria-hidden="true" class="art art-${k}"><span class="shape">${k==='smol'?icon('chip',60):k==='creator'?icon('wave',60):''}</span></span>`;
+}
+function resetSponsor(){
+  if(covered)toast('Build changed. The simulated gift has been cleared.');
+  covered='';target='all';shareNote=false;
+}
+function updateBuild(next,key,mode='part'){
+  if(JSON.stringify(next)!==JSON.stringify(build))resetSponsor();
+  build=next;part=key;view=mode;highlight=null;
+  render();
+}
+function thing(k){
+  const name=P[k].name;
+  return `<span class="mini">${art(k)}</span><span>${name}</span>`;
+}
+function stage(){
+  const st=$('#stage'),data=estimate(build),single=view==='part';
+  st.dataset.color=build.color;
+  st.classList.toggle('expanded',expanded);
+  $('#panel').inert=expanded;
+  $('.mast').inert=expanded;
+  $('#expand').innerHTML=icon(expanded?'close':'expand',22);
+  $('#expand').setAttribute('aria-label',expanded?'Close enlarged preview':'Expand preview');
+  $$('#systemApp .views button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.value===view));
+  const el=$('#display');
+  const next=single?part:data.visible.join('-')+'-all';
+  const animate=el.hasAttribute("data-piece")&&el.dataset.piece!==next;
+  el.dataset.piece=next;
+  if(single){
+    const p=P[part];
+    el.innerHTML=`<div class="solo ${animate?'enter':''}"><div class="hero hero-${part}" role="group" aria-label="${p.name} concept render">${art(part)}
+      ${(p.points||[]).map(([x,y,t,d],i)=>btn('hot',i,icon(highlight===i?'minus':'plus',16),'pin',`style="left:${x}%;top:${y}%" aria-label="${t}" aria-expanded="${highlight===i}"`)+(highlight===i?`<div class="bubble ${x>50?'end':''}" style="left:${x}%;top:${y}%"><b>${t}</b>${d}</div>`:'')).join('')}
+      </div></div>`;
+  }else{
+    const list=[...data.visible];
+    if(list.includes('terminal')){list.splice(list.indexOf('terminal'),1);list.unshift('terminal');}
+    const featured=list[0],rest=list.slice(1);
+    el.innerHTML=`<div class="whole ${animate?'enter':''} ${rest.length?'has-rest':''}"><div class="hero hero-${featured}">
+      ${btn('focus',featured,art(featured),'show-item',`aria-label="View ${P[featured].name}"`)}</div>
+      ${rest.length?`<div class="spread" style="--n:${rest.length}">${rest.map(k=>btn('focus',k,art(k),'show-item',`title="${P[k].name}" aria-label="View ${P[k].name}"`)).join('')}</div>`:''}</div>`;
+  }
+  $('#caption').innerHTML=single?`<span>${P[part].kind}</span><strong>${P[part].name}</strong>`:
+    `<span>${data.visible.length} ${data.visible.length===1?'part':'parts'} · ${P[build.brain].name}</span><strong>${build.purpose?({people:'Networking',work:'Front desk',create:'Creative studio',robot:'Robotics',wear:'Hands-free'})[build.purpose]:'Your setup'}</strong>`;
+  $('#colors').innerHTML=colors.map(([name,c],i)=>btn('color',i,'','swatch',`style="--color:${c}" ${pressed(i===build.color)} aria-label="${name} studio background" title="${name} background"`)).join('');
+}
+function tile(k,current,name=P[k].name,sub=price(k)){
+  const on=current===k;
+  return btn('pick',k,`<span class="tile-art">${art(k)}</span><b>${name}</b><span class="tile-price">${sub}</span>${on?check():''}`,'tile',pressed(on));
+}
+function selectFlag(action,selected,label){
+  return btn(action,'',`<span class="checkbox">${selected?icon('check',14):''}</span>${label}`,'toggle',pressed(selected));
+}
+function selection(group){
+  let k=group===0?build.main:build.brain;
+  const meta=group===0?interfaces.map(v=>tile(v,build.main,P[v].name,v==='terminal'&&build.owned?'Owned':price(v))):
+    [tile('smol',k),tile(k==='studio'?'studio':'edge',k),tile('foundry',k)];
+  const vita=['edge','studio'].includes(k);
+  return `<div class="choices">${meta.join('')}</div>
+    ${vita?`<div class="switch">${['edge','studio'].map(v=>btn('pick',v,`${P[v].name} · ${price(v)}`,'',pressed(k===v))).join('')}</div>`:''}
+    <p class="description">${P[k].copy}</p>
+    <div class="under">${btn('specs',k,'View specs','textlink')}
+      ${k==='terminal'?selectFlag('owned',build.owned,'I already own this'):''}
+    </div>
+    ${k==='smol'&&build.main!=='terminal'&&!build.extras.includes('terminal')?noteBox('Wearables need a compatible host to run Local Smol.'):''}`;
+}
+function addOns(){
+  const rows=extras.filter(k=>k!==build.main);
+  return `<div class="extras">${rows.map(k=>{
+    const chosen=build.extras.includes(k),need=required(k,build.brain);
+    const labels={sight:'Wearable display',sound:'Spatial audio clip',terminal:'Terminal tablet',duck:'Robot companion',pocket:'Translation handset',creator:'Local media models'};
+    return `<div class="extra-wrap"><div class="extra-row">
+      ${btn('specs',k,`<span class="mini">${art(k)}</span><span class="extra-name"><b>${P[k].name}</b><small>${labels[k]}</small></span>`,'row-info',`aria-label="View ${P[k].name} details"`)}
+      <span class="row-price">${need?'':k==='terminal'&&build.owned?'Owned':price(k)}</span>
+      ${btn('extra',k,icon(chosen?'check':need?'info':'plus',19),'add',`${pressed(chosen)} title="${chosen?'Remove':need?'Requirements for':'Add'} ${P[k].name}" aria-label="${chosen?'Remove':need?'Requirements for':'Add'} ${P[k].name}"`)}
+      </div>
+      ${need?`<div class="need">${need} ${btn('section',1,'Choose brain','textlink')}</div>`:''}
+      ${chosen&&k==='duck'?`<div class="switch">${['Kit','Assembled'].map(v=>btn('edition',v,v,'',pressed(build.edition===v))).join('')}</div>`:''}
+      ${chosen&&k==='terminal'?selectFlag('owned',build.owned,'I already own this'):''}
+      ${chosen&&k==='pocket'?noteBox('Your VITA needs an installed translation model.'):''}
+      </div>`;
+  }).join('')}</div>`;
+}
+function buildPage(){
+  const {rows}=estimate(build),n=build.extras.length;
+  let rest=rows.slice(2).reduce((sum,r)=>sum+(r.amount||0),0);
+  const summary=[[P[build.main].name,rows[0].label],[P[build.brain].name,rows[1].label],[n?`${n} selected`:'Optional',rest?usd(rest):n?'Planned':'']];
+  return `<h1>Build your Steadwellian</h1>
+    <div class="groups">${sections.map(([label,symbol],i)=>{
+      const open=section===i;
+      const content=`${icon(symbol,22)}<strong>${label}</strong><span class="summary">${open?'':summary[i][0]}</span><b class="line-price">${summary[i][1]}</b>${icon('down',18)}`;
+      return `<section class="group ${open?'active':''}" id="group-${i}">
+        <h2>${btn('section',i,content,'group-title',`aria-expanded="${open}"`)}</h2>
+        ${open?`<div class="option-body">${i===2?addOns():selection(i)}</div>`:''}</section>`;
+    }).join('')}</div>
+    ${btn('step',1,icon('target',18)+'Help me choose a setup','guide')}`;
+}
+function purposePage(){
+  let p=build.purpose&&purposes[build.purpose];
+  let proposal='';
+  if(p){
+    const next=preset(build,build.purpose),q=estimate(next);
+    const same=build.main===next.main&&build.brain===next.brain&&build.extras.join()===next.extras.join()&&(!next.extras.includes('duck')||build.edition===next.edition);
+    proposal=`<div class="recommend"><div class="twocol"><b>${same?'Your setup matches':'Suggested setup'}</b><strong>${q.total?usd(q.total):'Coming soon'}</strong></div>
+      <p>${q.rows.map(r=>r.name+(r.owned?' (owned)':r.amount===null?' (coming soon)':'')).join(' + ')}</p>
+      ${same?'':btn('preset',build.purpose,'Apply this setup','secondary compact')}</div>`;
+  }
+  return `<h1>What will you use it for?</h1><p class="lede">Pick a goal for a suggestion, or keep your current build. This step is optional.</p>
+    <div class="goals">${Object.entries(purposes).map(([key,obj])=>btn('goal',key,`${icon(obj.icon,22)}<span><b>${obj.name}</b>${key===build.purpose?`<small>${obj.note}</small>`:''}</span>${key===build.purpose?check():'<span class="radio"></span>'}`,'goal',pressed(build.purpose===key))+(build.purpose===key?proposal:'')).join('')}</div>
+    <label for="note" class="label">In your words <span>Optional</span></label>
+    <textarea id="note" rows="3" maxlength="180" placeholder="I want to remember who I met at each event and follow up the next day.">${esc(build.note)}</textarea>
+    <div class="smallrow">${icon('lock',15)}Private unless you choose to share it.</div>`;
+}
+const rowMarkup=(r,edit=false)=>`<div class="order-row">${btn('specs',r.key,`<span class="mini">${art(r.key)}</span><span><small>${r.category}</small><b>${r.name}</b></span>`,'row-info',`aria-label="${r.name} specifications"`)}<span class="amt">${r.label}</span>${edit?btn('edit',r.key,'Edit','textlink'):''}</div>`;
+const purposeText=()=>[purposes[build.purpose]?.name,build.note.trim()].filter(Boolean).join(' · ');
+function checkoutPage(){
+  const q=estimate(build),included=q.rows.filter(r=>r.amount!==null);
+  const funded=covered?support(build,covered):null;
+  const opts=q.priced.length===1?q.priced:[{key:'all',name:'All priced parts',amount:q.total},...q.priced];
+  if(!opts.some(r=>r.key===target))target=opts[0]?.key||'all';
+  return `<div class="twocol heading"><h1>Review your build</h1><span class="tag">Preview</span></div>
+    <div class="receipt">${included.map(r=>rowMarkup(r,true)).join('')}</div>
+    ${q.later.length?`<h3>For later</h3><p class="lede">These parts have no confirmed price. They’re saved with your build and excluded from checkout.</p>${q.later.map(r=>rowMarkup(r,true)).join('')}`:''}
+    ${q.notes.length?noteBox(q.notes.join(' ')):''}
+    ${build.purpose?`<div class="twocol purpose-line"><b>${purposes[build.purpose].name}</b>${btn('step',1,'Edit purpose','textlink')}</div>`:''}
+    ${!q.total?noteBox('Save your plan for later or add a priced part to preview checkout.'):
+    funded?`<div class="recommend"><div class="twocol"><b>${icon('heart',16)} Simulated gift</b><strong>−${usd(funded.amount)}</strong></div>
+    <p>${funded.title} · No money has moved.</p>${btn('reset-gift','','Clear simulated gift','textlink')}</div>`:
+    `<h3>How would you like to pay?</h3><div class="switch methods">${btn('method','self','Pay myself','',pressed(method==='self'))}
+      ${btn('method','sponsor',icon('heart',17)+'Invite a sponsor','',pressed(method==='sponsor'))}</div>
+      ${method==='self'?`<p class="lede subtle">Check out as a guest. No HeartBadge membership is required.</p>`:
+      `<div class="sponsorship"><p class="lede">Ask someone through HeartBadge to pay Steadwell directly for a part or your whole order.</p>
+        <label for="sponsor-target" class="label">What should they cover?</label>
+        <div class="select-wrap"><select id="sponsor-target">${opts.map(r=>`<option value="${r.key}" ${target===r.key?'selected':''}>${r.name} · ${usd(r.amount)}</option>`).join('')}</select>${icon('down',17)}</div>
+        ${purposeText()?selectFlag('share',shareNote,'Include my purpose and note'):''}
+        <p class="smallrow">${icon('lock',15)}Only the chosen items, their price and any purpose you opt to share appear in the request.</p>
+      </div>`}`}
+    <p class="smallrow disclaimer">Concept preview. No orders, payments or messages will be sent.</p>`;
+}
+function totals(){
+  const q=estimate(build),funded=covered?support(build,covered):null;
+  let value=q.total?usd(q.total):q.later.length?'Pending':usd(0);
+  const sponsor=step===2&&method==='sponsor'&&!covered&&q.total;
+  let label=q.later.length?'Priced parts':'Subtotal';
+  if(funded){label='Your share';value=usd(funded.remaining);}
+  if(sponsor){label='Request amount';value=usd(support(build,target).amount);}
+  let action=step===0?['Choose brain','Add accessories','Choose purpose'][section]||'Choose purpose':step===1?'Review build':!q.total?'Save build':sponsor?'Preview request':funded&&!funded.remaining?'View summary':'Preview checkout';
+  const hint=step===2&&sponsor?`You cover ${usd(support(build,target).remaining)}`:q.later.length?`${q.later.length} for later`:'Before tax and shipping';
+  $('#total').innerHTML=`<div class="sum" aria-live="polite"><small>${label}</small><strong>${value}</strong><span>${hint}</span></div>${btn('next','',action,'primary')}`;
+}
+function focusKey(){
+  let a=document.activeElement;
+  return a?.dataset.act?[a.dataset.act,a.dataset.value]:null;
+}
+function refocus(key){
+  if(!key)return;
+  $$('[data-act]').find(b=>b.dataset.act===key[0]&&b.dataset.value===key[1]&&!b.closest('[inert]'))?.focus({preventScroll:true});
+}
+function render(reset=false){
+  const old=focusKey();
+  stage();updateCount();
+  $$('#flow [data-act="step"]').forEach(b=>{if(+b.dataset.value===step)b.setAttribute('aria-current','step');else b.removeAttribute('aria-current');});
+  $('#page').innerHTML=[buildPage,purposePage,checkoutPage][step]();
+  totals();
+  if(reset)$('#scroll').scrollTop=0;
+  refocus(old);
+}
+function go(to){
+  step=to;highlight=null;view=to===0?'part':'setup';
+  if(!to){section=0;part=build.main;}
+  render(true);
+}
+function openGroup(i){
+  step=0;section=i;highlight=null;
+  if(i===0){part=build.main;view='part';}
+  else if(i===1){part=build.brain==='smol'?build.main:build.brain;view=build.brain==='smol'?'setup':'part';}
+  else view='setup';
+  render();
+  const group=$('#group-'+i),scroller=$('#scroll');
+  if(i<=0){scroller.scrollTop=0;return;}
+  const overflow=group.getBoundingClientRect().bottom-scroller.getBoundingClientRect().bottom;
+  const potential=group.getBoundingClientRect().top-scroller.getBoundingClientRect().top;
+  scroller.scrollTop+=Math.min(potential,Math.max(0,overflow+12));
+}
+function modal(title,body){
+  const d=$('#dialog');
+  if(!d.open)returnFocus=focusKey();
+  $('#modal').innerHTML=`<div class="modal-header"><h2 id="modal-title">${title}</h2>${btn('close','',icon('close',20),'circle', 'aria-label="Close dialog"')}</div>${body}<div id="modal-alert" aria-live="polite"></div>`;
+  if(!d.open)d.showModal();
+  d.scrollTop=0;
+  ($('#modal input')||$('#modal .circle')).focus({preventScroll:true});
+}
+function close(){$('#dialog').close();refocus(returnFocus);returnFocus=null;}
+function specs(k){
+  const p=P[k];
+  modal(p.name,`<div class="spec-art">${art(k)}</div><p>${p.copy}</p>
+    <dl>${p.specs.map(([a,b])=>`<div><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl>
+    <p class="smallrow">Concept rendering. Final appearance and availability may change.</p>
+    ${btn('close','','Done','primary wide')}`);
+}
+function save(){
+  const label=purposes[build.purpose]?.name||`${P[build.main].name} + ${P[build.brain].name}`;
+  modal('Save this build',`<p>Keep this setup and your purpose on this browser. Simulated gifts stay out of saved builds.</p>
+    <form id="save-form"><label for="build-name" class="label">Build name</label>
+    <input maxlength="55" required id="build-name" value="${esc(label)}">
+    <button type="submit" class="primary wide">Save build</button></form>`);
+  $('#build-name').select();
+}
+function library(){
+  modal('Saved builds',`<p>Saved on this browser only.</p>
+    ${builds.length?builds.map((b,i)=>{
+      const q=estimate(b.build);
+      return `<div class="bookmark-row">${btn('load',i,`<span class="mini">${art(b.build.main)}</span><span><b>${esc(b.name)}</b><small>${q.total?usd(q.total):'No priced items'} · ${P[b.build.brain].name}</small></span>`,'row-info')}
+        ${btn('delete',i,icon('trash',18),'circle',`aria-label="Remove ${esc(b.name)}"`)}</div>`;
+    }).join(''):'<div class="empty"><b>No builds saved yet</b><p>Save a setup to compare it with another later.</p></div>'}
+    ${btn('save','','Save current build','primary wide')}${btn('new','','Start a fresh build','secondary wide')}`);
+}
+function heart(){
+  modal(icon('heart',23)+' HeartBadge',`<div class="heart-hero"><span class="tag">Sponsorship preview</span><h3>Let someone gift a part.</h3>
+    <p>Choose a priced item or the whole build. A friend, family member or organization could cover it directly with Steadwell.</p></div>
+    <p>In the proposed flow, your HeartBadge identifies the request in HeartDash. You decide whether to include your purpose. Your delivery details stay private.</p>
+    <p class="smallrow">This demo uses no account, membership charges, rewards or tokens. It won’t send a request or collect money.</p>
+    ${btn('sponsor','',covered?'View simulated gift':estimate(build).total?'Try sponsorship':'Review your build','primary wide')}${btn('close','','Back to builder','secondary wide')}`);
+}
+function requestText(){
+  const q=support(build,target);
+  return `Steadwell build request (preview)\nWould you like to cover ${q.items.map(r=>r.name).join(' + ')} for my Steadwellian?${shareNote&&purposeText()?'\nMy purpose — '+purposeText():''}\nParts subtotal — ${usd(q.amount)} before tax and shipping. This is a draft only. No payment link is active.`;
+}
+function request(){
+  const q=support(build,target);
+  modal('Sponsor’s view',`<div class="heart-hero"><div class="twocol"><b>${icon('heart',17)} HeartBadge</b><span class="tag">Preview</span></div>
+    <h3>Help complete my Steadwellian</h3>${shareNote&&purposeText()?`<p class="purpose-quote">${esc(purposeText())}</p>`:''}</div>
+    ${q.items.map(r=>rowMarkup(r)).join('')}
+    <div class="twocol sum-line"><b>Gift subtotal</b><strong>${usd(q.amount)}</strong></div>
+    <p class="smallrow">Before tax and shipping. This would pay Steadwell for the selected parts. There’s no cash payout to the recipient.</p>
+    <p class="smallrow">Demo only. No payment, account connection or message will be created.</p>
+    ${btn('gift','',`Simulate ${usd(q.amount)} gift`,'primary wide')}${btn('copy','',icon('copy',17)+'Copy draft invitation','secondary wide')}
+    <textarea id="draft" readonly hidden aria-label="Draft invitation">${esc(requestText())}</textarea>`);
+}
+function orderPreview(){
+  const q=estimate(build),gift=support(build,covered);
+  modal('Checkout preview',`<div class="heart-hero"><span class="tag">Simulation</span><h3>${gift.remaining?'Your order summary':'All priced parts covered'}</h3>
+    <p>This is a preview. No order was placed and no payment was collected.</p></div>
+    ${q.priced.map(r=>rowMarkup(r)).join('')}
+    ${covered?`<div class="twocol sum-line"><b>Simulated gift</b><b>−${usd(gift.amount)}</b></div>`:''}
+    <div class="twocol sum-line"><b>Your share</b><strong>${usd(gift.remaining)}</strong></div>
+    <p class="smallrow">Tax and shipping would be calculated separately. ${q.later.length?'Coming-soon items stay on your saved plan.':''}</p>
+    ${btn('save','','Save build','primary wide')}${btn('close','','Back to review','secondary wide')}`);
+}
+function pick(k){
+  if(interfaces.includes(k)){
+    const swap=build.extras.includes(k);
+    updateBuild(changeInterface(build,k),k);
+    if(swap)toast('Main interface switched. Both items are still in your build.');
+  }else{
+    const remove=build.extras.filter(v=>required(v,k));
+    if(remove.length){
+      modal('Switch to '+P[k].name+'?',`<p>This change removes ${remove.map(v=>P[v].name).join(' and ')} because the new brain doesn’t support it.</p>${btn('confirm-brain',k,'Switch and remove','primary wide')}${btn('close','','Keep current setup','secondary wide')}`);
+      return;
+    }
+    updateBuild(restore({...build,brain:k}),k==='smol'?build.main:k,k==='smol'?'setup':'part');
+  }
+}
+function toggleExtra(k){
+  const need=required(k,build.brain);
+  if(need){modal('Before adding '+P[k].name,`<p>${need}</p>${btn('jump-brain','','Choose a brain','primary wide')}`);return;}
+  const has=build.extras.includes(k);
+  const next=restore({...build,extras:has?build.extras.filter(v=>v!==k):[...build.extras,k]});
+  updateBuild(next,has?next.main:k,'setup');
+  if(!has&&P[k].price===null)toast(P[k].name+' added for later. No price included.');
+}
+function applyPreset(key){
+  const next=preset(build,key),q=estimate(next);
+  modal('Use this setup?',`<p>Replace your current part choices with this recommendation. Your note and background will stay.</p>${q.rows.map(r=>rowMarkup(r)).join('')}
+    <div class="twocol sum-line"><b>Priced parts</b><strong>${usd(q.total)}</strong></div>${btn('confirm-preset',key,'Apply setup','primary wide')}${btn('close','','Keep my choices','secondary wide')}`);
+}
+function showFunding(){
+  close();method='sponsor';go(2);
+  if(estimate(build).total)$('#scroll').scrollTop=$('#scroll').scrollHeight;
+}
+function advance(){
+  if(!step){if(section===0||section===1)openGroup(section+1);else go(1);return;}
+  if(step===1){go(2);return;}
+  if(!estimate(build).total)save();
+  else if(method==='sponsor'&&!covered)request();
+  else orderPreview();
+}
+function setExpanded(yes){
+  expanded=yes;highlight=null;stage();
+  $('#expand').focus({preventScroll:true});
+}
+function load(data){
+  close();resetSponsor();method='self';build=restore(data);go(0);
+}
+function handle(act,v,b){
+  const key=focusKey();
+  switch(act){
+    case 'step':go(+v);break;
+    case 'section':openGroup(+v===section?-1:+v);break;
+    case 'jump-brain':close();openGroup(1);break;
+    case 'next':advance();break;
+    case 'pick':pick(v);break;
+    case 'confirm-brain':close();updateBuild(restore({...build,brain:v}),v==='smol'?build.main:v,v==='smol'?'setup':'part');break;
+    case 'extra':toggleExtra(v);break;
+    case 'edition':build.edition=v;render();break;
+    case 'owned':resetSponsor();build.owned=!build.owned;render();break;
+    case 'color':build.color=+v;stage();refocus(key);break;
+    case 'view':view=v;highlight=null;stage();break;
+    case 'focus':view='part';part=v;highlight=null;stage();break;
+    case 'hot':highlight=highlight===+v?null:+v;stage();refocus(key);break;
+    case 'expand':setExpanded(!expanded);break;
+    case 'specs':specs(v);break;
+    case 'close':close();break;
+    case 'goal':{
+      build.purpose=build.purpose===v?'':v;shareNote=false;render();
+      const p=$('.recommend');
+      if(p){const sc=$('#scroll');sc.scrollTop+=Math.max(0,p.getBoundingClientRect().bottom-sc.getBoundingClientRect().bottom+8);}
+      break;
+    }
+    case 'preset':applyPreset(v);break;
+    case 'confirm-preset':close();updateBuild(preset(build,v),purposes[v].main,'setup');toast('Suggested setup applied.');break;
+    case 'edit':openGroup(v===build.main?0:v===build.brain?1:2);break;
+    case 'library':robots.active()?robots.library():library();break;
+    case 'save':save();break;
+    case 'new':modal('Start fresh?',`<p>Your unsaved choices will be replaced by the starter setup.</p>${btn('reset','','Start fresh','primary wide')}${btn('library','','Cancel','secondary wide')}`);break;
+    case 'reset':load(seed());break;
+    case 'load':load(builds[+v].build);toast('Saved setup opened.');break;
+    case 'delete':modal('Remove saved build?',`<p>Remove “${esc(builds[+v].name)}” from this browser?</p>${btn('remove',v,'Remove build','primary wide')}${btn('library','','Cancel','secondary wide')}`);break;
+    case 'remove':if(storeBuilds(builds.filter((_,i)=>i!==+v)))library();break;
+    case 'heart':robots.connect();break;
+    case 'sponsor':showFunding();break;
+    case 'method':method=v;render();$('#scroll').scrollTop=$('#scroll').scrollHeight;break;
+    case 'share':shareNote=!shareNote;render();break;
+    case 'gift':covered=target;close();render();toast('Gift simulated. No money moved.');break;
+    case 'reset-gift':covered='';method='self';render();break;
+    case 'copy':{
+      const fallback=()=>{const d=$('#draft');if(d){d.hidden=false;d.select();toast('Select and copy the draft below.');}};
+      if(navigator.clipboard?.writeText)navigator.clipboard.writeText(requestText()).then(()=>{b.textContent='Draft copied';},fallback);else fallback();
+      break;
+    }
+  }
+}
+document.addEventListener('click',e=>{
+  const b=e.target.closest('button[data-act]');
+  if(b){handle(b.dataset.act,b.dataset.value,b);return;}
+  if(e.target===$('#dialog')){close();return;}
+  if(!robots.active()&&highlight!==null&&!e.target.closest('.bubble')){highlight=null;stage();}
+});
+document.addEventListener('keydown',e=>{
+  if(e.key!=='Escape')return;
+  if($('#dialog').open){e.preventDefault();close();}
+  else if(robots.active())robots.escape();
+  else if(highlight!==null){highlight=null;stage();}
+  else if(expanded)setExpanded(false);
+});
+document.addEventListener('input',e=>{
+  if(e.target.id==='note'){build.note=e.target.value.slice(0,180);shareNote=false;}
+});
+document.addEventListener('change',e=>{
+  if(e.target.id==='sponsor-target'){target=e.target.value;totals();}
+});
+document.addEventListener('submit',e=>{
+  if(e.target.id!=='save-form')return;
+  e.preventDefault();
+  const name=$('#build-name').value.trim();
+  if(!name){toast('Add a name for this build.');return;}
+  if(storeBuilds([{name,build:restore(build)},...builds])){close();toast('Build saved on this browser.');}
+});
+$$('[data-icon]').forEach(el=>el.outerHTML=icon(el.dataset.icon));
+render(true);
+
+const robots=robotBuilders({modal,close,esc,toast,colors,heart,updateCount,systemOn:()=>{if(expanded)setExpanded(false);highlight=null;stage();}});

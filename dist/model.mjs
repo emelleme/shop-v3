@@ -1,0 +1,123 @@
+// Static design preview. Integers are USD cents. Null means unavailable for purchase.
+// Reference: Steadwell shop v2, src/shared/catalog.ts, Dec 2026. No payment integrations.
+export const products = {
+  terminal: {
+    sku:'cora-th-01', name:'CoRA TH-01', kind:'Terminal tablet', price:49900,
+    copy:'A 12.1″ touchscreen, six speakers and a built-in camera let you talk to CoRA, tap the screen or show it what you see.',
+    specs:[['Display','12.1″ touchscreen'],['Stand','Rotating ring stand'],['Audio','Six speakers'],['On device','CoRA voice, memory and vision'],['Price','Promotional price of $499, normally $699']],
+    points:[[26,42,'Touch and voice','Tap the 12.1″ screen or talk to CoRA hands-free.'],[84,69,'Rotating stand','Set your screen at a comfortable angle on a desk or counter.']]
+  },
+  sight:{
+    sku:'steadwell-sight', name:'Sight', kind:'Smart glasses', price:null,
+    copy:'See captions and prompts in your field of view. Plan on a compatible Android device or a TH-01 running Sight Bridge.',
+    specs:[['Interface','Wearable display'],['Connection','Bluetooth Low Energy'],['Companion','Android or TH-01 with Sight Bridge'],['Status','Coming soon · Price pending']],
+    points:[[43,58,'In-view display','See a translated caption without looking away from a conversation.'],[77,36,'Sight Bridge','Connect to a compatible companion that routes work to your brain.']]
+  },
+  sound:{
+    sku:'steadwell-sound', name:'Sound', kind:'Spatial audio clip', price:null,
+    copy:'Clip motion and tap controls onto your own headphones. A compatible device running Sound Bridge handles spatial audio.',
+    specs:[['Interface','Motion and tap sensor'],['Mount','Headband, glasses or earbud cable'],['Required','Your headphones and Sound Bridge'],['Status','Coming soon · Price pending']],
+    points:[[35,51,'Tap to interact','Tap the clip to control CoRA.'],[78,26,'Clip-on design','Use your own headset or attach the clip to Sight.']]
+  },
+  smol:{
+    sku:null, name:'Local Smol', kind:'On-device intelligence', price:0,
+    copy:'Handle everyday conversations and notes on a compatible local device. There’s no separate computer to buy.',
+    specs:[['Runs on','TH-01 or a compatible host'],['Best for','Conversations, notes and reminders'],['Hardware cost','Included in this concept'],['Wearables','A compatible host is required']]
+  },
+  edge:{
+    sku:'vita-edge',name:'VITA Edge',kind:'Private workstation',price:249900,
+    copy:'Give your team a private computer for shared documents, local search and office automations.',
+    specs:[['Processor','Intel Core Ultra 9 386H'],['Memory','128 GB DDR5'],['Network','10 GbE and 2.5 GbE'],['Availability','Configured to order']],
+    points:[[29,68,'Local compute','Run document search and business automations on a machine you control.'],[70,27,'Expandable memory','128 GB of replaceable DDR5 memory.']]
+  },
+  studio:{
+    sku:'vita-studio', name:'VITA Studio',kind:'Creative workstation',price:419900,
+    copy:'Run image, audio and video workflows on a dedicated workstation with 128 GB of unified memory.',
+    specs:[['Processor','AMD Ryzen AI Max+ 395'],['Memory','128 GB LPDDR5X'],['Graphics','Radeon 8060S'],['Availability','Configured to order']]
+  },
+  foundry:{
+    sku:'foundry-gx1',name:'Foundry GX1',kind:'AI compute node',price:429900,
+    copy:'Run larger models on a dedicated NVIDIA GB10 node. Connect more nodes as your workloads grow.',
+    specs:[['Processor','NVIDIA GB10 Grace Blackwell'],['Memory','128 GB coherent unified memory'],['Platform','DGX OS'],['Availability','Configured to order']],
+    points:[[25,61,'Unified memory','128 GB shared across CPU and GPU.'],[67,26,'Expandable compute','Link compatible nodes for larger workloads.']]
+  },
+  duck:{
+    sku:'quack',name:'QUACK',kind:'Biped robot',price:null,
+    copy:'A small, customizable two-legged robot. Choose a kit to assemble or plan for a ready-built companion.',
+    specs:[['Design','Open hardware biped'],['Runtime','On-device motion and voice'],['Editions','Kit or assembled'],['Status','Coming soon · Price pending']],
+    points:[[43,21,'Custom body','Make a new shell or head with a 3D printer.'],[68,70,'Walking skills','Explore balance and motion on a small open robot.']]
+  },
+  pocket:{
+    sku:'steadwell-pocket',name:'Pocket',kind:'Translation handset',price:49900,
+    copy:'Pass a handheld translator to a visitor. Requires a VITA system with a translation model installed.',
+    specs:[['Control','Push to talk'],['Host','VITA Edge or Studio'],['Required','Installed translation model'],['Availability','Configured to order']]
+  },
+  creator:{
+    sku:'model-pack-creator',name:'Creator Pack',kind:'Creative software',price:29900,
+    copy:'Add local models for images, video, audio and voice to a VITA or Foundry system.',
+    specs:[['Includes','Image, video and audio models'],['Delivery','Software installation'],['Requires','VITA or Foundry']]
+  }
+};
+export const interfaces = ['terminal','sight','sound'];
+export const brains = ['smol','edge','studio','foundry'];
+export const extras = [...interfaces, 'duck','pocket','creator'];
+export const purposes = {
+  people:{name:'Remember conversations', icon:'users', note:'Keep track of who you met and what you promised to do next.', main:'terminal',brain:'smol',extras:[]},
+  work:{name:'Run a front desk', icon:'case', note:'Help a team find answers and work with private documents.',main:'terminal',brain:'edge',extras:[]},
+  create:{name:'Make music and video',icon:'wave',note:'Bring local audio, image and video tools into your studio.',main:'terminal',brain:'studio',extras:['creator']},
+  robot:{name:'Build a robot',icon:'bot',note:'Learn to assemble QUACK and experiment with movement.',main:'terminal',brain:'smol',extras:['duck']},
+  wear:{name:'Work hands-free',icon:'glasses',note:'Use captions and spatial audio with compatible companion hardware.',main:'sight',brain:'smol',extras:['sound']}
+};
+export const usd = n => (n/100).toLocaleString('en-US',{style:'currency',currency:'USD',minimumFractionDigits:n%100?2:0});
+export const seed = () => ({main:'terminal',brain:'smol',extras:[],owned:false,edition:'Kit',purpose:'',note:'',color:0});
+export const required = (key,brain) => {
+  if(key==='pocket' && !['edge','studio'].includes(brain)) return 'Requires VITA Edge or Studio with a translation model.';
+  if(key==='creator' && brain==='smol') return 'Requires VITA or Foundry.';
+  return '';
+};
+export function restore(v){
+  const data=seed();
+  if(!v || typeof v!=='object')return data;
+  if(interfaces.includes(v.main))data.main=v.main;
+  if(brains.includes(v.brain))data.brain=v.brain;
+  if(Array.isArray(v.extras)) data.extras=extras.filter(k=>k!==data.main&&v.extras.includes(k)&&!required(k,data.brain));
+  data.owned=Boolean(v.owned&&(data.main==='terminal'||data.extras.includes('terminal')));
+  data.edition=v.edition==='Assembled'?'Assembled':'Kit';
+  if(typeof v.purpose==='string'&&Object.hasOwn(purposes,v.purpose))data.purpose=v.purpose;
+  if(typeof v.note==='string')data.note=v.note.slice(0,180);
+  if(Number.isInteger(v.color)&&v.color>=0&&v.color<5)data.color=v.color;
+  return data;
+}
+export function changeInterface(build,key){
+  if(!interfaces.includes(key))return build;
+  const swap=build.extras.map(k=>k===key?build.main:k);
+  return restore({...build,main:key,extras:swap});
+}
+export function preset(build,id){
+  const p=purposes[id];
+  return restore({...build,main:p.main,brain:p.brain,extras:p.extras,purpose:id,edition:id==='robot'?'Kit':build.edition});
+}
+export function estimate(build){
+  const ids=[build.main,build.brain,...build.extras];
+  const visible=ids.filter(k=>k!=='smol');
+  const rows=ids.map(k=>{
+    const item=products[k],owned=k==='terminal'&&build.owned,amount=owned?0:item.price;
+    const label=owned?'Already owned':amount===null?'Coming soon':amount===0?'Included':usd(amount);
+    const category=k===build.main?'Interface':k===build.brain?'Brain':k==='duck'?build.edition:'Accessory';
+    return {key:k,name:item.name,amount,label,category,owned};
+  });
+  const priced=rows.filter(r=>r.amount>0),later=rows.filter(r=>r.amount===null);
+  const total=priced.reduce((sum,r)=>sum+r.amount,0);
+  const notes=[];
+  if(ids.includes('sight')&&!ids.includes('terminal'))notes.push('Sight needs a compatible Android device or TH-01 with Sight Bridge.');
+  if(ids.includes('sound'))notes.push('Sound needs your headphones and a compatible Sound Bridge host.');
+  if(build.brain==='smol'&&!ids.includes('terminal'))notes.push('Local Smol needs a compatible host. The wearable alone cannot run it.');
+  if(ids.includes('pocket'))notes.push('Confirm a translation model is installed on your VITA before ordering Pocket.');
+  return {ids,visible,rows,priced,later,total,notes};
+}
+export function support(build,target){
+  const {total,priced}=estimate(build);
+  const item=priced.find(r=>r.key===target);
+  const amount=target==='all'?total:(item?.amount||0);
+  return {amount,remaining:total-amount,title:item?item.name:'All priced parts',items:item?[item]:priced};
+}

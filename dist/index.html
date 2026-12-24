@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="description" content="Configure a Steadwellian or a robot. Test part sponsorship and design custom 3D robot concepts with HeartBadge Connect.">
+  <title>Build your Steadwellian · Steadwell Solutions</title>
+  <link rel="preload" href="./assets/dm-bold.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="preload" href="./assets/terminal.png" as="image">
+  <link rel="icon" href="./assets/mark.svg">
+  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./robot.css">
+  <script type="module" src="./app.mjs"></script>
+</head>
+<body>
+  <header class="mast">
+    <div class="brand"><span class="mark"><img src="./assets/mark.svg" alt=""></span><span>Steadwell<span class="brandtail"> Solutions</span></span></div>
+    <div class="mode-picker" aria-label="Builder" role="group">
+      <button data-robot="systems" aria-pressed="false"><span data-icon="tablet"></span>Steadwellian</button>
+      <button data-robot="robotics" aria-pressed="false"><span data-icon="bot"></span>Robotics</button>
+    </div>
+    <div class="tools">
+      <button class="saved" data-act="library" aria-label="Saved builds"><span data-icon="bookmark"></span><span class="long">Saved builds</span><span id="saved-count"></span></button>
+      <button class="heartbutton" data-act="heart"><span data-icon="heart"></span><span id="connect-label">Connect</span></button>
+    </div>
+  </header>
+  <main id="systemApp">
+    <section class="stage" aria-label="Product preview" id="stage">
+      <div class="studio" aria-hidden="true"></div>
+      <div class="stage-tools">
+        <div class="views" aria-label="Choose preview" role="group">
+          <button data-act="view" data-value="part"><span data-icon="cube"></span>Part</button>
+          <button data-act="view" data-value="setup"><span data-icon="layout"></span>Full setup</button>
+        </div>
+        <button class="circle" data-act="expand" id="expand" aria-label="Expand preview"><span data-icon="expand"></span></button>
+      </div>
+      <div id="display"></div>
+      <div class="stage-foot">
+        <div class="product-label" id="caption" aria-live="polite"></div>
+        <div role="group" aria-label="Studio background color" id="colors"></div>
+      </div>
+    </section>
+    <section class="panel" id="panel" aria-label="Configure your Steadwellian">
+      <nav id="flow" aria-label="Order steps">
+        <button data-act="step" data-value="0">Build</button>
+        <button data-act="step" data-value="1">Purpose</button>
+        <button data-act="step" data-value="2">Checkout</button>
+        <button class="save-icon" data-act="save" title="Save this build" aria-label="Save this build"><span data-icon="save"></span></button>
+      </nav>
+      <div id="scroll"><div id="page"></div></div>
+      <footer id="total" aria-label="Build subtotal"></footer>
+    </section>
+  </main>
+  <main id="robotApp" hidden>
+    <section class="stage" id="robot-stage" aria-label="3D robot studio" data-color="1">
+      <div class="studio" aria-hidden="true"></div>
+      <div class="stage-tools">
+        <div class="views">
+          <button data-robot="spin" aria-pressed="false"><span data-icon="rotate"></span><span class="spin-text">Auto rotate</span></button>
+          <button data-robot="reset-view"><span data-icon="reset"></span>Reset</button>
+        </div>
+        <button class="circle" data-robot="full" aria-label="Expand 3D preview"><span data-icon="expand"></span></button>
+      </div>
+      <div id="robot-view"><div class="contact"></div><canvas tabindex="0" role="img" aria-label="Robot preview"></canvas><div class="load-state" role="status"></div></div>
+      <div class="zoom-controls"><button data-robot="magnify" aria-label="Zoom in"><span data-icon="plus"></span></button><button data-robot="shrink" aria-label="Zoom out"><span data-icon="minus"></span></button></div>
+      <div class="stage-foot">
+        <div class="product-label" id="robot-caption" aria-live="polite"></div>
+        <div class="robot-swatches" role="group" aria-label="Studio background color" id="robot-colors"></div>
+      </div>
+    </section>
+    <section class="panel" id="robot-panel" aria-label="Configure a robot">
+      <nav id="r-flow" aria-label="Robot order steps">
+        <button data-robot="step" data-key="0">Build</button>
+        <button data-robot="step" data-key="1">Purpose</button>
+        <button data-robot="step" data-key="2">Checkout</button>
+        <button class="save-icon" data-robot="save" aria-label="Save this robot" title="Save this robot"><span data-icon="save"></span></button>
+      </nav>
+      <div id="r-scroll"><div id="r-page"></div></div>
+      <footer id="r-total" aria-label="Robot estimate"></footer>
+    </section>
+  </main>
+  <dialog id="dialog" aria-labelledby="modal-title"><div id="modal"></div></dialog>
+  <div id="message" role="status" aria-live="polite" aria-atomic="true"></div>
+  <noscript>Turn on JavaScript to configure this interactive build.</noscript>
+</body>
+</html>
