@@ -1,3 +1,4 @@
+import { logOrderEvent, upsertCustomerForOrder } from '../_lib/crm.mjs';
 import { extractSessionDetails, stripeModeFromKey, stripeRequest } from '../_lib/stripe.mjs';
 
 function formatOrder(row) {
@@ -67,6 +68,7 @@ export async function handleGetOrder({ request, env, fetchImpl = fetch }) {
                stripe_payment_intent_id = COALESCE(?, stripe_payment_intent_id),
                customer_email = COALESCE(?, customer_email),
                customer_name = COALESCE(?, customer_name),
+               customer_phone = COALESCE(?, customer_phone),
                shipping_name = COALESCE(?, shipping_name),
                shipping_address_json = COALESCE(?, shipping_address_json),
                shipping_country = COALESCE(?, shipping_country),
@@ -82,6 +84,7 @@ export async function handleGetOrder({ request, env, fetchImpl = fetch }) {
             details.paymentIntentId,
             details.customerEmail,
             details.customerName,
+            details.customerPhone,
             details.shippingName,
             details.shippingAddressJson,
             details.shippingCountry,
@@ -92,6 +95,24 @@ export async function handleGetOrder({ request, env, fetchImpl = fetch }) {
             row.id
           )
           .run();
+        if (details.customerEmail) {
+          await upsertCustomerForOrder(env.DB, {
+            orderId: row.id,
+            email: details.customerEmail,
+            name: details.customerName || details.shippingName,
+            phone: details.customerPhone,
+            shippingCountry: details.shippingCountry,
+          });
+        }
+        if (nextStatus === 'paid' && row.status !== 'paid') {
+          await logOrderEvent(env.DB, {
+            orderId: row.id,
+            actor: 'stripe_reconcile',
+            eventType: 'payment_confirmed',
+            summary: 'Payment confirmed on return from Stripe Checkout.',
+            data: { taxCents: details.taxCents, shippingCents: details.shippingCents, totalCents: details.totalCents },
+          });
+        }
         row = {
           ...row,
           status: nextStatus,

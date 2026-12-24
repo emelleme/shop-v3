@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Steadwell Orders &amp; CRM</title>
+  <link rel="icon" href="../assets/mark.svg">
+  <link rel="stylesheet" href="./admin.css">
+  <script type="module" src="./admin.mjs"></script>
+</head>
+<body>
+  <header class="bar">
+    <a class="brand" href="../"><span class="mark"><img src="../assets/mark.svg" alt=""></span><span>Steadwell <span>Orders &amp; CRM</span></span></a>
+    <div class="bar-actions" id="bar-actions" hidden>
+      <span id="mode-pill" class="pill"></span>
+      <button id="refresh-btn" class="btn ghost">Refresh</button>
+      <button id="export-btn" class="btn ghost">Export CSV</button>
+      <button id="signout-btn" class="btn ghost">Sign out</button>
+    </div>
+  </header>
+
+  <main id="gate" class="gate">
+    <form id="auth-form" class="card auth-card">
+      <h1>Orders &amp; fulfillment console</h1>
+      <p class="muted">Enter your <code>ADMIN_API_TOKEN</code> to view orders, customer CRM records, and update shipping status. Stored only in this browser tab.</p>
+      <label for="token-input">Admin token</label>
+      <input id="token-input" type="password" autocomplete="off" required placeholder="Paste ADMIN_API_TOKEN">
+      <button type="submit" class="btn primary wide">Unlock console</button>
+      <p id="auth-error" class="error" role="alert"></p>
+    </form>
+  </main>
+
+  <main id="app" class="shell" hidden>
+    <section id="kpis" class="kpis" aria-label="Store metrics"></section>
+    <nav class="tabs" aria-label="CRM sections">
+      <button data-tab="queue" aria-current="page">Fulfillment queue</button>
+      <button data-tab="orders">All orders</button>
+      <button data-tab="customers">Customers</button>
+      <button data-tab="readiness">Catalog &amp; readiness</button>
+    </nav>
+    <section id="controls" class="controls"></section>
+    <section id="content"></section>
+  </main>
+
+  <dialog id="drawer" aria-labelledby="drawer-title">
+    <div id="drawer-body"></div>
+  </dialog>
+  <div id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

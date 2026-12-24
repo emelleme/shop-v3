@@ -13,10 +13,14 @@ import {
 import { handleCreateCheckout } from './functions/api/checkout.js';
 import { handleGetOrder } from './functions/api/order.js';
 import { handleStripeWebhook } from './functions/api/stripe/webhook.js';
+import { requireAdmin } from './functions/_lib/admin.mjs';
+import { sanitizeTrackingUrl } from './functions/_lib/crm.mjs';
 
 function createMockDb() {
   const orders = new Map();
   const webhookEvents = new Map();
+  const customers = new Map();
+  const orderEvents = [];
 
   function matchOrder(query, params) {
     if (query.includes('WHERE stripe_session_id = ? OR id = ?')) {
@@ -45,6 +49,8 @@ function createMockDb() {
   return {
     orders,
     webhookEvents,
+    customers,
+    orderEvents,
     prepare(sql) {
       const normalized = sql.replace(/\s+/g, ' ').trim();
       return {
@@ -56,6 +62,12 @@ function createMockDb() {
         async first() {
           if (normalized.includes('FROM webhook_events WHERE id = ?')) {
             return webhookEvents.get(this.params[0]) || null;
+          }
+          if (normalized.includes('FROM customers WHERE email = ?')) {
+            for (const c of customers.values()) {
+              if (c.email === this.params[0]) return { ...c };
+            }
+            return null;
           }
           if (normalized.includes('FROM orders')) {
             return matchOrder(normalized, this.params);
@@ -115,9 +127,9 @@ function createMockDb() {
             if (row) row.status = 'refunded';
             return { success: true };
           }
-          if (normalized.includes('SET status = CASE WHEN status = \'refunded\'')) {
+          if (normalized.includes("SET status = CASE WHEN status = 'refunded'")) {
             const [
-              nextStatus, sessionId, piId, email, name, shipName, shipAddr,
+              nextStatus, sessionId, piId, email, name, phone, shipName, shipAddr,
               shipCountry, shipCents, taxCents, totalCents, paidCheck, id,
             ] = this.params;
             const row = orders.get(id);
@@ -127,6 +139,7 @@ function createMockDb() {
               row.stripe_payment_intent_id = piId || row.stripe_payment_intent_id;
               row.customer_email = email || row.customer_email;
               row.customer_name = name || row.customer_name;
+              row.customer_phone = phone || row.customer_phone;
               row.shipping_name = shipName || row.shipping_name;
               row.shipping_address_json = shipAddr || row.shipping_address_json;
               row.shipping_country = shipCountry || row.shipping_country;
@@ -135,6 +148,32 @@ function createMockDb() {
               if (totalCents !== null) row.total_cents = totalCents;
               if (paidCheck === 'paid' && !row.paid_at) row.paid_at = '2026-12-24T22:01:00Z';
             }
+            return { success: true };
+          }
+          if (normalized.startsWith('INSERT INTO customers')) {
+            const [id, email, name, phone, shipping_country] = this.params;
+            customers.set(id, { id, email, name, phone, shipping_country, order_count: 0, lifetime_spent_cents: 0 });
+            return { success: true };
+          }
+          if (normalized.startsWith('UPDATE orders SET customer_id = ?')) {
+            const [customerId, orderId] = this.params;
+            const row = orders.get(orderId);
+            if (row && !row.customer_id) row.customer_id = customerId;
+            return { success: true };
+          }
+          if (normalized.startsWith('UPDATE customers SET order_count =')) {
+            const customerId = this.params[4];
+            const c = customers.get(customerId);
+            if (c) {
+              const paid = [...orders.values()].filter((o) => o.customer_id === customerId && o.status === 'paid');
+              c.order_count = paid.length;
+              c.lifetime_spent_cents = paid.reduce((sum, o) => sum + o.total_cents, 0);
+            }
+            return { success: true };
+          }
+          if (normalized.startsWith('INSERT INTO order_events')) {
+            const [id, order_id, actor, event_type, summary, data_json] = this.params;
+            orderEvents.push({ id, order_id, actor, event_type, summary, data_json });
             return { success: true };
           }
           if (normalized.startsWith('INSERT OR IGNORE INTO webhook_events')) {
@@ -154,15 +193,16 @@ function createMockDb() {
   };
 }
 
-test('Server catalog aligns with storefront products and omits unpriced items from checkout', () => {
+test('Server catalog aligns with storefront products and bundles TH-01 + Sight + Sound', () => {
   for (const key of Object.keys(products)) {
     if (key === 'smol') continue;
     assert.ok(stripeCatalog[key], `Missing stripeCatalog entry for ${key}`);
   }
   const order = resolveOrderFromBuild({ ...seed(), extras: ['sight', 'sound', 'duck'] }, 'live');
-  assert.deepEqual(order.items.map((i) => i.key), ['terminal', 'sight']);
-  assert.equal(order.subtotalCents, 99800);
-  assert.deepEqual(order.laterItems.map((i) => i.key), ['sound', 'duck']);
+  assert.deepEqual(order.items.map((i) => i.key), ['terminal', 'sight', 'sound']);
+  assert.equal(order.subtotalCents, 129700);
+  assert.equal(order.items[2].stripePriceId, 'price_1UqL3kEXI0uHuSUFxiXJnMDp');
+  assert.deepEqual(order.laterItems.map((i) => i.key), ['duck']);
 });
 
 test('Stripe helper functions encode nested params, detect mode, enforce holiday window and origin allowlist', () => {
@@ -246,9 +286,10 @@ test('POST /api/checkout ignores client prices, enforces US holiday free shippin
   assert.equal(capturedBody.get('shipping_options[0][shipping_rate_data][fixed_amount][amount]'), '0');
   assert.equal(capturedBody.get('line_items[0][price]'), 'price_1UYF1vEXI0uHuSUFAifG5QmY');
   assert.equal(capturedBody.get('line_items[1][price]'), 'price_1UXPLiEXI0uHuSUFTXGXNtsz');
+  assert.equal(capturedBody.get('line_items[2][price]'), 'price_1UqL3kEXI0uHuSUFxiXJnMDp');
 
   const stored = db.orders.get(data.orderId);
-  assert.equal(stored.subtotal_cents, 99800);
+  assert.equal(stored.subtotal_cents, 129700);
   assert.equal(stored.status, 'pending');
 });
 
@@ -295,7 +336,7 @@ test('POST /api/checkout uses price_data in test mode and webhook + order endpoi
         payment_status: 'paid',
         amount_total: 52894,
         total_details: { amount_shipping: 0, amount_tax: 2994 },
-        customer_details: { email: 'buyer@example.com', name: 'Test Buyer' },
+        customer_details: { email: 'buyer@example.com', name: 'Test Buyer', phone: '+15550100' },
         collected_information: {
           shipping_details: {
             name: 'Test Buyer',
@@ -318,6 +359,14 @@ test('POST /api/checkout uses price_data in test mode and webhook + order endpoi
   });
   assert.equal(whRes.status, 200);
   assert.equal(db.orders.get(created.orderId).status, 'paid');
+  assert.equal(db.orders.get(created.orderId).customer_phone, '+15550100');
+  assert.equal(db.customers.size, 1);
+  const [customer] = [...db.customers.values()];
+  assert.equal(customer.email, 'buyer@example.com');
+  assert.equal(customer.order_count, 1);
+  assert.equal(customer.lifetime_spent_cents, 52894);
+  assert.ok(db.orderEvents.some((e) => e.event_type === 'checkout_session_created'));
+  assert.ok(db.orderEvents.some((e) => e.event_type === 'checkout.session.completed'));
 
   // Duplicate event is safely ignored
   const dupRes = await handleStripeWebhook({
@@ -362,4 +411,23 @@ test('POST /api/checkout uses price_data in test mode and webhook + order endpoi
   assert.equal(order.totalCents, 52894);
   assert.equal(order.customerEmail, undefined);
   assert.equal(order.shippingAddress, undefined);
+});
+
+test('Admin CRM auth fails closed and tracking URL sanitizer rejects unsafe schemes', () => {
+  const db = createMockDb();
+  assert.equal(requireAdmin(new Request('https://shop.steadwell.solutions/api/admin/overview'), { DB: db }).status, 503);
+  assert.equal(
+    requireAdmin(new Request('https://shop.steadwell.solutions/api/admin/overview'), { DB: db, ADMIN_API_TOKEN: 'secret-tok' }).status,
+    401
+  );
+  assert.equal(
+    requireAdmin(new Request('https://shop.steadwell.solutions/api/admin/overview', { headers: { Authorization: 'Bearer wrong' } }), { DB: db, ADMIN_API_TOKEN: 'secret-tok' }).status,
+    401
+  );
+  assert.equal(
+    requireAdmin(new Request('https://shop.steadwell.solutions/api/admin/overview', { headers: { Authorization: 'Bearer secret-tok' } }), { DB: db, ADMIN_API_TOKEN: 'secret-tok' }),
+    null
+  );
+  assert.equal(sanitizeTrackingUrl('https://tools.usps.com/go/TrackConfirmAction?tLabels=123'), 'https://tools.usps.com/go/TrackConfirmAction?tLabels=123');
+  assert.equal(sanitizeTrackingUrl('javascript:alert(1)'), null);
 });

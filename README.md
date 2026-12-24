@@ -42,12 +42,17 @@ STRIPE_WEBHOOK_SECRET=whsec_...
 - Production (`DB`): `steadwell-shop-v3` (`d570c953-894f-45d9-be8b-8d850273c636`)
 - Preview (`DB`): `steadwell-shop-v3-preview` (`ab23f5b9-e074-4e81-8475-21b65264708a`)
 
-Schema migrations live in `migrations/0001_init.sql`.
+Schema migrations live in `migrations/0001_init.sql` and `migrations/0002_fulfillment_crm.sql` (`orders`, `customers`, `order_events`, `webhook_events`, `catalog_items`).
+
+### Orders & CRM console
+
+Visit `/admin` to view the fulfillment queue, orders, customer CRM records, tracking numbers, timeline events, CSV export, and Stripe readiness checks. All `/api/admin/*` routes fail closed until `ADMIN_API_TOKEN` is configured.
 
 ### Required secrets (set in Cloudflare Pages dashboard, never in Git)
 
 - `STRIPE_SECRET_KEY` — supports `sk_test_...` for end-to-end verification (uses dynamic `price_data`) and `sk_live_...` for live checkout (uses confirmed Stripe Price IDs in `functions/_lib/catalog.mjs`).
 - `STRIPE_WEBHOOK_SECRET` — signing secret for `/api/stripe/webhook` (`checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired`, `charge.refunded`).
+- `ADMIN_API_TOKEN` — required to unlock `/admin` and `/api/admin/*` CRM/fulfillment endpoints (fails closed with `503` when unset).
 
 ### Non-secret variables (`wrangler.jsonc`)
 
@@ -58,7 +63,7 @@ Schema migrations live in `migrations/0001_init.sql`.
 
 ## Commerce status
 
-- **Live-ready SKUs:** CoRA TH-01 ($499), Steadwell Sight: Halo Edition ($499), VITA Edge ($2,499), VITA Studio ($4,199), Foundry GX1 ($4,299), Steadwell Pocket ($499), Creator Pack ($299).
-- **Pending price:** Steadwell Sound (custom 360 headphones) and QUACK remain excluded from checkout until their USD prices and Stripe Price IDs are added to `dist/model.mjs`, `functions/_lib/catalog.mjs`, and D1 `catalog_items`.
+- **Live-ready SKUs:** CoRA TH-01 ($499), Steadwell Sight: Halo Edition ($499), Steadwell Sound ($299 — custom 360 headphones with clip-on circular touch terminal, Bluetooth mic & speaker, optional 3.5 mm jack), VITA Edge ($2,499), VITA Studio ($4,199), Foundry GX1 ($4,299), Steadwell Pocket ($499), Creator Pack ($299).
+- **Pending price:** QUACK remains excluded from checkout until its USD price and Stripe Price ID are added to `dist/model.mjs`, `functions/_lib/catalog.mjs`, and D1 `catalog_items`.
 - **HeartBadge sponsorship:** Remains a client-side preview in this release; self-pay Stripe Checkout is live once `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` are added.
 - **Robotics:** Quote/preview only in this release.

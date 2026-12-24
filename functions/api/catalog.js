@@ -29,3 +29,8 @@ export function onRequestGet({ env }) {
     }
   );
 }
+
+export function onRequestHead(context) {
+  const res = onRequestGet(context);
+  return new Response(null, { status: res.status, headers: res.headers });
+}

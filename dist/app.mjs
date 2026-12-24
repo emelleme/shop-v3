@@ -99,7 +99,7 @@ function addOns(){
   const rows=extras.filter(k=>k!==build.main);
   return `<div class="extras">${rows.map(k=>{
     const chosen=build.extras.includes(k),need=required(k,build.brain);
-    const labels={sight:'Halo Edition smart glasses',sound:'Custom 360 headphones',terminal:'Terminal tablet',duck:'Robot companion',pocket:'Translation handset',creator:'Local media models'};
+    const labels={sight:'Halo Edition smart glasses',sound:'360 headphones · touch terminal',terminal:'Terminal tablet',duck:'Robot companion',pocket:'Translation handset',creator:'Local media models'};
     return `<div class="extra-wrap"><div class="extra-row">
       ${btn('specs',k,`<span class="mini">${art(k)}</span><span class="extra-name"><b>${P[k].name}</b><small>${labels[k]}</small></span>`,'row-info',`aria-label="View ${P[k].name} details"`)}
       <span class="row-price">${need?'':k==='terminal'&&build.owned?'Owned':price(k)}</span>

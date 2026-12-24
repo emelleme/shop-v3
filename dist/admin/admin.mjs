@@ -1,0 +1,402 @@
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => [...document.querySelectorAll(s)];
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const usd = (cents) => ((cents || 0) / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: (cents || 0) % 100 ? 2 : 0 });
+const fmtDate = (iso) => {
+  if (!iso) return '—';
+  const d = new Date(iso.includes('T') ? iso : iso.replace(' ', 'T') + 'Z');
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+};
+const csvCell = (v) => {
+  let s = String(v ?? '');
+  if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+  return `"${s.replace(/"/g, '""')}"`;
+};
+
+const TOKEN_KEY = 'steadwell.admin.token';
+let token = sessionStorage.getItem(TOKEN_KEY) || '';
+let tab = 'queue';
+let filters = { q: '', status: 'all', fulfillment: 'all', mode: 'all' };
+let state = { overview: null, orders: [], customers: [] };
+let toastTimer;
+
+function toast(msg) {
+  const el = $('#toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 3200);
+}
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, {
+    ...opts,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      ...(opts.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(opts.headers || {}),
+    },
+  });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401) {
+    sessionStorage.removeItem(TOKEN_KEY);
+    token = '';
+    showGate(data.error || 'Invalid token.');
+    throw new Error(data.error || 'Unauthorized');
+  }
+  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  return data;
+}
+
+function showGate(err = '') {
+  $('#gate').hidden = false;
+  $('#app').hidden = true;
+  $('#bar-actions').hidden = true;
+  $('#auth-error').textContent = err;
+}
+
+function showApp() {
+  $('#gate').hidden = true;
+  $('#app').hidden = false;
+  $('#bar-actions').hidden = false;
+}
+
+async function loadAll() {
+  const [overview, ordersData, customersData] = await Promise.all([
+    api('/api/admin/overview'),
+    api('/api/admin/orders'),
+    api('/api/admin/customers'),
+  ]);
+  state = { overview, orders: ordersData.orders || [], customers: customersData.customers || [] };
+  const pill = $('#mode-pill');
+  const mode = overview.readiness?.stripeMode;
+  pill.textContent = mode ? `Stripe: ${mode}` : 'Stripe not set';
+  pill.className = `pill ${mode === 'live' ? 'paid' : mode === 'test' ? 'test' : 'bad'}`;
+  render();
+}
+
+function renderKpis() {
+  const s = state.overview?.summary;
+  if (!s) return;
+  const skuLine = ['terminal', 'sight', 'sound']
+    .map((k) => `${k === 'terminal' ? 'TH-01' : k[0].toUpperCase() + k.slice(1)}: ${s.bySku?.[k] || 0}`)
+    .join(' · ');
+  $('#kpis').innerHTML = `
+    <div class="kpi"><small>Net revenue</small><strong>${usd(s.revenueCents)}</strong><span>${usd(s.taxCents)} tax collected</span></div>
+    <div class="kpi"><small>Paid orders</small><strong>${s.paidOrders}</strong><span>${s.pendingOrders} pending · ${s.refundedOrders} refunded</span></div>
+    <div class="kpi"><small>Ready to ship</small><strong>${s.unfulfilledPaid}</strong><span>${s.processingOrders} processing · ${s.shippedOrders} shipped</span></div>
+    <div class="kpi"><small>Customers</small><strong>${s.customersCount}</strong><span>${s.webhookEventsCount} webhook events</span></div>
+    <div class="kpi"><small>Core units sold</small><strong style="font-size:1.1rem;padding-top:8px">${esc(skuLine)}</strong><span>TH-01 · Sight · Sound</span></div>
+  `;
+}
+
+function filteredOrders() {
+  return state.orders.filter((o) => {
+    if (tab === 'queue' && !(o.status === 'paid' && ['unfulfilled', 'processing'].includes(o.fulfillment_status))) return false;
+    if (tab === 'orders' && filters.status !== 'all' && o.status !== filters.status) return false;
+    if (tab === 'orders' && filters.fulfillment !== 'all' && o.fulfillment_status !== filters.fulfillment) return false;
+    if (filters.mode !== 'all' && o.stripe_mode !== filters.mode) return false;
+    if (filters.q) {
+      const hay = `${o.order_number} ${o.customer_email || ''} ${o.customer_name || ''} ${o.tracking_number || ''}`.toLowerCase();
+      if (!hay.includes(filters.q.toLowerCase())) return false;
+    }
+    return true;
+  });
+}
+
+function formatAddress(addr, name) {
+  if (!addr) return 'No shipping address collected';
+  return [name, addr.line1, addr.line2, `${addr.city || ''}${addr.state ? ', ' + addr.state : ''} ${addr.postal_code || ''}`.trim(), addr.country].filter(Boolean).join('\n');
+}
+
+function renderOrdersTable(rows) {
+  if (!rows.length) return `<div class="table-wrap empty">${tab === 'queue' ? 'No paid orders waiting for fulfillment yet.' : 'No orders match these filters.'}</div>`;
+  return `<div class="table-wrap"><table>
+    <thead><tr><th>Order</th><th>Customer</th><th>Items</th><th>Total</th><th>Payment</th><th>Fulfillment</th><th>Created</th></tr></thead>
+    <tbody>${rows.map((o) => `<tr class="clickable" data-order-id="${esc(o.id)}">
+      <td><strong class="mono">${esc(o.order_number)}</strong><br><span class="pill ${o.stripe_mode === 'live' ? 'paid' : 'test'}">${esc(o.stripe_mode)}</span></td>
+      <td>${esc(o.customer_name || o.shipping_name || 'Guest')}<br><span class="muted">${esc(o.customer_email || '—')}</span></td>
+      <td>${(o.items || []).map((i) => esc(i.name)).join('<br>')}</td>
+      <td><strong>${usd(o.total_cents)}</strong><br><span class="muted">tax ${usd(o.tax_cents)}</span></td>
+      <td><span class="pill ${esc(o.status)}">${esc(o.status)}</span></td>
+      <td><span class="pill ${esc(o.fulfillment_status)}">${esc(o.fulfillment_status)}</span>${o.tracking_number ? `<br><span class="mono muted">${esc(o.tracking_number)}</span>` : ''}</td>
+      <td class="muted">${fmtDate(o.created_at)}</td>
+    </tr>`).join('')}</tbody>
+  </table></div>`;
+}
+
+function renderCustomersTable() {
+  const rows = state.customers.filter((c) => {
+    if (!filters.q) return true;
+    return `${c.email} ${c.name || ''} ${c.phone || ''} ${c.tags || ''}`.toLowerCase().includes(filters.q.toLowerCase());
+  });
+  if (!rows.length) return `<div class="table-wrap empty">Customers are added automatically when a Stripe checkout completes.</div>`;
+  return `<div class="table-wrap"><table>
+    <thead><tr><th>Customer</th><th>Phone</th><th>Orders</th><th>Lifetime spend</th><th>Tags</th><th>Last order</th></tr></thead>
+    <tbody>${rows.map((c) => `<tr class="clickable" data-customer-id="${esc(c.id)}">
+      <td><strong>${esc(c.name || c.email)}</strong><br><span class="muted">${esc(c.email)}</span></td>
+      <td class="muted">${esc(c.phone || '—')}</td>
+      <td>${c.order_count || 0}</td>
+      <td><strong>${usd(c.lifetime_spent_cents)}</strong></td>
+      <td class="muted">${esc(c.tags || '—')}</td>
+      <td class="muted">${fmtDate(c.last_order_at)}</td>
+    </tr>`).join('')}</tbody>
+  </table></div>`;
+}
+
+function renderReadiness() {
+  const r = state.overview?.readiness;
+  const catalog = state.overview?.catalog || [];
+  return `<div class="grid-2">
+    <div class="card">
+      <h2 style="margin:0 0 12px">Launch &amp; Stripe readiness</h2>
+      <div style="display:grid;gap:10px;font-size:.92rem">
+        <div>Stripe API key: <span class="pill ${r.stripeSecretConfigured ? 'ok' : 'bad'}">${r.stripeSecretConfigured ? `Configured (${r.stripeMode})` : 'Missing'}</span></div>
+        <div>Webhook secret: <span class="pill ${r.webhookSecretConfigured ? 'ok' : 'bad'}">${r.webhookSecretConfigured ? 'Configured' : 'Missing'}</span></div>
+        <div>Tax code: <span class="mono">${esc(r.taxCode)}</span> (automatic tax enabled)</div>
+        <div>Shipping countries: <span class="mono">${esc((r.allowedShippingCountries || []).join(', '))}</span></div>
+        <div>Holiday free shipping: <span class="pill ${r.freeShipping?.active ? 'ok' : 'bad'}">${r.freeShipping?.active ? `Active until ${r.freeShipping.until}` : 'Expired'}</span></div>
+        <div>Site URL: <span class="mono">${esc(r.siteUrl)}</span></div>
+        <div>Webhook URL: <span class="mono">${esc(r.siteUrl)}/api/stripe/webhook</span></div>
+      </div>
+    </div>
+    <div class="card">
+      <h2 style="margin:0 0 12px">Active catalog (D1)</h2>
+      <table><thead><tr><th>Item</th><th>Price</th><th>Stripe Price</th><th>Status</th></tr></thead>
+      <tbody>${catalog.map((c) => `<tr>
+        <td><strong>${esc(c.name)}</strong><br><span class="mono muted">${esc(c.sku || c.item_key)}</span></td>
+        <td>${c.unit_amount_cents ? usd(c.unit_amount_cents) : 'Pending'}</td>
+        <td class="mono muted">${esc(c.stripe_price_id || '—')}</td>
+        <td><span class="pill ${c.active ? 'ok' : ''}">${c.active ? 'Live' : 'Hidden'}</span></td>
+      </tr>`).join('')}</tbody></table>
+    </div>
+  </div>`;
+}
+
+function renderControls() {
+  if (tab === 'readiness') { $('#controls').innerHTML = ''; return; }
+  if (tab === 'customers') {
+    $('#controls').innerHTML = `<input id="q-input" value="${esc(filters.q)}" placeholder="Search customers by name, email, phone, or tag">`;
+    return;
+  }
+  $('#controls').innerHTML = `
+    <input id="q-input" value="${esc(filters.q)}" placeholder="Search order #, email, name, or tracking #">
+    <select id="mode-filter">
+      <option value="all" ${filters.mode === 'all' ? 'selected' : ''}>All modes</option>
+      <option value="live" ${filters.mode === 'live' ? 'selected' : ''}>Live only</option>
+      <option value="test" ${filters.mode === 'test' ? 'selected' : ''}>Test only</option>
+    </select>
+    ${tab === 'orders' ? `
+      <select id="status-filter">
+        ${['all', 'paid', 'pending', 'payment_failed', 'expired', 'refunded'].map((s) => `<option value="${s}" ${filters.status === s ? 'selected' : ''}>Payment: ${s}</option>`).join('')}
+      </select>
+      <select id="fulfillment-filter">
+        ${['all', 'unfulfilled', 'processing', 'shipped', 'delivered', 'canceled'].map((s) => `<option value="${s}" ${filters.fulfillment === s ? 'selected' : ''}>Fulfillment: ${s}</option>`).join('')}
+      </select>
+    ` : ''}
+  `;
+}
+
+function render() {
+  renderKpis();
+  $$('.tabs button').forEach((b) => {
+    if (b.dataset.tab === tab) b.setAttribute('aria-current', 'page');
+    else b.removeAttribute('aria-current');
+  });
+  renderControls();
+  if (tab === 'queue' || tab === 'orders') $('#content').innerHTML = renderOrdersTable(filteredOrders());
+  else if (tab === 'customers') $('#content').innerHTML = renderCustomersTable();
+  else $('#content').innerHTML = renderReadiness();
+}
+
+async function openOrder(id) {
+  const data = await api(`/api/admin/orders/${encodeURIComponent(id)}`);
+  const { order, events } = data;
+  const addrText = formatAddress(order.shippingAddress, order.shipping_name || order.customer_name);
+  $('#drawer-body').innerHTML = `<div class="drawer-inner">
+    <div class="drawer-head">
+      <div>
+        <h2 id="drawer-title" class="mono">${esc(order.order_number)}</h2>
+        <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">
+          <span class="pill ${esc(order.status)}">${esc(order.status)}</span>
+          <span class="pill ${esc(order.fulfillment_status)}">${esc(order.fulfillment_status)}</span>
+          <span class="pill ${order.stripe_mode === 'live' ? 'paid' : 'test'}">${esc(order.stripe_mode)}</span>
+        </div>
+      </div>
+      <button class="btn ghost" id="close-drawer">Close</button>
+    </div>
+    <div class="grid-2">
+      <div>
+        <strong>Customer</strong>
+        <p class="muted" style="margin:6px 0">${esc(order.customer_name || 'Guest')}<br>${esc(order.customer_email || '—')}<br>${esc(order.customer_phone || 'No phone')}</p>
+        <strong>Shipping address</strong>
+        <div class="addr" id="ship-addr">${esc(addrText)}</div>
+        <button class="btn ghost" style="margin-top:8px" id="copy-addr">Copy address</button>
+      </div>
+      <div>
+        <strong>Order items</strong>
+        <div style="display:grid;gap:8px;margin-top:6px">${(order.items || []).map((i) => `<div style="display:flex;justify-content:space-between"><span>${esc(i.name)} × ${i.quantity}</span><strong>${usd(i.unitAmountCents * i.quantity)}</strong></div>`).join('')}</div>
+        <hr style="border:0;border-top:1px solid var(--line);margin:12px 0">
+        <div style="display:grid;gap:4px;font-size:.9rem">
+          <div style="display:flex;justify-content:space-between"><span>Subtotal</span><span>${usd(order.subtotal_cents)}</span></div>
+          <div style="display:flex;justify-content:space-between"><span>Shipping</span><span>${order.shipping_cents ? usd(order.shipping_cents) : 'Free'}</span></div>
+          <div style="display:flex;justify-content:space-between"><span>Tax</span><span>${usd(order.tax_cents)}</span></div>
+          <div style="display:flex;justify-content:space-between"><strong>Total</strong><strong>${usd(order.total_cents)}</strong></div>
+        </div>
+        ${order.purpose || order.purpose_note ? `<p class="muted" style="margin-top:10px"><strong>Purpose:</strong> ${esc([order.purpose, order.purpose_note].filter(Boolean).join(' · '))}</p>` : ''}
+      </div>
+    </div>
+    <form id="fulfill-form" class="form-grid" data-id="${esc(order.id)}">
+      <div class="form-row">
+        <label>Fulfillment status
+          <select name="fulfillmentStatus">
+            ${['unfulfilled', 'processing', 'shipped', 'delivered', 'canceled'].map((s) => `<option value="${s}" ${order.fulfillment_status === s ? 'selected' : ''}>${s}</option>`).join('')}
+          </select>
+        </label>
+        <label>Carrier
+          <input name="trackingCarrier" value="${esc(order.tracking_carrier || '')}" placeholder="UPS, USPS, FedEx">
+        </label>
+      </div>
+      <div class="form-row">
+        <label>Tracking number
+          <input name="trackingNumber" value="${esc(order.tracking_number || '')}" placeholder="1Z...">
+        </label>
+        <label>Tracking URL
+          <input name="trackingUrl" value="${esc(order.tracking_url || '')}" placeholder="https://...">
+        </label>
+      </div>
+      <label>Internal notes
+        <textarea name="internalNotes" rows="3" placeholder="Serial numbers, packing notes, follow-ups">${esc(order.internal_notes || '')}</textarea>
+      </label>
+      <button type="submit" class="btn primary wide">Save fulfillment update</button>
+    </form>
+    <div class="timeline">
+      <strong>Timeline</strong>
+      ${events.length ? events.map((e) => `<div class="event"><span><strong>${esc(e.summary)}</strong></span><small>${esc(e.actor)} · ${esc(e.event_type)} · ${fmtDate(e.created_at)}</small></div>`).join('') : '<p class="muted">No events logged yet.</p>'}
+    </div>
+  </div>`;
+  $('#drawer').showModal();
+  $('#close-drawer').onclick = () => $('#drawer').close();
+  $('#copy-addr').onclick = () => navigator.clipboard?.writeText(addrText).then(() => toast('Shipping address copied.'));
+  $('#fulfill-form').onsubmit = async (ev) => {
+    ev.preventDefault();
+    try {
+      const fd = new FormData(ev.currentTarget);
+      await api(`/api/admin/orders/${encodeURIComponent(order.id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify(Object.fromEntries(fd.entries())),
+      });
+      toast('Order updated.');
+      await loadAll();
+      await openOrder(order.id);
+    } catch (err) {
+      toast(err.message);
+    }
+  };
+}
+
+function openCustomer(id) {
+  const c = state.customers.find((x) => x.id === id);
+  if (!c) return;
+  $('#drawer-body').innerHTML = `<div class="drawer-inner">
+    <div class="drawer-head">
+      <div><h2 id="drawer-title">${esc(c.name || c.email)}</h2><p class="muted">${esc(c.email)} · ${esc(c.phone || 'No phone')}</p></div>
+      <button class="btn ghost" id="close-drawer">Close</button>
+    </div>
+    <p><strong>${c.order_count || 0}</strong> paid orders · <strong>${usd(c.lifetime_spent_cents)}</strong> lifetime spend · Last order ${fmtDate(c.last_order_at)}</p>
+    <form id="cust-form" class="form-grid">
+      <label>Tags (comma separated)
+        <input name="tags" value="${esc(c.tags || '')}" placeholder="vip, beta, press">
+      </label>
+      <label>CRM notes
+        <textarea name="notes" rows="4" placeholder="Support context, outreach notes">${esc(c.notes || '')}</textarea>
+      </label>
+      <button type="submit" class="btn primary wide">Save customer</button>
+    </form>
+  </div>`;
+  $('#drawer').showModal();
+  $('#close-drawer').onclick = () => $('#drawer').close();
+  $('#cust-form').onsubmit = async (ev) => {
+    ev.preventDefault();
+    try {
+      const fd = new FormData(ev.currentTarget);
+      await api(`/api/admin/customers/${encodeURIComponent(c.id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify(Object.fromEntries(fd.entries())),
+      });
+      toast('Customer updated.');
+      $('#drawer').close();
+      await loadAll();
+    } catch (err) {
+      toast(err.message);
+    }
+  };
+}
+
+function exportCsv() {
+  const rows = filteredOrders();
+  const cols = ['order_number', 'stripe_mode', 'status', 'fulfillment_status', 'customer_name', 'customer_email', 'customer_phone', 'items', 'subtotal_usd', 'shipping_usd', 'tax_usd', 'total_usd', 'tracking_carrier', 'tracking_number', 'created_at'];
+  const lines = [cols.join(',')];
+  for (const o of rows) {
+    lines.push([
+      o.order_number,
+      o.stripe_mode,
+      o.status,
+      o.fulfillment_status,
+      o.customer_name || '',
+      o.customer_email || '',
+      o.customer_phone || '',
+      (o.items || []).map((i) => `${i.name} x${i.quantity}`).join('; '),
+      ((o.subtotal_cents || 0) / 100).toFixed(2),
+      ((o.shipping_cents || 0) / 100).toFixed(2),
+      ((o.tax_cents || 0) / 100).toFixed(2),
+      ((o.total_cents || 0) / 100).toFixed(2),
+      o.tracking_carrier || '',
+      o.tracking_number || '',
+      o.created_at,
+    ].map(csvCell).join(','));
+  }
+  const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `steadwell-orders-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+$('#auth-form').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  token = $('#token-input').value.trim();
+  if (!token) return;
+  try {
+    await loadAll();
+    sessionStorage.setItem(TOKEN_KEY, token);
+    showApp();
+  } catch (err) {
+    showGate(err.message);
+  }
+});
+$('#signout-btn').onclick = () => { sessionStorage.removeItem(TOKEN_KEY); token = ''; showGate(); };
+$('#refresh-btn').onclick = () => loadAll().then(() => toast('Refreshed.')).catch((e) => toast(e.message));
+$('#export-btn').onclick = exportCsv;
+document.addEventListener('click', (ev) => {
+  const t = ev.target.closest('[data-tab]');
+  if (t) { tab = t.dataset.tab; render(); return; }
+  const orderRow = ev.target.closest('[data-order-id]');
+  if (orderRow) { openOrder(orderRow.dataset.orderId).catch((e) => toast(e.message)); return; }
+  const custRow = ev.target.closest('[data-customer-id]');
+  if (custRow) { openCustomer(custRow.dataset.customerId); return; }
+  if (ev.target === $('#drawer')) $('#drawer').close();
+});
+document.addEventListener('input', (ev) => {
+  if (ev.target.id === 'q-input') { filters.q = ev.target.value; $('#content').innerHTML = tab === 'customers' ? renderCustomersTable() : renderOrdersTable(filteredOrders()); }
+});
+document.addEventListener('change', (ev) => {
+  if (ev.target.id === 'mode-filter') { filters.mode = ev.target.value; render(); }
+  if (ev.target.id === 'status-filter') { filters.status = ev.target.value; render(); }
+  if (ev.target.id === 'fulfillment-filter') { filters.fulfillment = ev.target.value; render(); }
+});
+
+if (token) {
+  loadAll().then(showApp).catch(() => {});
+}

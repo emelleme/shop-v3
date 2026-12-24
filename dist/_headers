@@ -7,3 +7,7 @@
 
 /models/*.glb
   Content-Type: model/gltf-binary
+
+/admin*
+  X-Robots-Tag: noindex, nofollow
+  Cache-Control: no-store

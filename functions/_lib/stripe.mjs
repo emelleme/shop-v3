@@ -252,6 +252,7 @@ export function extractSessionDetails(session) {
       : session?.payment_intent?.id || null,
     customerEmail: customer?.email || session?.customer_email || null,
     customerName: customer?.name || null,
+    customerPhone: customer?.phone || null,
     shippingName: shipping?.name || null,
     shippingAddressJson: shippingAddress ? JSON.stringify(shippingAddress) : null,
     shippingCountry: shippingAddress?.country || null,

@@ -26,8 +26,8 @@ export const stripeCatalog = {
   sound: {
     sku: 'steadwell-sound',
     name: 'Steadwell Sound',
-    stripeProductId: null,
-    stripePriceId: null,
+    stripeProductId: 'prod_Vs5EJ82FrdHthN',
+    stripePriceId: 'price_1UqL3kEXI0uHuSUFxiXJnMDp',
     shippable: true,
     taxCode: DEFAULT_TAX_CODE,
   },

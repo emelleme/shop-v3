@@ -1,4 +1,5 @@
 import { DEFAULT_TAX_CODE, resolveOrderFromBuild } from '../_lib/catalog.mjs';
+import { logOrderEvent } from '../_lib/crm.mjs';
 import {
   buildCheckoutSessionParams,
   isFreeShippingActive,
@@ -119,6 +120,14 @@ export async function handleCreateCheckout({ request, env, fetchImpl = fetch, no
     )
       .bind(session.id, orderId)
       .run();
+
+    await logOrderEvent(env.DB, {
+      orderId,
+      actor: 'customer',
+      eventType: 'checkout_session_created',
+      summary: `Stripe ${stripeMode} checkout session created (${order.items.map((i) => i.name).join(', ')})`,
+      data: { sessionId: session.id, stripeMode, subtotalCents: order.subtotalCents, freeShippingApplied: Boolean(freeShippingApplied) },
+    });
 
     console.log(JSON.stringify({
       event: 'checkout_session_created',

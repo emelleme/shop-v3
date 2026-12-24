@@ -14,10 +14,10 @@ export const products = {
     points:[[43,58,'In-view display','See a translated caption without looking away from a conversation.'],[77,36,'Sight Bridge','Connect to a compatible companion that routes work to your brain.']]
   },
   sound:{
-    sku:'steadwell-sound', name:'Sound', kind:'Custom 360 headphones', price:null,
-    copy:'Custom 360 spatial audio headphones built for Steadwell. Talk to CoRA and hear immersive spatial cues hands-free.',
-    specs:[['Interface','Custom 360 headphones'],['Audio','360 spatial audio'],['Companion','CoRA and Sound Bridge compatible'],['Status','Ready to ship · Price pending']],
-    points:[[35,51,'Custom 360 audio','Spatial audio tuned for hands-free voice and cues.'],[78,26,'Over-ear design','Built for comfortable all-day listening with Steadwell.']]
+    sku:'steadwell-sound', name:'Sound', fullName:'Steadwell Sound', kind:'Custom 360 headphones', price:29900,
+    copy:'Custom 360 spatial audio headphones with a clip-on circular touch terminal, built-in Bluetooth mic and speaker, and an optional 3.5 mm jack for wired headphones.',
+    specs:[['Interface','Clip-on circular touch terminal'],['Audio','360 spatial audio · Bluetooth mic & speaker'],['Wired option','3.5 mm audio jack for wired headphones'],['Companion','CoRA, TH-01 and Sight compatible'],['Price','$299'],['Status','Ready to ship']],
+    points:[[35,51,'Circular touch terminal','Tap the clip-on terminal with built-in Bluetooth mic and speaker.'],[78,26,'Optional 3.5 mm jack','Plug in your own wired headphones whenever you want.']]
   },
   smol:{
     sku:null, name:'Local Smol', kind:'On-device intelligence', price:0,
@@ -110,7 +110,7 @@ export function estimate(build){
   const total=priced.reduce((sum,r)=>sum+r.amount,0);
   const notes=[];
   if(ids.includes('sight')&&!ids.includes('terminal'))notes.push('Sight connects to a compatible Android device or TH-01 with Sight Bridge.');
-  if(ids.includes('sound'))notes.push('Sound pricing is being finalized and will be included once confirmed.');
+  if(ids.includes('sound')&&!ids.includes('terminal'))notes.push('Sound includes the clip-on Bluetooth touch terminal and an optional 3.5 mm wired headphone jack.');
   if(build.brain==='smol'&&!ids.includes('terminal'))notes.push('Local Smol needs a compatible host. The wearable alone cannot run it.');
   if(ids.includes('pocket'))notes.push('Confirm a translation model is installed on your VITA before ordering Pocket.');
   return {ids,visible,rows,priced,later,total,notes};

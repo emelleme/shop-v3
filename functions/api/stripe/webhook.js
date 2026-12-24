@@ -1,3 +1,4 @@
+import { logOrderEvent, upsertCustomerForOrder } from '../../_lib/crm.mjs';
 import { extractSessionDetails, verifyStripeSignature } from '../../_lib/stripe.mjs';
 
 export async function handleStripeWebhook({ request, env, nowSeconds = Math.floor(Date.now() / 1000) }) {
@@ -61,6 +62,7 @@ export async function handleStripeWebhook({ request, env, nowSeconds = Math.floo
              stripe_payment_intent_id = COALESCE(?, stripe_payment_intent_id),
              customer_email = COALESCE(?, customer_email),
              customer_name = COALESCE(?, customer_name),
+             customer_phone = COALESCE(?, customer_phone),
              shipping_name = COALESCE(?, shipping_name),
              shipping_address_json = COALESCE(?, shipping_address_json),
              shipping_country = COALESCE(?, shipping_country),
@@ -77,6 +79,7 @@ export async function handleStripeWebhook({ request, env, nowSeconds = Math.floo
           details.paymentIntentId,
           details.customerEmail,
           details.customerName,
+          details.customerPhone,
           details.shippingName,
           details.shippingAddressJson,
           details.shippingCountry,
@@ -87,6 +90,22 @@ export async function handleStripeWebhook({ request, env, nowSeconds = Math.floo
           orderId
         )
         .run();
+      if (details.customerEmail) {
+        await upsertCustomerForOrder(env.DB, {
+          orderId,
+          email: details.customerEmail,
+          name: details.customerName || details.shippingName,
+          phone: details.customerPhone,
+          shippingCountry: details.shippingCountry,
+        });
+      }
+      await logOrderEvent(env.DB, {
+        orderId,
+        actor: 'stripe_webhook',
+        eventType: event.type,
+        summary: isPaid ? 'Payment confirmed via Stripe webhook.' : 'Checkout session completed (payment pending).',
+        data: { stripeEventId: event.id, paymentIntentId: details.paymentIntentId, totalCents: details.totalCents, taxCents: details.taxCents },
+      });
     }
   } else if (event.type === 'checkout.session.async_payment_failed') {
     const row = await env.DB.prepare(
@@ -128,14 +147,25 @@ export async function handleStripeWebhook({ request, env, nowSeconds = Math.floo
         .first();
       if (row) {
         orderId = row.id;
-        const fullyRefunded = Boolean(obj.refunded) || (Number(obj.amount_refunded) >= Number(obj.amount) && Number(obj.amount) > 0);
-        if (fullyRefunded) {
-          await env.DB.prepare(
-            `UPDATE orders SET status = 'refunded', updated_at = datetime('now') WHERE id = ?`
-          )
-            .bind(orderId)
-            .run();
-        }
+        const amountRefunded = Number.isInteger(obj.amount_refunded) ? obj.amount_refunded : 0;
+        const fullyRefunded = Boolean(obj.refunded) || (amountRefunded >= Number(obj.amount) && Number(obj.amount) > 0);
+        await env.DB.prepare(
+          `UPDATE orders
+           SET status = CASE WHEN ? THEN 'refunded' ELSE status END,
+               stripe_charge_id = COALESCE(?, stripe_charge_id),
+               amount_refunded_cents = MAX(COALESCE(amount_refunded_cents, 0), ?),
+               updated_at = datetime('now')
+           WHERE id = ?`
+        )
+          .bind(fullyRefunded ? 1 : 0, obj.id || null, amountRefunded, orderId)
+          .run();
+        await logOrderEvent(env.DB, {
+          orderId,
+          actor: 'stripe_webhook',
+          eventType: 'charge.refunded',
+          summary: fullyRefunded ? 'Order fully refunded in Stripe.' : `Partial refund recorded (${amountRefunded} cents).`,
+          data: { chargeId: obj.id || null, amountRefunded },
+        });
       }
     }
   }
