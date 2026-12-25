@@ -780,8 +780,11 @@ async function openOrder(id, { focusThread = false } = {}) {
           ${m.subject ? `<div style="font-size:.83rem;font-weight:700">${esc(m.subject)}</div>` : ''}
           <p class="msg-body">${esc(m.body)}</p>
           <div class="msg-foot">
-            <span>${m.visibility === 'internal' ? 'Hidden from member & CoRA' : m.emailSent ? `Emailed via ${esc(m.emailProvider || 'email')}` : 'Shared in portal'} · ${esc(m.loopLabel)}</span>
-            ${shortHash ? `<span class="mono">sha256:${esc(shortHash)}</span>` : ''}
+            <span>${m.visibility === 'internal' ? 'Hidden from member & CoRA' : m.emailSent ? `Emailed via ${esc(m.emailProvider || 'email')}` : 'Queued — not emailed yet'} · ${esc(m.loopLabel)}</span>
+            <span style="display:inline-flex;align-items:center;gap:8px">
+              ${m.visibility === 'shared' && m.senderRole === 'admin' && !m.emailSent && order.customer_email ? `<button type="button" class="btn primary sm" data-send-queued="${esc(m.id)}">Send email now</button>` : ''}
+              ${shortHash ? `<span class="mono">sha256:${esc(shortHash)}</span>` : ''}
+            </span>
           </div>
         </article>`;
       }).join('') : '<p class="muted" style="margin:0">No messages yet. Start a thread below to email the customer or log an internal note.</p>'}
@@ -1097,6 +1100,22 @@ async function openOrder(id, { focusThread = false } = {}) {
     };
   });
   const msgForm = $('#admin-msg-form');
+  $$('[data-send-queued]').forEach((btn) => {
+    btn.onclick = async () => {
+      btn.disabled = true;
+      btn.textContent = 'Sending…';
+      try {
+        const res = await api(`/api/admin/orders/${encodeURIComponent(order.id)}/messages/${encodeURIComponent(btn.dataset.sendQueued)}/send`, { method: 'POST' });
+        toast(res.emailResult?.sent ? `Sent from ${fromEmail} via ${res.emailResult.provider}.` : (res.emailResult?.reason || 'Email not sent.'));
+        await loadAll();
+        await openOrder(order.id, { focusThread: true });
+      } catch (err) {
+        btn.disabled = false;
+        btn.textContent = 'Send email now';
+        toast(err.message);
+      }
+    };
+  });
   if (msgForm) {
     msgForm.onsubmit = async (ev) => {
       ev.preventDefault();
