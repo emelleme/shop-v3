@@ -41,10 +41,41 @@ export const products = {
     ]
   },
   sound:{
-    sku:'steadwell-sound', name:'Sound', fullName:'Steadwell Sound', kind:'Custom 360 headphones', price:29900,
-    copy:'Custom 360 spatial audio headphones with a clip-on circular touch terminal, built-in Bluetooth mic and speaker, and an optional 3.5 mm jack for wired headphones.',
-    specs:[['Interface','Clip-on circular touch terminal'],['Audio','360 spatial audio · Bluetooth mic & speaker'],['Wired option','3.5 mm audio jack for wired headphones'],['Companion','CoRA, TH-01 and Sight compatible'],['Price','$299'],['Status','Ready to ship']],
-    points:[[35,51,'Circular touch terminal','Tap the clip-on terminal with built-in Bluetooth mic and speaker.'],[78,26,'Optional 3.5 mm jack','Plug in your own wired headphones whenever you want.']]
+    sku:'steadwell-sound', name:'Sound Pocket', fullName:'Steadwell Sound Pocket — Screenless Edition', kind:'Screenless audio wearable', price:29900,
+    copy:'An ultra-minimalist screenless wearable audio puck for CoRA and Trellis. Built in-house in the USA on the open-source Seeed XIAO nRF52840 Sense + Zephyr / OpenPendant stack with a radial MEMS mic grille, 95A TPU acoustic isolation, physical privacy mute slider, offline microSD slot, USB-C, and dual magnetic lapel clip + pendant mounting.',
+    highlights:[
+      ['Form factor','Ø 36 mm · screenless'],
+      ['Compute','XIAO nRF52840 · BLE'],
+      ['Storage','Offline microSD + USB-C'],
+      ['Enclosure','ASA + TPU acoustic seal']
+    ],
+    specs:[
+      ['Edition','Steadwell Sound Pocket — Screenless Edition'],
+      ['Onboard compute','Seeed XIAO nRF52840 Sense (Arm Cortex-M4F + 6-axis IMU)'],
+      ['Firmware','Zephyr OS / OpenPendant (Apache-2.0 open reference)'],
+      ['Microphone','PDM digital MEMS mic · concentric radial grille'],
+      ['Acoustic seal','95A TPU internal mic boot (suppresses clothing rustle)'],
+      ['Privacy & status','Physical hardware mute slider · clear resin Halo LED ring'],
+      ['Offline storage','Onboard microSD slot for local capture & Trellis sync'],
+      ['Battery & port','250–300 mAh LiPo · USB-C charging & data'],
+      ['Mounting','Dual-mount: N52 magnetic lapel clip + pendant loop'],
+      ['Shell & controls','Matte black ASA (bead-blasted micro-texture) · M2 brass inserts · tough resin buttons'],
+      ['Production','In-house US run (enclosed dual-extrusion FDM + MSLA resin)'],
+      ['Diameter','Ø 36 mm ultra-compact puck · zero display'],
+      ['Pairs with','CoRA TH-01, Steadwell Sight (Halo), VITA Edge/Studio & Foundry GX1'],
+      ['Price','$299'],
+      ['Status','In-house first run · Ready to order']
+    ],
+    note:'Zero display, zero cloud lock-in. Sound Pocket records privately to local microSD or streams over open Bluetooth LE to CoRA and Trellis on hardware you own — with a physical mute slider and Zephyr / OpenPendant open firmware.',
+    gallery:[
+      {src:'./assets/sound-pocket-rear.jpg',label:'Dual-mount rear lapel clip, N52 magnetic backing, mute slider, USB-C & microSD slot'},
+      {src:'./assets/sound-pocket-companion.jpg',label:'Companion desk kit: Sound Pocket lanyard paired with open-source Halo smart glasses'}
+    ],
+    points:[
+      [50,11,'Dual-mount pendant loop','Low-profile top loop for lanyard or necklace wear — works alongside the rear N52 magnetic lapel clip.'],
+      [44,49,'Halo LED & radial mic grille','Clear resin optical ring with a concentric MEMS mic grille and 95A TPU internal gasket that cuts clothing rub.'],
+      [79,53,'Mute slider, USB-C & microSD','Hardware privacy mute switch, tactile action button, USB-C port, and onboard offline microSD card slot.']
+    ]
   },
   smol:{
     sku:null, name:'Local Smol', kind:'On-device intelligence', price:0,
@@ -99,7 +130,7 @@ export const purposes = {
   work:{name:'Run a front desk', icon:'case', note:'Help a team find answers and work with private documents.',main:'terminal',brain:'edge',extras:[]},
   create:{name:'Make music and video',icon:'wave',note:'Bring local audio, image and video tools into your studio.',main:'terminal',brain:'studio',extras:['creator']},
   robot:{name:'Build a robot',icon:'bot',note:'Learn to assemble QUACK and experiment with movement.',main:'terminal',brain:'smol',extras:['duck']},
-  wear:{name:'Work hands-free',icon:'glasses',note:'Use captions and spatial audio with compatible companion hardware.',main:'sight',brain:'smol',extras:['sound']}
+  wear:{name:'Work hands-free',icon:'glasses',note:'Pair live heads-free captions (Sight) with screenless all-day audio capture (Sound Pocket).',main:'sight',brain:'smol',extras:['sound']}
 };
 export const usd = n => (n/100).toLocaleString('en-US',{style:'currency',currency:'USD',minimumFractionDigits:n%100?2:0});
 export const seed = () => ({main:'terminal',brain:'smol',extras:[],owned:false,edition:'Kit',purpose:'',note:'',color:0});
@@ -143,7 +174,7 @@ export function estimate(build){
   const total=priced.reduce((sum,r)=>sum+r.amount,0);
   const notes=[];
   if(ids.includes('sight')&&!ids.includes('terminal'))notes.push('Sight connects to a compatible Android device or TH-01 with Sight Bridge.');
-  if(ids.includes('sound')&&!ids.includes('terminal'))notes.push('Sound includes the clip-on Bluetooth touch terminal and an optional 3.5 mm wired headphone jack.');
+  if(ids.includes('sound')&&!ids.includes('terminal'))notes.push('Sound Pocket includes the screenless dual-mount puck (magnetic lapel clip + pendant loop), hardware mute slider, offline microSD slot, and USB-C charging.');
   if(build.brain==='smol'&&!ids.includes('terminal'))notes.push('Local Smol needs a compatible host. The wearable alone cannot run it.');
   if(ids.includes('pocket'))notes.push('Confirm a translation model is installed on your VITA before ordering Pocket.');
   return {ids,visible,rows,priced,later,total,notes};

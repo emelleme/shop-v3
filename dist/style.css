@@ -76,7 +76,7 @@ main{display:grid;grid-template-columns:minmax(0,1fr) clamp(496px,41.5vw,760px);
 .hero{position:relative;width:min(81cqw,105cqh);aspect-ratio:1.6;isolation:isolate;transform:translateY(-1%)}
 .hero-terminal{width:min(88cqw,120cqh);aspect-ratio:1586/992}
 .hero-sight{aspect-ratio:2.3;width:min(83cqw,141cqh)}
-.hero-sound,.hero-creator,.hero-smol,.hero-mic{aspect-ratio:1;width:min(50cqw,68cqh)}
+.hero-sound,.hero-creator,.hero-smol,.hero-mic{aspect-ratio:1;width:min(54cqw,72cqh)}
 .hero-pocket{aspect-ratio:.55;width:min(44cqw,45cqh)}
 .hero-duck{aspect-ratio:.73;width:min(59cqw,59cqh)}
 .hero:before,.hero:after,.spread .show-item:before{content:'';position:absolute;inset:auto 1% -5% 2%;height:12%;border-radius:50%;z-index:-1;pointer-events:none;background:#10211860;transform:rotate(1deg);filter:blur(2.6cqw);mix-blend-mode:multiply}
@@ -90,7 +90,7 @@ main{display:grid;grid-template-columns:minmax(0,1fr) clamp(496px,41.5vw,760px);
 .shape{width:min(100cqw,calc(100cqh * var(--ar)));aspect-ratio:var(--ar);background-position:var(--pos);background-size:var(--size);background-image:url('./assets/parts.png');background-repeat:no-repeat;display:block;flex-shrink:0}
 .art-terminal .shape{--ar:1.59879;background:url('./assets/terminal.png') center / contain no-repeat}
 .art-sight .shape{--ar:2.35;--size:314.11% 492.31%;--pos:3.44% 19.36%}
-.art-sound .shape{--ar:1.03;--size:538.95% 369.67%;--pos:50.76% 17.13%}
+.art-sound .shape{--ar:1;background:url('./assets/sound-pocket.png') center / contain no-repeat}
 .art-duck .shape{--ar:.715;--size:501.96% 238.7%;--pos:92.28% 9.07%}
 .art-edge .shape,.art-studio .shape{--ar:1.82;--size:323.37% 392.34%;--pos:2.45% 85.58%}
 .art-studio .shape{filter:brightness(1.42) saturate(.6)}
@@ -257,6 +257,10 @@ dialog.spec-dialog{width:min(540px,calc(100vw - 32px))}
 .spec-chips b{font-size:.86rem;letter-spacing:-.015em;color:#18241d;line-height:1.25}
 .spec-list dt{flex:none;max-width:42%}
 .spec-list dd{overflow-wrap:anywhere}
+.spec-gallery{display:grid;gap:10px;margin:14px 0 4px}
+.spec-gallery figure{margin:0;border-radius:12px;overflow:hidden;border:1px solid #e1e6df;background:#f4f6f3}
+.spec-gallery img{display:block;width:100%;height:auto;aspect-ratio:16/10;object-fit:cover}
+.spec-gallery figcaption{padding:8px 11px;font-size:.79rem;color:#515c54;line-height:1.35}
 @media(max-width:420px){.spec-chips{grid-template-columns:1fr}}
 dl{margin-top:15px}
 dl>div,.sum-line{display:flex;justify-content:space-between;gap:18px;padding:11px 0;border-bottom:1px solid var(--line);font-size:.92rem}

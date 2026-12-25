@@ -178,7 +178,7 @@ function renderPromos() {
   const productOpts = [
     ['terminal', 'CoRA TH-01 ($499)'],
     ['sight', 'Steadwell Sight: Halo Edition ($499)'],
-    ['sound', 'Steadwell Sound ($299)'],
+    ['sound', 'Steadwell Sound Pocket ($299)'],
     ['mic', 'Steadwell Bluetooth Mic ($35)'],
     ['edge', 'VITA Edge ($2,499)'],
     ['studio', 'VITA Studio ($4,199)'],

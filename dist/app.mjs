@@ -142,7 +142,7 @@ function addOns(){
   const rows=extras.filter(k=>k!==build.main);
   return `<div class="extras">${rows.map(k=>{
     const chosen=build.extras.includes(k),need=required(k,build.brain);
-    const labels={sight:'Halo Edition · 640×480 AI camera & Alif B1',sound:'360 headphones · touch terminal',mic:'Clip-on wireless mic',terminal:'Terminal tablet',duck:'Robot companion',pocket:'Translation handset',creator:'Local media models'};
+    const labels={sight:'Halo Edition · 640×480 AI camera & Alif B1',sound:'Screenless audio puck · clip & pendant',mic:'Clip-on wireless mic',terminal:'Terminal tablet',duck:'Robot companion',pocket:'Translation handset',creator:'Local media models'};
     const rowPrice=need?'':k==='terminal'&&build.owned?'Owned':promos[k]?`<span class="amt-wrap"><s class="amt-old">${price(k)}</s><span class="amt-new">${usd(promos[k].finalPriceCents)}</span></span>`:price(k);
     return `<div class="extra-wrap"><div class="extra-row">
       ${btn('specs',k,`<span class="mini">${art(k)}</span><span class="extra-name"><b>${P[k].name}</b><small>${labels[k]}</small></span>`,'row-info',`aria-label="View ${P[k].name} details"`)}
@@ -297,8 +297,10 @@ function modal(title,body){
 function close(){$('#dialog').close();$('#dialog').classList.remove('spec-dialog');refocus(returnFocus);returnFocus=null;}
 function specs(k){
   const p=P[k];
+  const galleryHtml=p.gallery?.length?`<div class="spec-gallery">${p.gallery.map(g=>`<figure><img src="${esc(g.src)}" alt="${esc(g.label)}" loading="lazy"><figcaption>${esc(g.label)}</figcaption></figure>`).join('')}</div>`:'';
   modal(p.fullName||p.name,`<div class="spec-art">${art(k)}</div><p>${p.copy}</p>
     ${p.note?noteBox(p.note):''}
+    ${galleryHtml}
     <dl class="spec-list">${p.specs.map(([a,b])=>`<div><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl>
     <p class="smallrow">Final appearance and delivery timing may vary.</p>
     ${btn('close','','Done','primary wide')}`);
@@ -309,7 +311,7 @@ function about(){
     <h3>AI hardware and open robots you actually own.</h3>
     <p>Steadwell Solutions builds personal AI interfaces, private desktop computers, and turnkey open-source robots — designed to run voice, vision, and memory on hardware in your room with zero mandatory cloud.</p></div>
     <div class="about-pillars">
-      <div>${icon('tablet',20)}<span><b>Interfaces</b><small>CoRA TH-01 tablet, Steadwell Sight (open-source Brilliant Halo smart glasses), and Steadwell Sound 360 headphones.</small></span></div>
+      <div>${icon('tablet',20)}<span><b>Interfaces</b><small>CoRA TH-01 tablet, Steadwell Sight (open-source Brilliant Halo smart glasses), and Steadwell Sound Pocket (screenless audio wearable).</small></span></div>
       <div>${icon('chip',20)}<span><b>Private Brains</b><small>VITA Edge, VITA Studio, and Foundry GX1 run CoRA voice and Trellis memory locally on your own network.</small></span></div>
       <div>${icon('bot',20)}<span><b>Open Robots</b><small>Turnkey RoboParty Roboto 01 (RP1 &amp; RP1 Pro) humanoids, QUACK, and open-CAD custom builds you can inspect and extend.</small></span></div>
     </div>
