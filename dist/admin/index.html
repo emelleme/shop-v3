@@ -6,18 +6,21 @@
   <meta name="robots" content="noindex,nofollow">
   <title>Steadwell Orders &amp; CRM</title>
   <link rel="icon" href="../assets/mark.svg">
-  <link rel="stylesheet" href="./admin.css?v=20261225b">
-  <script type="module" src="./admin.mjs?v=20261225b"></script>
+  <link rel="stylesheet" href="./admin.css?v=20261225c">
+  <script type="module" src="./admin.mjs?v=20261225c"></script>
 </head>
 <body>
   <header class="bar">
-    <a class="brand" href="../"><span class="mark"><img src="../assets/mark.svg" alt=""></span><span>Steadwell <span>Orders &amp; CRM</span></span></a>
+    <div class="bar-left">
+      <a class="brand" href="../"><span class="mark"><img src="../assets/mark.svg" alt=""></span><span>Steadwell <span>Orders &amp; CRM</span></span></a>
+      <a class="store-link" href="../">← Storefront</a>
+    </div>
     <div class="bar-actions" id="bar-actions" hidden>
       <span id="admin-user-pill" class="pill ok" hidden></span>
       <span id="mode-pill" class="pill"></span>
-      <button id="refresh-btn" class="btn ghost">Refresh</button>
-      <button id="export-btn" class="btn ghost">Export CSV</button>
-      <button id="signout-btn" class="btn ghost">Sign out</button>
+      <button id="refresh-btn" type="button" class="btn ghost">Refresh</button>
+      <button id="export-btn" type="button" class="btn ghost">Export CSV</button>
+      <button id="signout-btn" type="button" class="btn ghost">Sign out</button>
     </div>
   </header>
 
@@ -40,15 +43,30 @@
   </main>
 
   <main id="app" class="shell" hidden>
+    <div class="page-head">
+      <div>
+        <h1>Operations overview</h1>
+        <p id="last-synced" class="muted" style="margin:2px 0 0;font-size:.86rem">Loading live store state…</p>
+      </div>
+      <div class="quick-links">
+        <a class="btn ghost" href="/#orders">Member view</a>
+        <a class="btn ghost" href="/api/heartbadge/health" target="_blank" rel="noopener">Health JSON ↗</a>
+      </div>
+    </div>
+
     <section id="kpis" class="kpis" aria-label="Store metrics"></section>
+    <section id="product-mix" class="mix-strip" aria-label="Unit breakdown"></section>
+
     <nav class="tabs" aria-label="CRM sections">
-      <button data-tab="queue" aria-current="page">Fulfillment queue</button>
-      <button data-tab="orders">All orders</button>
-      <button data-tab="customers">Customers</button>
-      <button data-tab="promos">Promo codes</button>
-      <button data-tab="emails">Email templates</button>
-      <button data-tab="readiness">Catalog &amp; readiness</button>
+      <button type="button" data-tab="queue" aria-current="page">Fulfillment queue <span class="tab-badge" id="badge-queue" hidden>0</span></button>
+      <button type="button" data-tab="orders">All orders <span class="tab-badge muted-badge" id="badge-orders" hidden>0</span></button>
+      <button type="button" data-tab="customers">Customers <span class="tab-badge muted-badge" id="badge-customers" hidden>0</span></button>
+      <button type="button" data-tab="promos">Promo codes <span class="tab-badge muted-badge" id="badge-promos" hidden>0</span></button>
+      <button type="button" data-tab="emails">Email templates</button>
+      <button type="button" data-tab="readiness">Catalog &amp; readiness</button>
     </nav>
+
+    <section id="segments" class="segments" hidden></section>
     <section id="controls" class="controls"></section>
     <section id="content"></section>
   </main>

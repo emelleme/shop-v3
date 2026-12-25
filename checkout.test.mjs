@@ -25,6 +25,9 @@ import { handleHeartBadgeRequest } from './functions/api/heartbadge/[[path]].js'
 import { handleListMemberOrders } from './functions/api/member/orders.js';
 import { handleClaimMemberOrder } from './functions/api/member/orders/claim.js';
 import { handleUpdateMemberOrder } from './functions/api/member/orders/[id].js';
+import { onRequestGet as handleAdminOverview } from './functions/api/admin/overview.js';
+import { onRequestGet as handleAdminOrders } from './functions/api/admin/orders.js';
+import { onRequestPatch as handleAdminOrderPatch } from './functions/api/admin/orders/[id].js';
 
 function createMockDb() {
   const orders = new Map();
@@ -129,6 +132,12 @@ function createMockDb() {
           if (normalized.includes('FROM order_events WHERE order_id = ?')) {
             const [oid] = this.params;
             return { results: orderEvents.filter((e) => e.order_id === oid).map((e) => ({ ...e, created_at: '2026-12-25T10:00:00Z' })) };
+          }
+          if (normalized.includes('FROM webhook_events ORDER BY processed_at DESC')) {
+            return { results: [...webhookEvents.values()].slice(0, 10) };
+          }
+          if (normalized.includes('FROM orders') && !normalized.includes('WHERE heartbadge_member_ref')) {
+            return { results: [...orders.values()].map((r) => ({ ...r })) };
           }
           return { results: [] };
         },
@@ -247,6 +256,14 @@ function createMockDb() {
             const [customerId, orderId] = this.params;
             const row = orders.get(orderId);
             if (row && !row.customer_id) row.customer_id = customerId;
+            return { success: true };
+          }
+          if (normalized.startsWith('UPDATE orders SET fulfillment_status = ?')) {
+            const [fulfillment_status, tracking_carrier, tracking_number, tracking_url, internal_notes, , , id] = this.params;
+            const row = orders.get(id);
+            if (row) {
+              Object.assign(row, { fulfillment_status, tracking_carrier, tracking_number, tracking_url, internal_notes });
+            }
             return { success: true };
           }
           if (normalized.startsWith('UPDATE customers SET order_count =')) {
@@ -1172,4 +1189,110 @@ test('HeartBadge Connect pairs members, auto-links orders, isolates member data,
     orderId: coData.orderId,
   });
   assert.equal(afterShip.status, 409);
+});
+
+test('Admin overview, orders projection, and fulfillment patch handle optical Rx, robotics PO, HeartBadge actor, and tracking email', async () => {
+  const db = createMockDb();
+  const env = {
+    DB: db,
+    STRIPE_SECRET_KEY: 'sk_live_test_placeholder',
+    STRIPE_WEBHOOK_SECRET: 'whsec_test_placeholder',
+    HEARTBADGE_SESSION_SECRET: 'admin-unit-test-secret-32chars-ok',
+    ADMIN_HEARTBADGE_USERS: 'tank,mr_admin_tank',
+  };
+  const baseUrl = 'https://shop.steadwell.solutions/api/admin/overview';
+  const [, tankCookie] = await mintHeartCodeSessionCookie(new Request(baseUrl), env, {
+    sessionToken: 'hcs_admin_test',
+    memberRef: 'mr_admin_tank',
+    displayId: 'HB-F-000000016-IND-ST-I',
+    badgeTier: 'full',
+    founder: false,
+    expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+  });
+  const cookie = tankCookie.split(';')[0];
+
+  db.orders.set('ord-opt', {
+    id: 'ord-opt',
+    order_number: 'SW-2026-OPT01',
+    status: 'paid',
+    fulfillment_status: 'unfulfilled',
+    stripe_mode: 'live',
+    customer_email: 'buyer@example.com',
+    customer_name: 'Jordan Buyer',
+    items_json: JSON.stringify([{ key: 'sight', name: 'Steadwell Sight', quantity: 1, unitAmountCents: 49900 }, { key: 'sight-lens', name: 'Cut Lenses', quantity: 1, unitAmountCents: 9800 }]),
+    later_items_json: '[]',
+    build_json: JSON.stringify({ sightLens: { rxMode: 'send_later' }, accessSubscription: { planId: 'monthly', interval: 'month', label: 'Monthly · $6.99/mo' }, heartbadge: { handle: 'HB-L-000000022-IND-ST-I' } }),
+    subtotal_cents: 59700,
+    discount_cents: 0,
+    shipping_cents: 4900,
+    tax_cents: 4000,
+    total_cents: 68600,
+    amount_refunded_cents: 0,
+    created_at: '2026-12-25T12:00:00Z',
+  });
+  db.orders.set('ord-po', {
+    id: 'ord-po',
+    order_number: 'SW-RP-2026-PO01',
+    status: 'po_requested',
+    fulfillment_status: 'unfulfilled',
+    stripe_mode: 'live',
+    customer_email: 'lab@uni.edu',
+    customer_name: 'Robotics Lab',
+    items_json: JSON.stringify([{ key: 'rp1-pro', name: 'RP1 Pro', quantity: 2, unitAmountCents: 5500000 }]),
+    later_items_json: '[]',
+    build_json: JSON.stringify({ kind: 'robotics', paymentPlan: 'po', configuredTotalCents: 11000000, balanceDueCents: 11000000 }),
+    subtotal_cents: 11000000,
+    discount_cents: 0,
+    shipping_cents: 0,
+    tax_cents: 0,
+    total_cents: 11000000,
+    amount_refunded_cents: 0,
+    created_at: '2026-12-25T12:05:00Z',
+  });
+
+  const ovRes = await handleAdminOverview({ request: new Request(baseUrl, { headers: { Cookie: cookie } }), env });
+  assert.equal(ovRes.status, 200);
+  const ov = await ovRes.json();
+  assert.equal(ov.summary.paidOrders, 1);
+  assert.equal(ov.summary.poRequestedOrders, 1);
+  assert.equal(ov.summary.rxAwaitingOrders, 1);
+  assert.equal(ov.summary.opticalOrders, 1);
+  assert.equal(ov.summary.roboticsOrders, 1);
+  assert.equal(ov.summary.accessOrders, 1);
+  assert.equal(ov.summary.shippingCents, 4900);
+  assert.equal(ov.readiness.heartbadge.sessionSecretConfigured, true);
+  assert.equal(ov.readiness.email.configured, false);
+
+  const listRes = await handleAdminOrders({ request: new Request('https://shop.steadwell.solutions/api/admin/orders', { headers: { Cookie: cookie } }), env });
+  assert.equal(listRes.status, 200);
+  const list = await listRes.json();
+  assert.equal(list.orders.length, 2);
+  const opt = list.orders.find((o) => o.id === 'ord-opt');
+  assert.equal('build_json' in opt, false);
+  assert.equal(opt.meta.hasSightLens, true);
+  assert.equal(opt.meta.rxMode, 'send_later');
+  assert.equal(opt.meta.hasAccess, true);
+  assert.equal(opt.meta.heartbadgeHandle, 'HB-L-000000022-IND-ST-I');
+
+  const patchRes = await handleAdminOrderPatch({
+    request: new Request('https://shop.steadwell.solutions/api/admin/orders/ord-opt', {
+      method: 'PATCH',
+      headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fulfillmentStatus: 'shipped',
+        trackingCarrier: 'UPS',
+        trackingNumber: '1Z999AA101',
+        trackingUrl: 'https://www.ups.com/track?tracknum=1Z999AA101',
+        sendTrackingEmail: true,
+      }),
+    }),
+    env,
+    params: { id: 'ord-opt' },
+  });
+  assert.equal(patchRes.status, 200);
+  const patched = await patchRes.json();
+  assert.equal(patched.order.fulfillment_status, 'shipped');
+  assert.equal(patched.emailResult.sent, false);
+  assert.equal(patched.events.some((e) => e.actor === 'hb:HB-F-000000016-IND-ST-I'), true);
+  assert.equal(patched.events.some((e) => e.event_type === 'shipping_email_skipped'), true);
 });

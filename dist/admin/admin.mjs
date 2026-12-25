@@ -14,12 +14,45 @@ const csvCell = (v) => {
   if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
   return `"${s.replace(/"/g, '""')}"`;
 };
+const formatIdentity = (raw) => {
+  const clean = String(raw || '').trim().replace(/^@+/, '');
+  if (!clean) return 'member';
+  if (/^HB-/i.test(clean)) return clean;
+  if (/^mr_[0-9a-f]{12,}$/i.test(clean)) return `${clean.slice(0, 7)}…${clean.slice(-4)}`;
+  return `@${clean}`;
+};
+const safeDataUrl = (url) => {
+  const s = String(url || '').trim();
+  return /^data:(image\/(?:png|jpeg|jpg|webp|gif)|application\/pdf);base64,/i.test(s) ? s : '';
+};
+const safeHttpUrl = (url) => {
+  const s = String(url || '').trim();
+  return /^https?:\/\//i.test(s) ? s : '';
+};
+const guessTrackingUrl = (carrier, number) => {
+  const c = String(carrier || '').trim().toLowerCase();
+  const n = encodeURIComponent(String(number || '').trim());
+  if (!n) return '';
+  if (c.includes('ups')) return `https://www.ups.com/track?tracknum=${n}`;
+  if (c.includes('usps')) return `https://tools.usps.com/go/TrackConfirmAction?tLabels=${n}`;
+  if (c.includes('fedex')) return `https://www.fedex.com/fedextrack/?trknbr=${n}`;
+  if (c.includes('dhl')) return `https://www.dhl.com/en/express/tracking.html?AWB=${n}`;
+  return '';
+};
+const stripeDashLink = (order) => {
+  const prefix = order.stripe_mode === 'test' ? 'https://dashboard.stripe.com/test' : 'https://dashboard.stripe.com';
+  if (order.stripe_payment_intent_id) return `${prefix}/payments/${encodeURIComponent(order.stripe_payment_intent_id)}`;
+  if (order.stripe_session_id) return `${prefix}/checkout/sessions/${encodeURIComponent(order.stripe_session_id)}`;
+  return '';
+};
 
 const TOKEN_KEY = 'steadwell.admin.token';
 let token = sessionStorage.getItem(TOKEN_KEY) || '';
 let tab = 'queue';
+let queueSegment = 'all';
 let filters = { q: '', status: 'all', fulfillment: 'all', mode: 'all' };
-let state = { overview: null, orders: [], customers: [], promos: [], emails: null };
+let promoDiscountType = 'fixed_amount';
+let state = { overview: null, orders: [], customers: [], promos: [], emails: null, hbHealth: null, syncedAt: null };
 let selectedEmailId = 'order_confirmation';
 let emailViewMode = 'html';
 let toastTimer;
@@ -62,10 +95,10 @@ function renderAdminGate() {
   if (!box) return;
   const snap = hb.getSnapshot();
   if (snap.connected && snap.session && !snap.session.isAdmin) {
-    const who = snap.session.handle || snap.session.displayId || 'member';
+    const who = formatIdentity(snap.session.handle || snap.session.displayId || 'member');
     box.innerHTML = `<div class="hb-denied-box">
       <h1 style="margin:0;font-size:1.45rem;letter-spacing:-.04em">Admin access restricted</h1>
-      <div class="hb-alert is-err">Signed in via HeartBadge as <strong>@${esc(who.replace(/^@/, ''))}</strong>. Only authorized Steadwell admin accounts can unlock this console.</div>
+      <div class="hb-alert is-err">Signed in via HeartBadge as <strong>${esc(who)}</strong>. Only authorized Steadwell admin accounts can unlock this console.</div>
       <p class="hb-sub">Looking for your personal orders, tracking numbers, or Sight prescription uploads? Manage them in your HeartBadge Member Hub.</p>
       <div class="hb-denied-actions">
         <a class="hb-btn hb-btn-primary" href="/#orders">Manage My Orders →</a>
@@ -77,7 +110,7 @@ function renderAdminGate() {
   box.innerHTML = renderHeartBadgeConnectMarkup(snap, {
     nextPath: '/admin',
     heading: 'Steadwell Admin · HeartBadge',
-    subtitle: 'Connect an authorized HeartBadge admin account to manage orders, customer CRM, optical Rx sheets, promo codes, and email templates.',
+    subtitle: 'Connect an authorized HeartBadge admin account to manage orders, customer CRM, optical Rx sheets, robotics builds, promo codes, and emails.',
     esc,
   });
 }
@@ -97,8 +130,8 @@ function showApp() {
   const pill = $('#admin-user-pill');
   if (pill) {
     if (hb.connected && hb.session) {
-      const who = hb.session.handle || hb.session.displayId || 'admin';
-      pill.textContent = `♥ @${who.replace(/^@/, '')} · Admin`;
+      const who = formatIdentity(hb.session.handle || hb.session.displayId || 'admin');
+      pill.textContent = `♥ ${who} · Admin`;
       pill.hidden = false;
     } else if (token) {
       pill.textContent = 'API Token · Admin';
@@ -110,12 +143,13 @@ function showApp() {
 }
 
 async function loadAll() {
-  const [overview, ordersData, customersData, promosData, emailsData] = await Promise.all([
+  const [overview, ordersData, customersData, promosData, emailsData, hbHealth] = await Promise.all([
     api('/api/admin/overview'),
     api('/api/admin/orders'),
     api('/api/admin/customers'),
     api('/api/admin/promos'),
     api('/api/admin/emails').catch(() => null),
+    fetch('/api/heartbadge/health', { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
   ]);
   state = {
     overview,
@@ -123,38 +157,109 @@ async function loadAll() {
     customers: customersData.customers || [],
     promos: promosData.promos || [],
     emails: emailsData,
+    hbHealth,
+    syncedAt: new Date().toISOString(),
   };
   const pill = $('#mode-pill');
   const mode = overview.readiness?.stripeMode;
   pill.textContent = mode ? `Stripe: ${mode}` : 'Stripe not set';
   pill.className = `pill ${mode === 'live' ? 'paid' : mode === 'test' ? 'test' : 'bad'}`;
+  const synced = $('#last-synced');
+  if (synced) {
+    synced.textContent = `Synced ${fmtDate(state.syncedAt)} · ${state.orders.length} total order${state.orders.length === 1 ? '' : 's'} · ${overview.readiness?.email?.configured ? `Email: ${overview.readiness.email.provider === 'cloudflare_email_sending' ? 'Cloudflare' : 'Resend'}` : 'Email: preview mode'}`;
+  }
   render();
+}
+
+function isQueueOrder(o) {
+  if (o.status === 'po_requested') return true;
+  if (o.status === 'paid' && ['unfulfilled', 'processing'].includes(o.fulfillment_status)) return true;
+  return false;
+}
+
+function queueCounts() {
+  const active = state.orders.filter(isQueueOrder);
+  return {
+    all: active.length,
+    shipping: active.filter((o) => o.status === 'paid' && !o.meta?.isRobotics && ['unfulfilled', 'processing'].includes(o.fulfillment_status)).length,
+    optical: active.filter((o) => o.meta?.hasSightLens).length,
+    robotics: active.filter((o) => o.meta?.isRobotics || o.status === 'po_requested').length,
+    subscriptions: state.orders.filter((o) => o.status === 'paid' && o.meta?.hasAccess).length,
+  };
+}
+
+function setBadge(id, count, hideZero = true) {
+  const el = $(`#${id}`);
+  if (!el) return;
+  el.textContent = String(count);
+  el.hidden = hideZero ? count <= 0 : false;
 }
 
 function renderKpis() {
   const s = state.overview?.summary;
   if (!s) return;
-  const skuLine = ['terminal', 'sight', 'sound', 'mic']
-    .map((k) => `${k === 'terminal' ? 'TH-01' : k[0].toUpperCase() + k.slice(1)}: ${s.bySku?.[k] || 0}`)
-    .join(' · ');
+  const actionCount = (s.unfulfilledPaid || 0) + (s.processingOrders || 0) + (s.poRequestedOrders || 0);
+  const subParts = [];
+  if (s.pendingOrders) subParts.push(`${s.pendingOrders} pending`);
+  if (s.poRequestedOrders) subParts.push(`${s.poRequestedOrders} PO req`);
+  if (s.refundedOrders) subParts.push(`${s.refundedOrders} refunded`);
+  if (!subParts.length) subParts.push('0 pending · 0 refunded');
+
+  const actionParts = [
+    `${s.unfulfilledPaid || 0} to ship`,
+    `${s.processingOrders || 0} processing`,
+    s.rxAwaitingOrders ? `${s.rxAwaitingOrders} awaiting Rx` : `${s.shippedOrders || 0} shipped`,
+  ];
+
   $('#kpis').innerHTML = `
-    <div class="kpi"><small>Net revenue</small><strong>${usd(s.revenueCents)}</strong><span>${usd(s.taxCents)} tax collected</span></div>
-    <div class="kpi"><small>Paid orders</small><strong>${s.paidOrders}</strong><span>${s.pendingOrders} pending · ${s.refundedOrders} refunded</span></div>
-    <div class="kpi"><small>Ready to ship</small><strong>${s.unfulfilledPaid}</strong><span>${s.processingOrders} processing · ${s.shippedOrders} shipped</span></div>
-    <div class="kpi"><small>Customers</small><strong>${s.customersCount}</strong><span>${s.webhookEventsCount} webhook events</span></div>
-    <div class="kpi"><small>Core units sold</small><strong style="font-size:1.02rem;padding-top:8px">${esc(skuLine)}</strong><span>TH-01 · Sight · Sound · Mic</span></div>
+    <div class="kpi"><small>Net revenue</small><strong>${usd(s.revenueCents)}</strong><span>${usd(s.taxCents)} tax · ${usd(s.shippingCents || 0)} shipping</span></div>
+    <div class="kpi"><small>Paid orders</small><strong>${s.paidOrders}</strong><span>${esc(subParts.join(' · '))}</span></div>
+    <div class="kpi ${actionCount > 0 ? 'is-action' : ''}"><small>Action needed</small><strong>${actionCount}</strong><span>${esc(actionParts.join(' · '))}</span></div>
+    <div class="kpi"><small>Customers</small><strong>${s.customersCount}</strong><span>${s.accessOrders || 0} Access subs · ${s.webhookEventsCount} webhooks</span></div>
   `;
+
+  const sku = s.bySku || {};
+  const mixItems = [
+    ['TH-01', sku.terminal || 0],
+    ['Sight', sku.sight || 0],
+    ['Cut lenses', sku['sight-lens'] || 0],
+    ['Sound', sku.sound || 0],
+    ['Mic', sku.mic || 0],
+    ['RP1 / Pro', (sku.rp1 || 0) + (sku['rp1-pro'] || 0)],
+    ['Access', sku.access || 0],
+    ['Workstations', (sku.edge || 0) + (sku.studio || 0) + (sku.foundry || 0)],
+  ];
+  $('#product-mix').innerHTML = mixItems
+    .map(([label, count]) => `<span class="mix-chip${count > 0 ? ' nonzero' : ''}">${esc(label)} <strong>${count}</strong></span>`)
+    .join('');
+
+  const qc = queueCounts();
+  setBadge('badge-queue', qc.all, true);
+  setBadge('badge-orders', state.orders.length, true);
+  setBadge('badge-customers', state.customers.length, true);
+  setBadge('badge-promos', state.promos.filter((p) => p.active).length, true);
 }
 
 function filteredOrders() {
   return state.orders.filter((o) => {
-    if (tab === 'queue' && !(o.status === 'paid' && ['unfulfilled', 'processing'].includes(o.fulfillment_status))) return false;
+    if (tab === 'queue') {
+      if (queueSegment === 'subscriptions') {
+        if (!(o.status === 'paid' && o.meta?.hasAccess)) return false;
+      } else {
+        if (!isQueueOrder(o)) return false;
+        if (queueSegment === 'shipping' && !(o.status === 'paid' && !o.meta?.isRobotics)) return false;
+        if (queueSegment === 'optical' && !o.meta?.hasSightLens) return false;
+        if (queueSegment === 'robotics' && !(o.meta?.isRobotics || o.status === 'po_requested')) return false;
+      }
+    }
     if (tab === 'orders' && filters.status !== 'all' && o.status !== filters.status) return false;
     if (tab === 'orders' && filters.fulfillment !== 'all' && o.fulfillment_status !== filters.fulfillment) return false;
     if (filters.mode !== 'all' && o.stripe_mode !== filters.mode) return false;
     if (filters.q) {
-      const hay = `${o.order_number} ${o.customer_email || ''} ${o.customer_name || ''} ${o.tracking_number || ''}`.toLowerCase();
-      if (!hay.includes(filters.q.toLowerCase())) return false;
+      const q = filters.q.toLowerCase();
+      const itemText = (o.items || []).map((i) => `${i.name} ${i.sku || ''} ${i.key || ''}`).join(' ');
+      const hay = `${o.order_number} ${o.customer_email || ''} ${o.customer_name || ''} ${o.tracking_number || ''} ${o.meta?.heartbadgeHandle || ''} ${itemText}`.toLowerCase();
+      if (!hay.includes(q)) return false;
     }
     return true;
   });
@@ -165,22 +270,60 @@ function formatAddress(addr, name) {
   return [name, addr.line1, addr.line2, `${addr.city || ''}${addr.state ? ', ' + addr.state : ''} ${addr.postal_code || ''}`.trim(), addr.country].filter(Boolean).join('\n');
 }
 
+function renderSegments() {
+  const el = $('#segments');
+  if (tab !== 'queue') { el.hidden = true; el.innerHTML = ''; return; }
+  const qc = queueCounts();
+  const defs = [
+    ['all', 'All active', qc.all],
+    ['shipping', 'Needs shipping', qc.shipping],
+    ['optical', 'Optical Rx', qc.optical],
+    ['robotics', 'Robotics / PO', qc.robotics],
+    ['subscriptions', 'Subscriptions', qc.subscriptions],
+  ];
+  el.hidden = false;
+  el.innerHTML = defs.map(([id, label, count]) => `<button type="button" class="seg-btn${queueSegment === id ? ' active' : ''}" data-seg="${id}">${esc(label)} <span>${count}</span></button>`).join('');
+}
+
 function renderOrdersTable(rows) {
-  if (!rows.length) return `<div class="table-wrap empty">${tab === 'queue' ? 'No paid orders waiting for fulfillment yet.' : 'No orders match these filters.'}</div>`;
+  if (!rows.length) {
+    const headline = tab === 'queue'
+      ? (queueSegment === 'all' ? 'All caught up — no orders waiting right now.' : `No ${queueSegment} items in the queue.`)
+      : 'No orders match these filters.';
+    const sub = tab === 'queue'
+      ? 'Paid hardware orders, Sight custom Rx jobs, and Robotics PO inquiries appear here automatically.'
+      : 'Try clearing your search query or switching payment/fulfillment filters.';
+    return `<div class="table-wrap empty-card">
+      <strong>${esc(headline)}</strong>
+      <span class="muted">${esc(sub)}</span>
+      <div class="empty-actions">
+        ${tab === 'queue' && state.orders.length > 0 ? '<button type="button" class="btn ghost" data-tab="orders">View all orders</button>' : ''}
+        ${tab === 'queue' && queueSegment !== 'all' ? '<button type="button" class="btn ghost" data-seg="all">Show all active</button>' : ''}
+        <button type="button" class="btn ghost" data-tab="emails">Preview emails</button>
+        <button type="button" class="btn ghost" data-tab="readiness">Check readiness</button>
+      </div>
+    </div>`;
+  }
   return `<div class="table-wrap"><table>
     <thead><tr><th>Order</th><th>Customer</th><th>Items</th><th>Total</th><th>Payment</th><th>Fulfillment</th><th>Created</th></tr></thead>
     <tbody>${rows.map((o) => {
-      const hasLens = (o.items || []).some((i) => i.key === 'sight-lens' || i.sku === 'steadwell-sight-lens');
-      const hasAccess = (o.items || []).some((i) => i.key === 'access' || String(i.sku || '').startsWith('steadwell-access'));
+      const m = o.meta || {};
+      const badges = [
+        `<span class="pill ${o.stripe_mode === 'live' ? 'paid' : 'test'}">${esc(o.stripe_mode)}</span>`,
+        m.hasSightLens ? (m.rxMode === 'send_later' ? '<span class="pill test">Rx awaiting</span>' : '<span class="pill ok">Rx lens</span>') : '',
+        m.isRobotics ? (o.status === 'po_requested' ? '<span class="pill po_requested">PO request</span>' : m.paymentPlan === 'deposit' ? '<span class="pill test">Deposit</span>' : '<span class="pill ok">Robotics</span>') : '',
+        m.hasAccess ? `<span class="pill access">Access ${esc(m.accessPlan || '')}</span>` : '',
+      ].filter(Boolean).join('');
+      const hbLine = m.heartbadgeHandle ? `<br><span class="muted mono" style="font-size:.75rem">♥ ${esc(formatIdentity(m.heartbadgeHandle))}</span>` : '';
       return `<tr class="clickable" data-order-id="${esc(o.id)}">
-      <td><strong class="mono">${esc(o.order_number)}</strong><br><span class="pill ${o.stripe_mode === 'live' ? 'paid' : 'test'}">${esc(o.stripe_mode)}</span>${hasLens ? ' <span class="pill ok">Rx Lens</span>' : ''}${hasAccess ? ' <span class="pill shipped">Access</span>' : ''}</td>
-      <td>${esc(o.customer_name || o.shipping_name || 'Guest')}<br><span class="muted">${esc(o.customer_email || '—')}</span></td>
-      <td>${(o.items || []).map((i) => esc(i.name)).join('<br>')}</td>
-      <td><strong>${usd(o.total_cents)}</strong><br><span class="muted">tax ${usd(o.tax_cents)}</span></td>
-      <td><span class="pill ${esc(o.status)}">${esc(o.status)}</span></td>
-      <td><span class="pill ${esc(o.fulfillment_status)}">${esc(o.fulfillment_status)}</span>${o.tracking_number ? `<br><span class="mono muted">${esc(o.tracking_number)}</span>` : ''}</td>
-      <td class="muted">${fmtDate(o.created_at)}</td>
-    </tr>`;
+        <td><strong class="mono">${esc(o.order_number)}</strong><div class="pill-row">${badges}</div></td>
+        <td><strong>${esc(o.customer_name || o.shipping_name || 'Guest')}</strong><br><span class="muted">${esc(o.customer_email || '—')}</span>${hbLine}</td>
+        <td>${(o.items || []).map((i) => `${esc(i.name)}${(i.quantity || 1) > 1 ? ` <strong>× ${i.quantity}</strong>` : ''}`).join('<br>')}</td>
+        <td><strong>${usd(o.total_cents)}</strong>${m.balanceDueCents > 0 ? `<br><span class="muted">bal ${usd(m.balanceDueCents)}</span>` : `<br><span class="muted">tax ${usd(o.tax_cents)}</span>`}${o.promo_code ? `<br><span class="pill ok" style="margin-top:2px">${esc(o.promo_code)}</span>` : ''}</td>
+        <td><span class="pill ${esc(o.status)}">${esc(o.status.replace('_', ' '))}</span></td>
+        <td><span class="pill ${esc(o.fulfillment_status)}">${esc(o.fulfillment_status)}</span>${o.tracking_number ? `<br><span class="mono muted">${esc(o.tracking_number)}</span>` : ''}</td>
+        <td class="muted">${fmtDate(o.created_at)}</td>
+      </tr>`;
     }).join('')}</tbody>
   </table></div>`;
 }
@@ -188,49 +331,90 @@ function renderOrdersTable(rows) {
 function renderCustomersTable() {
   const rows = state.customers.filter((c) => {
     if (!filters.q) return true;
-    return `${c.email} ${c.name || ''} ${c.phone || ''} ${c.tags || ''}`.toLowerCase().includes(filters.q.toLowerCase());
+    return `${c.email} ${c.name || ''} ${c.phone || ''} ${c.tags || ''} ${c.heartbadge_handle || ''}`.toLowerCase().includes(filters.q.toLowerCase());
   });
-  if (!rows.length) return `<div class="table-wrap empty">Customers are added automatically when a Stripe checkout completes.</div>`;
+  if (!rows.length) {
+    return `<div class="table-wrap empty-card"><strong>No customers yet</strong><span class="muted">Customers are created automatically when a Stripe checkout completes or a robotics PO inquiry is submitted.</span></div>`;
+  }
   return `<div class="table-wrap"><table>
     <thead><tr><th>Customer</th><th>Phone</th><th>Orders</th><th>Lifetime spend</th><th>Tags</th><th>Last order</th></tr></thead>
-    <tbody>${rows.map((c) => `<tr class="clickable" data-customer-id="${esc(c.id)}">
-      <td><strong>${esc(c.name || c.email)}</strong><br><span class="muted">${esc(c.email)}</span></td>
-      <td class="muted">${esc(c.phone || '—')}</td>
-      <td>${c.order_count || 0}</td>
-      <td><strong>${usd(c.lifetime_spent_cents)}</strong></td>
-      <td class="muted">${esc(c.tags || '—')}</td>
-      <td class="muted">${fmtDate(c.last_order_at)}</td>
-    </tr>`).join('')}</tbody>
+    <tbody>${rows.map((c) => {
+      const tags = String(c.tags || '').split(',').map((t) => t.trim()).filter(Boolean);
+      return `<tr class="clickable" data-customer-id="${esc(c.id)}">
+        <td><strong>${esc(c.name || c.email)}</strong><br><span class="muted">${esc(c.email)}</span>${c.heartbadge_handle ? `<br><span class="muted mono" style="font-size:.75rem">♥ ${esc(formatIdentity(c.heartbadge_handle))}</span>` : ''}</td>
+        <td class="muted">${esc(c.phone || '—')}</td>
+        <td>${c.order_count || 0}</td>
+        <td><strong>${usd(c.lifetime_spent_cents)}</strong></td>
+        <td>${tags.length ? `<div class="pill-row">${tags.map((t) => `<span class="pill">${esc(t)}</span>`).join('')}</div>` : '<span class="muted">—</span>'}</td>
+        <td class="muted">${fmtDate(c.last_order_at)}</td>
+      </tr>`;
+    }).join('')}</tbody>
   </table></div>`;
 }
 
 function renderReadiness() {
   const r = state.overview?.readiness;
   const catalog = state.overview?.catalog || [];
+  const webhooks = state.overview?.recentWebhooks || [];
+  const hbH = state.hbHealth;
+  const email = r?.email || {};
+  const adminLabels = (r?.heartbadge?.adminUsers || ['tank']).map(formatIdentity);
+
   return `<div class="grid-2">
     <div class="card">
-      <h2 style="margin:0 0 12px">Launch &amp; Stripe readiness</h2>
-      <div style="display:grid;gap:10px;font-size:.92rem">
-        <div>Stripe API key: <span class="pill ${r.stripeSecretConfigured ? 'ok' : 'bad'}">${r.stripeSecretConfigured ? `Configured (${r.stripeMode})` : 'Missing'}</span></div>
-        <div>Webhook secret: <span class="pill ${r.webhookSecretConfigured ? 'ok' : 'bad'}">${r.webhookSecretConfigured ? 'Configured' : 'Missing'}</span></div>
-        <div>Tax code: <span class="mono">${esc(r.taxCode)}</span> (automatic tax enabled)</div>
-        <div>Shipping countries: <span class="mono">${esc((r.allowedShippingCountries || []).join(', '))}</span></div>
-        <div>Shipping policy: <span class="pill ok">${esc(r.shipping?.label || '$49 flat US shipping on orders over $299')}</span></div>
-        <div>HeartBadge Connect: <span class="pill ${r.heartbadge?.heartcodeEnabled || r.heartbadge?.oidcEnabled ? 'ok' : 'test'}">${r.heartbadge?.heartcodeEnabled || r.heartbadge?.oidcEnabled ? `Active (${esc(r.heartbadge.rpId)})` : 'Add HEARTBADGE_RP_KEY'}</span></div>
-        <div>Authorized admins: <span class="mono">${esc((r.heartbadge?.adminUsers || ['tank']).map((u) => '@' + u).join(', '))}</span></div>
-        <div>Site URL: <span class="mono">${esc(r.siteUrl)}</span></div>
-        <div>Webhook URL: <span class="mono">${esc(r.siteUrl)}/api/stripe/webhook</span></div>
+      <h2>Payments, shipping &amp; email</h2>
+      <div class="kv-list">
+        <div class="kv-row"><span>Stripe API key</span><span class="pill ${r?.stripeSecretConfigured ? 'ok' : 'bad'}">${r?.stripeSecretConfigured ? `Configured (${esc(r.stripeMode)})` : 'Missing'}</span></div>
+        <div class="kv-row"><span>Webhook signing secret</span><span class="pill ${r?.webhookSecretConfigured ? 'ok' : 'bad'}">${r?.webhookSecretConfigured ? 'Configured' : 'Missing'}</span></div>
+        <div class="kv-row"><span>Email provider</span><span class="pill ${email.configured ? 'ok' : 'test'}">${email.configured ? (email.provider === 'cloudflare_email_sending' ? 'Cloudflare Email' : 'Resend API') : 'Preview only'}</span></div>
+        <div class="kv-row"><span>From address</span><span class="mono muted">${esc(email.fromEmail || 'orders@steadwell.solutions')}</span></div>
+        <div class="kv-row"><span>Tax code</span><span class="mono">${esc(r?.taxCode || '—')}</span></div>
+        <div class="kv-row"><span>Shipping countries</span><span class="mono">${esc((r?.allowedShippingCountries || []).join(', '))}</span></div>
+        <div class="kv-row"><span>Shipping policy</span><span class="pill ok">${esc(r?.shipping?.label || '$49 flat US shipping on orders over $299')}</span></div>
+        <div class="kv-row"><span>Webhook URL</span><span class="mono muted">${esc(r?.siteUrl || '')}/api/stripe/webhook</span></div>
       </div>
     </div>
+
     <div class="card">
-      <h2 style="margin:0 0 12px">Active catalog (D1)</h2>
-      <table><thead><tr><th>Item</th><th>Price</th><th>Stripe Price</th><th>Status</th></tr></thead>
-      <tbody>${catalog.map((c) => `<tr>
-        <td><strong>${esc(c.name)}</strong><br><span class="mono muted">${esc(c.sku || c.item_key)}</span></td>
-        <td>${c.unit_amount_cents ? usd(c.unit_amount_cents) : 'Pending'}</td>
-        <td class="mono muted">${esc(c.stripe_price_id || '—')}</td>
-        <td><span class="pill ${c.active ? 'ok' : ''}">${c.active ? 'Live' : 'Hidden'}</span></td>
-      </tr>`).join('')}</tbody></table>
+      <h2>HeartBadge Connect &amp; admin access</h2>
+      <div class="kv-list">
+        <div class="kv-row"><span>Live status</span><span class="pill ${hbH?.ready ? 'ok' : 'test'}">${hbH ? (hbH.ready ? 'Ready' : 'Incomplete') : 'Checking'}</span></div>
+        <div class="kv-row"><span>RP key accepted</span><span class="pill ${hbH?.checks?.heartcodeRpKey?.accepted ? 'ok' : 'bad'}">${hbH?.checks?.heartcodeRpKey?.accepted ? 'Verified' : hbH?.checks?.heartcodeRpKey?.configured ? 'Rejected' : 'Missing'}</span></div>
+        <div class="kv-row"><span>Session secret</span><span class="pill ${r?.heartbadge?.sessionSecretConfigured ? 'ok' : 'bad'}">${r?.heartbadge?.sessionSecretConfigured ? 'Configured' : 'Missing'}</span></div>
+        <div class="kv-row"><span>QR Pair / Passkeys</span><span class="pill ${hbH?.lanes?.passkey ? 'ok' : 'test'}">${hbH?.lanes?.passkey ? 'Enabled' : 'Pending'}</span></div>
+        <div class="kv-row"><span>Proof of Pulse OIDC</span><span class="pill">${r?.heartbadge?.oidcEnabled ? 'Enabled' : 'Optional (off)'}</span></div>
+        <div class="kv-row"><span>Relying party ID</span><span class="mono">${esc(r?.heartbadge?.rpId || 'steadwell-shop')}</span></div>
+        <div class="kv-row"><span>Admin allowlist</span><span class="mono muted">${esc(adminLabels.join(', '))}</span></div>
+        <div class="kv-row"><span>Break-glass token</span><span class="pill">${r?.adminTokenConfigured ? 'Configured' : 'Unset'}</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="grid-2" style="margin-top:16px">
+    <div class="card">
+      <h2>Active catalog (D1 · ${catalog.length})</h2>
+      <div style="overflow:auto">
+        <table><thead><tr><th>Item</th><th>Price</th><th>Stripe Price</th><th>Status</th></tr></thead>
+        <tbody>${catalog.map((c) => {
+          const suffix = c.item_key === 'access-monthly' ? '/mo' : c.item_key === 'access-yearly' ? '/yr' : '';
+          return `<tr>
+            <td><strong>${esc(c.name)}</strong><br><span class="mono muted">${esc(c.sku || c.item_key)}</span></td>
+            <td style="white-space:nowrap">${c.unit_amount_cents ? `${usd(c.unit_amount_cents)}${suffix}` : 'Pending'}</td>
+            <td class="mono muted">${esc(c.stripe_price_id || (c.item_key.startsWith('access-') || c.item_key.startsWith('rp1') ? 'Dynamic' : '—'))}</td>
+            <td><span class="pill ${c.active ? 'ok' : ''}">${c.active ? 'Live' : 'Hidden'}</span></td>
+          </tr>`;
+        }).join('')}</tbody></table>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Recent Stripe webhooks (${webhooks.length})</h2>
+      ${webhooks.length ? `<div style="overflow:auto"><table><thead><tr><th>Event</th><th>Mode</th><th>Processed</th></tr></thead>
+      <tbody>${webhooks.map((w) => `<tr>
+        <td><span class="mono">${esc(w.event_type)}</span><br><span class="mono muted" style="font-size:.74rem">${esc(w.id)}</span></td>
+        <td><span class="pill ${w.stripe_mode === 'live' ? 'paid' : 'test'}">${esc(w.stripe_mode)}</span></td>
+        <td class="muted">${fmtDate(w.processed_at)}</td>
+      </tr>`).join('')}</tbody></table></div>` : '<p class="muted" style="margin:0">No webhook events recorded yet. Completed Stripe checkouts and subscriptions will appear here.</p>'}
     </div>
   </div>`;
 }
@@ -249,27 +433,40 @@ function renderPromos() {
     ['rp1', 'Roboto 01 · RP1 ($45,000)'],
     ['rp1-pro', 'Roboto 01 · RP1 Pro ($55,000)'],
   ];
+  const isLive = state.overview?.readiness?.stripeMode === 'live';
   return `<div class="grid-2">
     <div class="card">
-      <h2 style="margin:0 0 12px">Active &amp; archived coupon codes</h2>
-      ${state.promos.length ? `<table><thead><tr><th>Code</th><th>Product</th><th>Discount</th><th>Used</th><th>Status</th><th></th></tr></thead>
+      <h2>Coupon codes (${state.promos.length})</h2>
+      ${state.promos.length ? `<div style="overflow:auto"><table><thead><tr><th>Code</th><th>Product</th><th>Discount</th><th>Used</th><th>Status</th><th></th></tr></thead>
       <tbody>${state.promos.map((p) => `<tr>
         <td><strong class="mono">${esc(p.code)}</strong><br><span class="muted">${esc(p.label || '')}</span></td>
         <td class="mono">${esc(p.item_key)}</td>
         <td>${p.discount_type === 'percent_off' ? `${p.percent_off}% off` : `−${usd(p.amount_off_cents)}${p.target_price_cents != null ? `<br><span class="muted">→ ${usd(p.target_price_cents)}</span>` : ''}`}</td>
         <td>${p.times_redeemed || 0}${p.max_redemptions ? ` / ${p.max_redemptions}` : ''}</td>
         <td><span class="pill ${p.active ? 'ok' : ''}">${p.active ? 'Active' : 'Paused'}</span></td>
-        <td><button class="btn ghost" data-toggle-promo="${esc(p.code)}" data-next-active="${p.active ? '0' : '1'}">${p.active ? 'Pause' : 'Enable'}</button></td>
-      </tr>`).join('')}</tbody></table>` : '<p class="muted">No coupon codes created yet.</p>'}
+        <td><button type="button" class="btn ghost sm" data-toggle-promo="${esc(p.code)}" data-next-active="${p.active ? '0' : '1'}">${p.active ? 'Pause' : 'Enable'}</button></td>
+      </tr>`).join('')}</tbody></table></div>` : '<p class="muted" style="margin:0">No coupon codes created yet.</p>'}
     </div>
     <form id="new-promo-form" class="card form-grid">
-      <h2 style="margin:0">Create product coupon</h2>
-      <p class="muted" style="margin:0">Creates a product-scoped coupon &amp; promotion code in Stripe (live mode) and saves it to D1 immediately.</p>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+        <h2 style="margin:0">Create product coupon</h2>
+        <span class="pill ${isLive ? 'ok' : 'test'}">${isLive ? 'Syncs to Stripe live' : 'D1 only'}</span>
+      </div>
+      <p class="muted" style="margin:0">Creates a product-scoped promotion code${isLive ? ' in Stripe (live mode) and saves it to D1 immediately.' : ' in D1.'}</p>
       <div class="form-row">
         <label>Code<input name="code" required placeholder="FOUNDER37" style="text-transform:uppercase"></label>
         <label>Product<select name="itemKey">${productOpts.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>
       </div>
-      <div class="form-row">
+      <label>Discount type
+        <select name="discountType" id="promo-type-select">
+          <option value="fixed_amount" ${promoDiscountType === 'fixed_amount' ? 'selected' : ''}>Fixed USD amount / target price</option>
+          <option value="percent_off" ${promoDiscountType === 'percent_off' ? 'selected' : ''}>Percentage off (%)</option>
+        </select>
+      </label>
+      <div id="promo-pct-wrap" ${promoDiscountType === 'percent_off' ? '' : 'hidden'}>
+        <label>Percent off (1–100)<input name="percentOff" type="number" step="0.01" min="1" max="100" ${promoDiscountType === 'percent_off' ? 'required' : ''} placeholder="15"></label>
+      </div>
+      <div id="promo-fixed-wrap" class="form-row" ${promoDiscountType === 'percent_off' ? 'hidden' : ''}>
         <label>Target price (USD)<input name="targetPriceDollars" type="number" step="0.01" min="0" placeholder="299"></label>
         <label>Or amount off (USD)<input name="amountOffDollars" type="number" step="0.01" min="0.01" placeholder="200"></label>
       </div>
@@ -277,7 +474,7 @@ function renderPromos() {
         <label>Max redemptions (optional)<input name="maxRedemptions" type="number" min="1" placeholder="Unlimited"></label>
         <label>Label<input name="label" placeholder="Founder cost pricing"></label>
       </div>
-      <button type="submit" class="btn primary wide">Create &amp; sync to Stripe</button>
+      <button type="submit" class="btn primary wide">${isLive ? 'Create & sync to Stripe' : 'Create coupon code'}</button>
     </form>
   </div>`;
 }
@@ -286,13 +483,13 @@ function renderEmailsTab() {
   const templates = state.emails?.templates || [];
   const provider = state.emails?.provider || { configured: false, provider: 'none', fromEmail: 'orders@steadwell.solutions' };
   if (!templates.length) {
-    return '<div class="card empty">Email templates endpoint unavailable on this host.</div>';
+    return '<div class="card empty-card"><strong>Email templates unavailable</strong><span class="muted">Could not reach /api/admin/emails on this host.</span></div>';
   }
   const active = templates.find((t) => t.id === selectedEmailId) || templates[0];
   selectedEmailId = active.id;
   const provLabel = provider.configured
     ? (provider.provider === 'cloudflare_email_sending' ? 'Cloudflare Email Sending' : 'Resend API')
-    : 'Preview mode (bind env.EMAIL or RESEND_API_KEY to send)';
+    : 'Preview mode (bind env.EMAIL or RESEND_API_KEY)';
   return `<div class="email-layout">
     <div class="card" style="padding:16px;display:grid;gap:12px">
       <div>
@@ -313,10 +510,10 @@ function renderEmailsTab() {
           <div class="muted" style="font-size:.82rem"><strong>Trigger:</strong> ${esc(active.trigger)} · Audience: ${esc(active.audience)}</div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <button type="button" class="btn ${emailViewMode === 'html' ? 'primary' : 'ghost'}" data-email-view="html">HTML</button>
-          <button type="button" class="btn ${emailViewMode === 'text' ? 'primary' : 'ghost'}" data-email-view="text">Plain text</button>
-          <button type="button" class="btn ghost" data-email-copy="html">Copy HTML</button>
-          <button type="button" class="btn ghost" data-email-copy="text">Copy Text</button>
+          <button type="button" class="btn sm ${emailViewMode === 'html' ? 'primary' : 'ghost'}" data-email-view="html">HTML</button>
+          <button type="button" class="btn sm ${emailViewMode === 'text' ? 'primary' : 'ghost'}" data-email-view="text">Plain text</button>
+          <button type="button" class="btn sm ghost" data-email-copy="html">Copy HTML</button>
+          <button type="button" class="btn sm ghost" data-email-copy="text">Copy text</button>
         </div>
       </div>
       ${emailViewMode === 'html'
@@ -334,11 +531,11 @@ function renderEmailsTab() {
 function renderControls() {
   if (tab === 'readiness' || tab === 'promos' || tab === 'emails') { $('#controls').innerHTML = ''; return; }
   if (tab === 'customers') {
-    $('#controls').innerHTML = `<input id="q-input" value="${esc(filters.q)}" placeholder="Search customers by name, email, phone, or tag">`;
+    $('#controls').innerHTML = `<input id="q-input" value="${esc(filters.q)}" placeholder="Search customers by name, email, phone, tag, or HeartBadge">`;
     return;
   }
   $('#controls').innerHTML = `
-    <input id="q-input" value="${esc(filters.q)}" placeholder="Search order #, email, name, or tracking #">
+    <input id="q-input" value="${esc(filters.q)}" placeholder="Search order #, email, name, product, HeartBadge, or tracking #">
     <select id="mode-filter">
       <option value="all" ${filters.mode === 'all' ? 'selected' : ''}>All modes</option>
       <option value="live" ${filters.mode === 'live' ? 'selected' : ''}>Live only</option>
@@ -346,7 +543,7 @@ function renderControls() {
     </select>
     ${tab === 'orders' ? `
       <select id="status-filter">
-        ${['all', 'paid', 'po_requested', 'pending', 'payment_failed', 'expired', 'refunded'].map((s) => `<option value="${s}" ${filters.status === s ? 'selected' : ''}>Payment: ${s}</option>`).join('')}
+        ${['all', 'paid', 'po_requested', 'pending', 'payment_failed', 'expired', 'refunded'].map((s) => `<option value="${s}" ${filters.status === s ? 'selected' : ''}>Payment: ${s.replace('_', ' ')}</option>`).join('')}
       </select>
       <select id="fulfillment-filter">
         ${['all', 'unfulfilled', 'processing', 'shipped', 'delivered', 'canceled'].map((s) => `<option value="${s}" ${filters.fulfillment === s ? 'selected' : ''}>Fulfillment: ${s}</option>`).join('')}
@@ -361,12 +558,42 @@ function render() {
     if (b.dataset.tab === tab) b.setAttribute('aria-current', 'page');
     else b.removeAttribute('aria-current');
   });
+  renderSegments();
   renderControls();
   if (tab === 'queue' || tab === 'orders') $('#content').innerHTML = renderOrdersTable(filteredOrders());
   else if (tab === 'customers') $('#content').innerHTML = renderCustomersTable();
   else if (tab === 'promos') $('#content').innerHTML = renderPromos();
   else if (tab === 'emails') $('#content').innerHTML = renderEmailsTab();
   else $('#content').innerHTML = renderReadiness();
+}
+
+function renderRoboticsSheet(order) {
+  const b = order.build;
+  if (b?.kind !== 'robotics' || !b.robot) return '';
+  const r = b.robot;
+  const planLabel = order.status === 'po_requested' ? 'Formal PO / Wire Quote Request' : b.paymentPlan === 'deposit' ? 'Build Slot Deposit ($2,500/unit)' : 'Turnkey Full Build';
+  return `<div class="drawer-section robotics">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+      <div>
+        <strong>Robotics Build Spec · ${esc(r.id?.toUpperCase() || 'RP1')}</strong>
+        <div class="muted" style="font-size:.82rem">${esc(planLabel)}</div>
+      </div>
+      <button type="button" class="btn ghost sm" id="copy-robot-json">Copy Build JSON</button>
+    </div>
+    <div class="pill-row">
+      <span class="pill">${esc(r.paint || '—')} / ${esc(r.trim || '—')}</span>
+      <span class="pill">Head: ${esc(r.head || '—')}</span>
+      <span class="pill">Hands: ${esc(r.hands || '—')}</span>
+      ${r.callsign ? `<span class="pill ok">“${esc(r.callsign)}”</span>` : ''}
+      ${r.qty > 1 ? `<span class="pill ok">Qty: ${esc(r.qty)}</span>` : ''}
+    </div>
+    <div style="display:flex;gap:16px;flex-wrap:wrap;font-size:.86rem">
+      <span><strong>Configured total:</strong> ${usd(b.configuredTotalCents || order.total_cents)}</span>
+      ${b.depositTotalCents ? `<span><strong>Deposit:</strong> ${usd(b.depositTotalCents)}</span>` : ''}
+      ${b.balanceDueCents > 0 ? `<span><strong>Balance due:</strong> ${usd(b.balanceDueCents)}</span>` : ''}
+      ${b.tierPercent ? `<span><strong>Fleet tier:</strong> −${b.tierPercent}%</span>` : ''}
+    </div>
+  </div>`;
 }
 
 function renderOpticalLensSheet(order) {
@@ -377,15 +604,17 @@ function renderOpticalLensSheet(order) {
   const pkgName = agent?.lensPackage ? `${agent.lensPackage.name} (${agent.lensPackage.index})` : (lens?.packageId || '—');
   const addonTxt = agent?.addon?.label || lens?.addonId || 'Clear';
   const rxBody = (() => {
-    if (rxMode === 'none') return '<p class="muted" style="margin:6px 0 0">Non-Prescription (0.00 plano optical cut lenses)</p>';
-    if (rxMode === 'readers') return `<p style="margin:6px 0 0"><strong>Ready Readers:</strong> ${esc(lens?.readerPower || agent?.readerPower || '—')} (equal power both eyes)</p>`;
-    if (rxMode === 'send_later') return '<p style="margin:6px 0 0"><span class="pill test">Awaiting Rx</span> Customer selected “Send later” — follow up by email before ordering lenses.</p>';
+    if (rxMode === 'none') return '<p class="muted" style="margin:4px 0 0">Non-Prescription (0.00 plano optical cut lenses)</p>';
+    if (rxMode === 'readers') return `<p style="margin:4px 0 0"><strong>Ready Readers:</strong> ${esc(lens?.readerPower || agent?.readerPower || '—')} (equal power both eyes)</p>`;
+    if (rxMode === 'send_later') return '<p style="margin:4px 0 0"><span class="pill test">Awaiting Rx</span> Customer selected “Send later” — follow up before ordering lenses.</p>';
     if (rxMode === 'upload') {
       const f = lens?.rxFile;
-      return `<div style="margin-top:8px;display:grid;gap:6px">
+      const safeUrl = safeDataUrl(f?.dataUrl);
+      const isImg = safeUrl && /^data:image\//i.test(safeUrl);
+      return `<div style="margin-top:6px;display:grid;gap:6px">
         <div><strong>Uploaded Rx file:</strong> ${esc(f?.name || agent?.rxFile?.name || 'Attached')}</div>
-        ${f?.dataUrl && f.type?.startsWith('image/') ? `<img src="${f.dataUrl}" alt="Customer prescription" style="max-width:260px;max-height:180px;object-fit:contain;border:1px solid var(--line);border-radius:8px;background:#fff">` : ''}
-        ${f?.dataUrl ? `<a class="btn ghost" style="width:fit-content" href="${f.dataUrl}" download="${esc(f.name || 'prescription')}">Download Rx file</a>` : ''}
+        ${isImg ? `<img src="${esc(safeUrl)}" alt="Customer prescription" style="max-width:260px;max-height:180px;object-fit:contain;border:1px solid var(--line);border-radius:8px;background:#fff">` : ''}
+        ${safeUrl ? `<a class="btn ghost sm" style="width:fit-content" href="${esc(safeUrl)}" download="${esc(f?.name || 'prescription')}">Download Rx file</a>` : ''}
         ${lens?.birthYear || lens?.pd !== 'None' ? `<div class="muted">Birth Year: ${esc(lens?.birthYear || '—')} · PD: ${esc(lens?.pd || '—')}</div>` : ''}
       </div>`;
     }
@@ -397,7 +626,7 @@ function renderOpticalLensSheet(order) {
     const prism = lens?.prism || agent?.prescription?.prism?.enabled;
     const pOd = lens?.prismOd || agent?.prescription?.prism?.od || {};
     const pOs = lens?.prismOs || agent?.prescription?.prism?.os || {};
-    return `<div style="margin-top:8px;display:grid;gap:8px">
+    return `<div style="margin-top:6px;display:grid;gap:8px">
       <div class="muted">Birth Year: <strong>${esc(lens?.birthYear || agent?.patient?.birthYear || '—')}</strong> · Gender: <strong>${esc(lens?.gender || agent?.patient?.gender || '—')}</strong> · ${pdTxt}</div>
       <table style="font-size:.82rem">
         <thead><tr><th>Eye</th><th>SPH</th><th>CYL</th><th>Axis</th><th>ADD</th></tr></thead>
@@ -416,15 +645,15 @@ function renderOpticalLensSheet(order) {
     </div>`;
   })();
 
-  return `<div class="card" style="margin:14px 0;background:#f5faf6;border-color:#c9decb">
+  return `<div class="drawer-section optical">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
       <div>
         <strong>Optical Fulfillment · Brilliant Labs Cut Lens Halo</strong>
-        <div class="muted" style="font-size:.82rem">Autonomous partner: smartbuyglasses.com · Single-package bundle</div>
+        <div class="muted" style="font-size:.82rem">Partner: smartbuyglasses.com · Single-package bundle</div>
       </div>
-      <button type="button" class="btn ghost" id="copy-lens-json">Copy Agent JSON</button>
+      <button type="button" class="btn ghost sm" id="copy-lens-json">Copy Agent JSON</button>
     </div>
-    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px;font-size:.86rem">
+    <div class="pill-row">
       <span class="pill ok">${esc(agent?.usageLabel || lens?.usage || 'Custom')}</span>
       <span class="pill">${esc(pkgName)}</span>
       <span class="pill">${esc(addonTxt)}</span>
@@ -432,7 +661,7 @@ function renderOpticalLensSheet(order) {
       ${lens?.prism ? '<span class="pill">Prism (+$19)</span>' : ''}
     </div>
     ${rxBody}
-    ${lens?.notes ? `<p class="muted" style="margin:8px 0 0;font-size:.84rem"><strong>Customer notes:</strong> ${esc(lens.notes)}</p>` : ''}
+    ${lens?.notes ? `<p class="muted" style="margin:4px 0 0;font-size:.84rem"><strong>Customer notes:</strong> ${esc(lens.notes)}</p>` : ''}
   </div>`;
 }
 
@@ -441,81 +670,114 @@ async function openOrder(id) {
   const { order, events } = data;
   const addrText = formatAddress(order.shippingAddress, order.shipping_name || order.customer_name);
   const opticalSheetHtml = renderOpticalLensSheet(order);
+  const roboticsSheetHtml = renderRoboticsSheet(order);
   const accessSub = order.build?.accessSubscription;
   const accessSheetHtml = accessSub
-    ? `<div class="card" style="margin:10px 0;background:#eef6fa;border-color:#c4dce9;padding:14px 16px">
+    ? `<div class="drawer-section access">
         <strong>Steadwell Access · Private Cloud Subscription</strong>
-        <div class="muted" style="margin-top:4px">${esc(accessSub.label)} · Billed ${esc(accessSub.interval)}ly via Stripe</div>
+        <div class="muted">${esc(accessSub.label)} · Billed ${esc(accessSub.interval)}ly via Stripe</div>
       </div>`
     : '';
+  const stripeLink = stripeDashLink(order);
+  const trackLink = safeHttpUrl(order.tracking_url);
+  const hbHandle = order.heartbadge_handle || order.build?.heartbadge?.handle || '';
+  const emailConfigured = Boolean(state.overview?.readiness?.email?.configured);
+
   $('#drawer-body').innerHTML = `<div class="drawer-inner">
     <div class="drawer-head">
       <div>
         <h2 id="drawer-title" class="mono">${esc(order.order_number)}</h2>
-        <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">
-          <span class="pill ${esc(order.status)}">${esc(order.status)}</span>
+        <div class="pill-row">
+          <span class="pill ${esc(order.status)}">${esc(order.status.replace('_', ' '))}</span>
           <span class="pill ${esc(order.fulfillment_status)}">${esc(order.fulfillment_status)}</span>
           <span class="pill ${order.stripe_mode === 'live' ? 'paid' : 'test'}">${esc(order.stripe_mode)}</span>
+          ${hbHandle ? `<span class="pill ok">♥ ${esc(formatIdentity(hbHandle))}</span>` : ''}
         </div>
       </div>
-      <button class="btn ghost" id="close-drawer">Close</button>
-    </div>
-    <div class="grid-2">
-      <div>
-        <strong>Customer</strong>
-        <p class="muted" style="margin:6px 0">${esc(order.customer_name || 'Guest')}<br>${esc(order.customer_email || '—')}<br>${esc(order.customer_phone || 'No phone')}</p>
-        <strong>Shipping address</strong>
-        <div class="addr" id="ship-addr">${esc(addrText)}</div>
-        <button class="btn ghost" style="margin-top:8px" id="copy-addr">Copy address</button>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        ${stripeLink ? `<a class="btn ghost sm" href="${esc(stripeLink)}" target="_blank" rel="noopener">Stripe ↗</a>` : ''}
+        <button type="button" class="btn ghost sm" id="close-drawer">Close</button>
       </div>
-      <div>
+    </div>
+
+    <div class="grid-2">
+      <div style="display:grid;gap:8px;align-content:start">
+        <strong>Customer</strong>
+        <p class="muted" style="margin:0">${esc(order.customer_name || 'Guest')}<br>${order.customer_email ? `<a href="mailto:${esc(order.customer_email)}" style="color:var(--green)">${esc(order.customer_email)}</a>` : '—'}<br>${esc(order.customer_phone || 'No phone')}</p>
+        ${order.customer_id ? `<button type="button" class="btn ghost sm" style="width:fit-content" id="jump-customer">Open customer CRM →</button>` : ''}
+        <strong style="margin-top:6px">Shipping address</strong>
+        <div class="addr" id="ship-addr">${esc(addrText)}</div>
+        <button type="button" class="btn ghost sm" style="width:fit-content" id="copy-addr">Copy address</button>
+      </div>
+      <div style="display:grid;gap:8px;align-content:start">
         <strong>Order items</strong>
-        <div style="display:grid;gap:8px;margin-top:6px">${(order.items || []).map((i) => `<div style="display:flex;justify-content:space-between"><span>${esc(i.name)} × ${i.quantity}</span><strong>${usd(i.unitAmountCents * i.quantity)}</strong></div>`).join('')}</div>
-        <hr style="border:0;border-top:1px solid var(--line);margin:12px 0">
+        <div style="display:grid;gap:8px">${(order.items || []).map((i) => {
+          const qty = i.quantity || 1;
+          const orig = (i.unitAmountCents || 0) * qty;
+          const fin = (i.finalUnitAmountCents ?? i.unitAmountCents ?? 0) * qty;
+          const discounted = fin < orig;
+          return `<div style="display:flex;justify-content:space-between;gap:12px"><span>${esc(i.name)} × ${qty}</span><strong style="white-space:nowrap">${discounted ? `<span class="strike">${usd(orig)}</span>` : ''}${usd(fin)}</strong></div>`;
+        }).join('')}</div>
+        <hr style="border:0;border-top:1px solid var(--line);margin:4px 0">
         <div style="display:grid;gap:4px;font-size:.9rem">
           <div style="display:flex;justify-content:space-between"><span>Subtotal</span><span>${usd(order.subtotal_cents)}</span></div>
-          ${order.discount_cents ? `<div style="display:flex;justify-content:space-between"><span>Discount${order.promo_code ? ` (${esc(order.promo_code)})` : ''}</span><span>−${usd(order.discount_cents)}</span></div>` : ''}
+          ${order.discount_cents ? `<div style="display:flex;justify-content:space-between;color:var(--green)"><span>Discount${order.promo_code ? ` (${esc(order.promo_code)})` : ''}</span><strong>−${usd(order.discount_cents)}</strong></div>` : ''}
           <div style="display:flex;justify-content:space-between"><span>Shipping</span><span>${order.shipping_cents ? usd(order.shipping_cents) : 'Free'}</span></div>
           <div style="display:flex;justify-content:space-between"><span>Tax</span><span>${usd(order.tax_cents)}</span></div>
-          <div style="display:flex;justify-content:space-between"><strong>Total</strong><strong>${usd(order.total_cents)}</strong></div>
+          <div style="display:flex;justify-content:space-between;font-size:1rem"><strong>Total</strong><strong>${usd(order.total_cents)}</strong></div>
         </div>
-        ${order.purpose || order.purpose_note ? `<p class="muted" style="margin-top:10px"><strong>Purpose:</strong> ${esc([order.purpose, order.purpose_note].filter(Boolean).join(' · '))}</p>` : ''}
+        ${order.purpose || order.purpose_note ? `<p class="muted" style="margin:6px 0 0"><strong>Purpose:</strong> ${esc([order.purpose, order.purpose_note].filter(Boolean).join(' · '))}</p>` : ''}
       </div>
     </div>
+
     ${accessSheetHtml}
+    ${roboticsSheetHtml}
     ${opticalSheetHtml}
+
     <form id="fulfill-form" class="form-grid" data-id="${esc(order.id)}">
+      <div class="quick-status">
+        <span class="muted" style="font-size:.82rem;font-weight:700">Quick status:</span>
+        <button type="button" class="btn ghost sm" data-quick-status="processing">Processing</button>
+        <button type="button" class="btn ghost sm" data-quick-status="shipped">Shipped</button>
+        <button type="button" class="btn ghost sm" data-quick-status="delivered">Delivered</button>
+        ${trackLink ? `<a class="btn ghost sm" href="${esc(trackLink)}" target="_blank" rel="noopener">Track package ↗</a>` : ''}
+      </div>
       <div class="form-row">
         <label>Fulfillment status
-          <select name="fulfillmentStatus">
+          <select name="fulfillmentStatus" id="f-status">
             ${['unfulfilled', 'processing', 'shipped', 'delivered', 'canceled'].map((s) => `<option value="${s}" ${order.fulfillment_status === s ? 'selected' : ''}>${s}</option>`).join('')}
           </select>
         </label>
         <label>Carrier
-          <input name="trackingCarrier" value="${esc(order.tracking_carrier || '')}" placeholder="UPS, USPS, FedEx">
+          <input name="trackingCarrier" id="f-carrier" value="${esc(order.tracking_carrier || '')}" placeholder="UPS, USPS, FedEx, DHL">
         </label>
       </div>
       <div class="form-row">
         <label>Tracking number
-          <input name="trackingNumber" value="${esc(order.tracking_number || '')}" placeholder="1Z...">
+          <input name="trackingNumber" id="f-track-num" value="${esc(order.tracking_number || '')}" placeholder="1Z...">
         </label>
         <label>Tracking URL
-          <input name="trackingUrl" value="${esc(order.tracking_url || '')}" placeholder="https://...">
+          <input name="trackingUrl" id="f-track-url" value="${esc(order.tracking_url || '')}" placeholder="Auto-filled for UPS/USPS/FedEx/DHL">
         </label>
       </div>
       <label>Internal notes
         <textarea name="internalNotes" rows="3" placeholder="Serial numbers, packing notes, follow-ups">${esc(order.internal_notes || '')}</textarea>
       </label>
+      ${order.customer_email ? `<label class="check-row"><input type="checkbox" name="sendTrackingEmail" id="f-send-email">Send tracking email to ${esc(order.customer_email)} when status is “shipped”${emailConfigured ? '' : ' (preview mode)'}</label>` : ''}
       <button type="submit" class="btn primary wide">Save fulfillment update</button>
     </form>
+
     <div class="timeline">
-      <strong>Timeline</strong>
-      ${events.length ? events.map((e) => `<div class="event"><span><strong>${esc(e.summary)}</strong></span><small>${esc(e.actor)} · ${esc(e.event_type)} · ${fmtDate(e.created_at)}</small></div>`).join('') : '<p class="muted">No events logged yet.</p>'}
+      <strong>Timeline (${events.length})</strong>
+      ${events.length ? events.map((e) => `<div class="event"><span><strong>${esc(e.summary)}</strong></span><small>${esc(e.actor)} · ${esc(e.event_type)} · ${fmtDate(e.created_at)}</small></div>`).join('') : '<p class="muted" style="margin:0">No events logged yet.</p>'}
     </div>
   </div>`;
+
   $('#drawer').showModal();
   $('#close-drawer').onclick = () => $('#drawer').close();
   $('#copy-addr').onclick = () => navigator.clipboard?.writeText(addrText).then(() => toast('Shipping address copied.'));
+  const jumpBtn = $('#jump-customer');
+  if (jumpBtn) jumpBtn.onclick = () => openCustomer(order.customer_id);
   const copyLensBtn = $('#copy-lens-json');
   if (copyLensBtn) {
     copyLensBtn.onclick = () => {
@@ -527,15 +789,51 @@ async function openOrder(id) {
       navigator.clipboard?.writeText(JSON.stringify(payload, null, 2)).then(() => toast('Optical agent JSON copied.'));
     };
   }
+  const copyRobotBtn = $('#copy-robot-json');
+  if (copyRobotBtn) {
+    copyRobotBtn.onclick = () => {
+      const payload = {
+        orderNumber: order.order_number,
+        customer: { name: order.customer_name || null, email: order.customer_email || null },
+        ...order.build,
+      };
+      navigator.clipboard?.writeText(JSON.stringify(payload, null, 2)).then(() => toast('Robotics build JSON copied.'));
+    };
+  }
+  const autoFillTrackUrl = () => {
+    const urlInput = $('#f-track-url');
+    if (urlInput && !urlInput.value.trim()) {
+      const guess = guessTrackingUrl($('#f-carrier').value, $('#f-track-num').value);
+      if (guess) urlInput.value = guess;
+    }
+  };
+  $('#f-carrier').addEventListener('blur', autoFillTrackUrl);
+  $('#f-track-num').addEventListener('blur', autoFillTrackUrl);
+  $$('[data-quick-status]').forEach((btn) => {
+    btn.onclick = () => {
+      $('#f-status').value = btn.dataset.quickStatus;
+      autoFillTrackUrl();
+      if (btn.dataset.quickStatus === 'shipped' && $('#f-send-email') && emailConfigured && $('#f-track-num').value.trim()) {
+        $('#f-send-email').checked = true;
+      }
+    };
+  });
   $('#fulfill-form').onsubmit = async (ev) => {
     ev.preventDefault();
     try {
+      autoFillTrackUrl();
       const fd = new FormData(ev.currentTarget);
-      await api(`/api/admin/orders/${encodeURIComponent(order.id)}`, {
+      const body = Object.fromEntries(fd.entries());
+      body.sendTrackingEmail = Boolean($('#f-send-email')?.checked);
+      const updated = await api(`/api/admin/orders/${encodeURIComponent(order.id)}`, {
         method: 'PATCH',
-        body: JSON.stringify(Object.fromEntries(fd.entries())),
+        body: JSON.stringify(body),
       });
-      toast('Order updated.');
+      if (updated.emailResult) {
+        toast(updated.emailResult.sent ? 'Saved & tracking email sent.' : `Saved (${updated.emailResult.reason || 'email skipped'}).`);
+      } else {
+        toast('Order updated.');
+      }
       await loadAll();
       await openOrder(order.id);
     } catch (err) {
@@ -547,15 +845,29 @@ async function openOrder(id) {
 function openCustomer(id) {
   const c = state.customers.find((x) => x.id === id);
   if (!c) return;
+  const custOrders = state.orders.filter((o) => o.customer_id === c.id || (c.email && o.customer_email === c.email));
   $('#drawer-body').innerHTML = `<div class="drawer-inner">
     <div class="drawer-head">
-      <div><h2 id="drawer-title">${esc(c.name || c.email)}</h2><p class="muted">${esc(c.email)} · ${esc(c.phone || 'No phone')}</p></div>
-      <button class="btn ghost" id="close-drawer">Close</button>
+      <div>
+        <h2 id="drawer-title">${esc(c.name || c.email)}</h2>
+        <p class="muted" style="margin:4px 0 0">${esc(c.email)} · ${esc(c.phone || 'No phone')}</p>
+        ${c.heartbadge_handle ? `<div class="pill-row"><span class="pill ok">♥ ${esc(formatIdentity(c.heartbadge_handle))}</span></div>` : ''}
+      </div>
+      <button type="button" class="btn ghost sm" id="close-drawer">Close</button>
     </div>
-    <p><strong>${c.order_count || 0}</strong> paid orders · <strong>${usd(c.lifetime_spent_cents)}</strong> lifetime spend · Last order ${fmtDate(c.last_order_at)}</p>
+    <p style="margin:0"><strong>${c.order_count || 0}</strong> paid orders · <strong>${usd(c.lifetime_spent_cents)}</strong> lifetime spend · Last order ${fmtDate(c.last_order_at)}</p>
+    <div class="drawer-section">
+      <strong>Order history (${custOrders.length})</strong>
+      ${custOrders.length
+        ? custOrders.map((o) => `<button type="button" class="order-mini" data-jump-order="${esc(o.id)}">
+            <span><strong class="mono">${esc(o.order_number)}</strong><br><span class="muted" style="font-size:.79rem">${fmtDate(o.created_at)} · ${esc((o.items || []).map((i) => i.name).join(', ').slice(0, 56))}</span></span>
+            <span style="display:grid;justify-items:end;gap:4px"><strong>${usd(o.total_cents)}</strong><span class="pill ${esc(o.status)}">${esc(o.status.replace('_', ' '))}</span></span>
+          </button>`).join('')
+        : '<span class="muted">No orders linked yet.</span>'}
+    </div>
     <form id="cust-form" class="form-grid">
       <label>Tags (comma separated)
-        <input name="tags" value="${esc(c.tags || '')}" placeholder="vip, beta, press">
+        <input name="tags" value="${esc(c.tags || '')}" placeholder="vip, beta, press, founder">
       </label>
       <label>CRM notes
         <textarea name="notes" rows="4" placeholder="Support context, outreach notes">${esc(c.notes || '')}</textarea>
@@ -565,6 +877,9 @@ function openCustomer(id) {
   </div>`;
   $('#drawer').showModal();
   $('#close-drawer').onclick = () => $('#drawer').close();
+  $$('[data-jump-order]').forEach((btn) => {
+    btn.onclick = () => openOrder(btn.dataset.jumpOrder).catch((e) => toast(e.message));
+  });
   $('#cust-form').onsubmit = async (ev) => {
     ev.preventDefault();
     try {
@@ -584,7 +899,13 @@ function openCustomer(id) {
 
 function exportCsv() {
   const rows = filteredOrders();
-  const cols = ['order_number', 'stripe_mode', 'status', 'fulfillment_status', 'customer_name', 'customer_email', 'customer_phone', 'items', 'subtotal_usd', 'shipping_usd', 'tax_usd', 'total_usd', 'tracking_carrier', 'tracking_number', 'created_at'];
+  const cols = [
+    'order_number', 'stripe_mode', 'status', 'fulfillment_status', 'payment_plan',
+    'customer_name', 'customer_email', 'customer_phone', 'heartbadge_handle',
+    'items', 'has_optical_rx', 'purpose', 'promo_code',
+    'subtotal_usd', 'discount_usd', 'shipping_usd', 'tax_usd', 'total_usd',
+    'tracking_carrier', 'tracking_number', 'tracking_url', 'created_at',
+  ];
   const lines = [cols.join(',')];
   for (const o of rows) {
     lines.push([
@@ -592,16 +913,23 @@ function exportCsv() {
       o.stripe_mode,
       o.status,
       o.fulfillment_status,
+      o.meta?.paymentPlan || (o.meta?.hasAccess ? 'subscription' : 'payment'),
       o.customer_name || '',
       o.customer_email || '',
       o.customer_phone || '',
-      (o.items || []).map((i) => `${i.name} x${i.quantity}`).join('; '),
+      o.meta?.heartbadgeHandle || '',
+      (o.items || []).map((i) => `${i.name} x${i.quantity || 1}`).join('; '),
+      o.meta?.hasSightLens ? (o.meta?.rxMode || 'yes') : 'no',
+      o.purpose || '',
+      o.promo_code || '',
       ((o.subtotal_cents || 0) / 100).toFixed(2),
+      ((o.discount_cents || 0) / 100).toFixed(2),
       ((o.shipping_cents || 0) / 100).toFixed(2),
       ((o.tax_cents || 0) / 100).toFixed(2),
       ((o.total_cents || 0) / 100).toFixed(2),
       o.tracking_carrier || '',
       o.tracking_number || '',
+      o.tracking_url || '',
       o.created_at,
     ].map(csvCell).join(','));
   }
@@ -633,6 +961,7 @@ $('#signout-btn').onclick = async () => {
 };
 $('#refresh-btn').onclick = () => loadAll().then(() => toast('Refreshed.')).catch((e) => toast(e.message));
 $('#export-btn').onclick = exportCsv;
+
 document.addEventListener('click', (ev) => {
   const hbBtn = ev.target.closest('button[data-hb]');
   if (hbBtn) {
@@ -643,6 +972,8 @@ document.addEventListener('click', (ev) => {
     else if (act === 'logout') hb.logout().then(() => showGate());
     return;
   }
+  const seg = ev.target.closest('[data-seg]');
+  if (seg) { queueSegment = seg.dataset.seg; render(); return; }
   const t = ev.target.closest('[data-tab]');
   if (t) { tab = t.dataset.tab; render(); return; }
   const orderRow = ev.target.closest('[data-order-id]');
@@ -674,6 +1005,7 @@ document.addEventListener('click', (ev) => {
   }
   if (ev.target === $('#drawer')) $('#drawer').close();
 });
+
 document.addEventListener('submit', (ev) => {
   if (ev.target.dataset?.hbForm === 'redeem') {
     ev.preventDefault();
@@ -692,19 +1024,40 @@ document.addEventListener('submit', (ev) => {
   if (ev.target.id !== 'new-promo-form') return;
   ev.preventDefault();
   const fd = new FormData(ev.target);
-  api('/api/admin/promos', { method: 'POST', body: JSON.stringify(Object.fromEntries(fd.entries())) })
-    .then(() => loadAll())
+  const payload = Object.fromEntries(fd.entries());
+  api('/api/admin/promos', { method: 'POST', body: JSON.stringify(payload) })
+    .then(() => {
+      promoDiscountType = 'fixed_amount';
+      return loadAll();
+    })
     .then(() => toast('Coupon code created and synced.'))
     .catch((e) => toast(e.message));
 });
+
 document.addEventListener('input', (ev) => {
   if (ev.target.id === 'hb-code-input') { ev.target.value = formatHeartCode(ev.target.value); return; }
-  if (ev.target.id === 'q-input') { filters.q = ev.target.value; $('#content').innerHTML = tab === 'customers' ? renderCustomersTable() : renderOrdersTable(filteredOrders()); }
+  if (ev.target.id === 'q-input') {
+    filters.q = ev.target.value;
+    $('#content').innerHTML = tab === 'customers' ? renderCustomersTable() : renderOrdersTable(filteredOrders());
+  }
 });
+
 document.addEventListener('change', (ev) => {
   if (ev.target.id === 'mode-filter') { filters.mode = ev.target.value; render(); }
   if (ev.target.id === 'status-filter') { filters.status = ev.target.value; render(); }
   if (ev.target.id === 'fulfillment-filter') { filters.fulfillment = ev.target.value; render(); }
+  if (ev.target.id === 'promo-type-select') {
+    promoDiscountType = ev.target.value;
+    const isPct = promoDiscountType === 'percent_off';
+    const pctWrap = $('#promo-pct-wrap');
+    const fixedWrap = $('#promo-fixed-wrap');
+    if (pctWrap) {
+      pctWrap.hidden = !isPct;
+      const pctInput = pctWrap.querySelector('input');
+      if (pctInput) pctInput.required = isPct;
+    }
+    if (fixedWrap) fixedWrap.hidden = isPct;
+  }
 });
 
 hb.onChange = (snap) => {

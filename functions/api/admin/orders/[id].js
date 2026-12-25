@@ -1,5 +1,11 @@
-import { adminHeaders, requireAdmin } from '../../../_lib/admin.mjs';
+import { adminHeaders, getAdminActor, requireAdmin } from '../../../_lib/admin.mjs';
 import { FULFILLMENT_STATUSES, logOrderEvent, sanitizeTrackingUrl } from '../../../_lib/crm.mjs';
+import { sendSteadwellEmail } from '../../../_lib/email-templates.mjs';
+
+function formatAddrText(addr, name) {
+  if (!addr) return '';
+  return [name, addr.line1, addr.line2, `${addr.city || ''}${addr.state ? ', ' + addr.state : ''} ${addr.postal_code || ''}`.trim(), addr.country].filter(Boolean).join('\n');
+}
 
 export async function onRequestGet({ request, env, params }) {
   const denied = await requireAdmin(request, env);
@@ -96,15 +102,64 @@ export async function onRequestPatch({ request, env, params }) {
   if (trackingCarrier !== row.tracking_carrier) changes.push(`carrier: ${trackingCarrier || 'cleared'}`);
   if (internalNotes !== row.internal_notes) changes.push('internal notes updated');
 
+  const actor = await getAdminActor(request, env);
   if (changes.length) {
     await logOrderEvent(env.DB, {
       orderId: row.id,
-      actor: 'admin',
+      actor,
       eventType: 'fulfillment_updated',
       summary: changes.join(' · '),
       data: { fulfillmentStatus: nextStatus, trackingCarrier, trackingNumber, trackingUrl },
     });
   }
 
-  return onRequestGet({ request, env, params: { id: row.id } });
+  let emailResult = null;
+  if (body.sendTrackingEmail === true && nextStatus === 'shipped' && row.customer_email) {
+    let items = [];
+    let shippingAddress = null;
+    try { items = JSON.parse(row.items_json || '[]'); } catch {}
+    try { shippingAddress = row.shipping_address_json ? JSON.parse(row.shipping_address_json) : null; } catch {}
+    try {
+      emailResult = await sendSteadwellEmail({
+        env,
+        to: row.customer_email,
+        templateId: 'shipment_tracking',
+        data: {
+          orderNumber: row.order_number,
+          customerName: row.customer_name || row.shipping_name || '',
+          carrier: trackingCarrier || 'Carrier',
+          trackingNumber: trackingNumber || 'Pending',
+          trackingUrl: trackingUrl || '',
+          items: items.map((i) => ({
+            name: i.quantity > 1 ? `${i.name} × ${i.quantity}` : i.name,
+            note: i.key === 'sight-lens' ? 'Custom cut Halo lenses fitted in frame' : '',
+          })),
+          shippingAddress: formatAddrText(shippingAddress, row.shipping_name || row.customer_name),
+        },
+      });
+      await logOrderEvent(env.DB, {
+        orderId: row.id,
+        actor,
+        eventType: emailResult.sent ? 'shipping_email_sent' : 'shipping_email_skipped',
+        summary: emailResult.sent
+          ? `Tracking email sent to ${row.customer_email} via ${emailResult.provider}`
+          : `Tracking email skipped (${emailResult.reason || 'provider not configured'})`,
+        data: { to: row.customer_email, provider: emailResult.provider || 'none', sent: Boolean(emailResult.sent) },
+      });
+    } catch (err) {
+      emailResult = { sent: false, reason: err.message || 'Email delivery failed.' };
+      await logOrderEvent(env.DB, {
+        orderId: row.id,
+        actor,
+        eventType: 'shipping_email_failed',
+        summary: `Tracking email failed for ${row.customer_email}: ${emailResult.reason}`,
+        data: { to: row.customer_email },
+      });
+    }
+  }
+
+  const getRes = await onRequestGet({ request, env, params: { id: row.id } });
+  if (!emailResult) return getRes;
+  const payload = await getRes.json();
+  return Response.json({ ...payload, emailResult }, { headers: adminHeaders() });
 }

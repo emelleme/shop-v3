@@ -12,6 +12,14 @@ export function adminHeaders() {
   };
 }
 
+export async function getAdminActor(request, env) {
+  const hb = await readHeartBadgeSession(request, env, { liveCheck: false });
+  if (hb.connected && hb.session && isHeartBadgeAdmin(hb.session, env)) {
+    return `hb:${hb.session.displayId || hb.session.handle || hb.session.memberRef || 'admin'}`;
+  }
+  return 'admin:token';
+}
+
 export async function requireAdmin(request, env, { fetchImpl = fetch } = {}) {
   if (!env?.DB) {
     return Response.json({ error: 'Database is not configured.' }, { status: 503, headers: adminHeaders() });
