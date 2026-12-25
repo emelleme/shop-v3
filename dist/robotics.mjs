@@ -136,7 +136,7 @@ function fileRequest(file){
 }
 
 export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,systemOn,getCatalogState}){
- let active=false,custom=false,member=false,full=false,step=0,groupKey='head',libraryData=[],std=start('rp1'),concept=null,draft=phrases[0][1],stageApi=null,instance,serial=0,working=false,receipt=null;
+ let active=false,custom=false,member=false,full=false,step=0,groupKey='head',cfgTab='style',libraryData=[],std=start('rp1'),concept=null,draft=phrases[0][1],stageApi=null,instance,serial=0,working=false,receipt=null;
  let paymentPlan='deposit',busyCheckout=false;
  let rPromo=null,rPromoOpen=false,rPromoDraft='',rPromoErr='',rPromoBusy=false;
  let poForm={name:'',email:'',organization:'',phone:'',targetDate:'',notes:''},poError='';
@@ -234,32 +234,96 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
   const rpModels=[lookup('rp1'),lookup('rp1-pro')];
   const cards=rpModels.map(m=>{
    const on=r.id===m.id;
-   return rb('switch-edition',m.id,`<div class="rp-card-top"><span class="rp-thumb"><img alt="" src="./models/${m.id}.png"></span><span class="rp-badge">${m.id==='rp1-pro'?'Flagship Manipulation':'Open Locomotion Base'}</span>${on?mark:''}</div>
-     <div class="rp-card-body"><b>${esc(m.shortName)}</b><strong>${money(m.base)}</strong>
-     <small>${m.id==='rp1-pro'?'30 DoF · 7-DoF arms · Dual 5-finger RP Hands · 2-DoF OLED head · Orin NX 16GB':'24 DoF · 5-DoF arms · 160 N·m ROMOMO · 0-DoF simple head · RK3588S'}</small></div>`,'rp-edition-card',pressed(on));
+   const isPro=m.id==='rp1-pro';
+   const highlights=isPro
+    ?['30 DoF · 7-DoF arms + 12-axis hands','2-DoF OLED head · 5-finger RP Hands','RK3588S + Jetson Orin NX 16GB']
+    :['24 DoF · 5-DoF arms','0-DoF simple head · Impact hands','RK3588S + 480 MHz RT-MCU'];
+   return rb('switch-edition',m.id,`<div class="rp-card-top">
+      <span class="rp-thumb"><img alt="" width="64" height="64" loading="eager" src="./models/${m.id}.png"></span>
+      <span class="rp-badge">${isPro?'Flagship':'Locomotion Base'}</span>
+      ${on?mark:''}
+    </div>
+    <div class="rp-card-head"><b>${esc(m.shortName)}</b><strong>${money(m.base)}</strong></div>
+    <ul class="rp-card-list">${highlights.map(h=>`<li>${esc(h)}</li>`).join('')}</ul>`,'rp-edition-card',pressed(on));
   }).join('');
   const p=lookup(r.id);
-  const specGrid=p.specs?`<div class="rp-spec-pills">
-    <span><b>Height</b>${esc(p.specs.height)}</span>
-    <span><b>Actuators</b>${esc(p.specs.torque)}</span>
-    <span><b>Max speed</b>${esc(p.specs.speed)}</span>
-    <span><b>Power</b>${esc(p.specs.battery)}</span>
-    <span><b>Onboard</b>${esc(p.specs.compute)}</span>
-  </div>`:'';
-  return `<div class="rp-banner">
-    <div class="rp-banner-top">
-      <span class="live-dot-badge"><i class="live-dot"></i>For Sale Now · Q1 2027 Allocation</span>
+  const specItems=p.specs?[
+   ['Height',p.specs.height],
+   ['Weight',p.specs.mass||(r.id==='rp1-pro'?'41 kg':'39 kg')],
+   ['Actuators','160 N·m ROMOMO'],
+   ['Max speed',p.specs.speed],
+   ['Battery','3 hr · 140W USB-C'],
+   ['Onboard',r.id==='rp1-pro'?'Orin NX 16GB':'RK3588S + RT-MCU']
+  ]:[];
+  const specGrid=specItems.length?`<div class="rp-spec-grid" aria-label="Key specifications">${specItems.map(([k,v])=>`<div class="rp-spec-cell"><span class="rp-spec-k">${esc(k)}</span><b class="rp-spec-v">${esc(v)}</b></div>`).join('')}</div>`:'';
+  return `<div class="rp-intro">
+    <div class="rp-intro-row">
+      <span class="live-dot-badge"><i class="live-dot"></i>For Sale Now · Q1 2027</span>
       <div class="rp-ext-links">
-        <a href="https://roboparty.com/products/RP1" target="_blank" rel="noopener">RP1 Specs ${icon('ext',13)}</a>
-        <a href="https://lab.roboparty.com/" target="_blank" rel="noopener">RoboParty Lab ${icon('ext',13)}</a>
-        <a href="https://github.com/Roboparty/RP1" target="_blank" rel="noopener">Open CAD ${icon('ext',13)}</a>
+        <a href="https://roboparty.com/products/RP1" target="_blank" rel="noopener">Specs ${icon('ext',12)}</a>
+        <a href="https://lab.roboparty.com/" target="_blank" rel="noopener">Lab ${icon('ext',12)}</a>
+        <a href="https://github.com/Roboparty/RP1" target="_blank" rel="noopener">Open CAD ${icon('ext',12)}</a>
       </div>
     </div>
-    <p class="rp-subcopy">Full-stack open-source humanoid (CAD, 14 PCBs, ROMOMO actuators &amp; Party OS) — delivered turnkey in the US with customs clearance, 48-hr Steadwell joint burn-in, and offline CoRA / Keystone safety integration.</p>
+    <p class="rp-subcopy">Full-stack open-source humanoid (CAD, 14 PCBs &amp; Party OS) — delivered turnkey in the US with customs clearance, 48-hr Steadwell burn-in &amp; offline CoRA integration.</p>
    </div>
    <div class="rp-edition-grid" role="group" aria-label="Choose Roboto 01 edition">${cards}</div>
    ${specGrid}
-   <div class="twocol catalog-link">${rb('browse','',icon('layout',16)+'Explore other robots ('+catalog.length+')','textlink')}${rb('import','','Import custom GLB','import-link')}</div>`;
+   <div class="twocol rp-catalog-bar">${rb('browse','',icon('layout',15)+'Explore all '+catalog.length+' robots','textlink')}${rb('import','','Import .glb','import-link')}</div>`;
+ }
+
+ function rp1SectionBlock(r,k,title){
+  const cur=option(r,k);
+  const badge=cur[2]?'+'+money(cur[2]):'Included';
+  const badgeCls=cur[2]?'rp-sec-badge is-paid':'rp-sec-badge';
+  return `<section class="rp-sec" id="r-${k}">
+    <div class="rp-sec-head">
+      <span class="rp-sec-title">${icon(partsIcons[k]||'layers',17)}<b>${esc(title)}</b></span>
+      <span class="${badgeCls}">${badge}</span>
+    </div>
+    <div class="rp-sec-body">${editOption(r,k)}</div>
+  </section>`;
+ }
+
+ function rp1Configurator(r){
+  const q=quote(r);
+  const hwKeys=['head','hands','vision','power','tool'];
+  const hwUpgrades=hwKeys.filter(k=>option(r,k)[2]>0).length;
+  const swUpgrades=['stack','brain'].filter(k=>option(r,k)[2]>0).length;
+  const fleetTag=r.qty>1?`×${r.qty} · −${q.tierPercent}%`:swUpgrades?`+${swUpgrades}`:'';
+  const tabs=[
+   ['style','Style',`<span class="dual-dot sm" style="--c1:${palette[r.paint]};--c2:${palette[r.trim]}"></span>`],
+   ['hardware','Hardware',hwUpgrades?`<span class="rp-tab-pill">${hwUpgrades}</span>`:''],
+   ['fleet','Compute & Fleet',fleetTag?`<span class="rp-tab-pill">${fleetTag}</span>`:'']
+  ];
+  const tabBar=`<div class="rp-cfg-tabs" role="tablist" aria-label="Customization categories">${tabs.map(([id,lbl,meta])=>rb('cfg-tab',id,`${esc(lbl)}${meta}`,'rp-cfg-tab',`role="tab" aria-selected="${cfgTab===id}"`)).join('')}</div>`;
+  let body='';
+  if(cfgTab==='style'){
+   body=`<div class="rp-tab-panel" role="tabpanel" aria-label="Style and pose">${finishPanel(r,esc)}</div>`;
+  }else if(cfgTab==='hardware'){
+   body=`<div class="rp-tab-panel" role="tabpanel" aria-label="Hardware options">${hwKeys.map(k=>rp1SectionBlock(r,k,rp1Labels[k])).join('')}</div>`;
+  }else{
+   body=`<div class="rp-tab-panel" role="tabpanel" aria-label="Compute, software and fleet">
+     ${rp1SectionBlock(r,'stack',rp1Labels.stack)}
+     ${rp1SectionBlock(r,'brain',rp1Labels.brain)}
+     <section class="rp-sec" id="r-fleet">
+       <div class="rp-sec-head">
+         <span class="rp-sec-title">${icon('users',17)}<b>Fleet units &amp; mix</b></span>
+         <span class="rp-sec-badge${q.discount>0?' is-paid':''}">${q.discount>0?'−'+money(q.discount):'1–5+ units'}</span>
+       </div>
+       <div class="rp-sec-body">${fleetPanel(r)}</div>
+     </section>
+   </div>`;
+  }
+  const headShort=r.head==='screen'?'OLED Head':r.head==='perception'?'VLA Head':'Simple Head';
+  const handShort=r.hands==='rphand'?'RP Hands':r.hands==='gripper'?'Grippers':'Impact Hands';
+  const summary=`<div class="rp-build-chipbar" aria-label="Current configuration summary">
+    <span>${esc(r.paint)} / ${esc(r.trim)}</span>
+    <span>${esc(headShort)}</span>
+    <span>${esc(handShort)}</span>
+    <span>${r.qty>1?`${r.qty} units (−${q.tierPercent}%)`:'1 unit'}</span>
+  </div>`;
+  return `<div class="rp-cfg-wrap">${tabBar}${body}${summary}</div>`;
  }
 
  function initial(r){
@@ -297,20 +361,21 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
 
   const model=custom?`<div class="idea-box"><div class="twocol"><b>${icon('sparkle',17)} ${esc(r.name)}</b>${rb('edit-prompt','','Edit description','textlink')}</div>
     <p>${esc(traits(r).join(' · '))}</p></div>`:initial(r);
+  if(rp){
+   return top+model+rp1Configurator(r)+`<div class="robot-note">
+     <div class="twocol">${rb('export','',icon('cube',16)+'Export configured 3D (.glb)','textlink')}
+     ${rb('download-brief','','Download spec brief (.txt)','import-link')}</div>
+     <p class="smallrow">100% open-source mechanical STEP/CAD, schematics &amp; Party OS included. Custom shell colors &amp; heads are fabricated and bench-calibrated to order.</p>
+   </div>`;
+  }
   const portion=custom&&['mini','quad','rover','duck','roo'].includes(r.id)?group('detail','Shape',r.body,'',detailsPanel(r),groupKey==='detail'):'';
   const finishSummary=isRp1(r)?`${r.paint} / ${r.trim} · ${r.pose}`:r.paint+(poses(r).length>1?' · '+r.pose:'');
   const looks=group('finish',isRp1(r)?'Colorway & pose':(poses(r).length>1?'Finish & pose':'Finish'),finishSummary,'Included',finishPanel(r,esc),groupKey==='finish');
-  const fleet=rp?(()=>{
-   const q=quote(r);
-   const sum=r.qty===1?'1 unit':`${r.qty} units (−${q.tierPercent}%)`;
-   return group('fleet','Fleet units & mix',sum,q.discount>0?'−'+money(q.discount):'1–5+ units',fleetPanel(r),groupKey==='fleet');
-  })():'';
 
-  return top+(rp?model:'')+`<div class="r-groups">${rp?'':model}${custom?portion+looks:''}${rp?looks:''}${extrasMarkup(r,groupKey)}${!custom&&!rp?looks:''}${fleet}</div>
+  return top+`<div class="r-groups">${model}${custom?portion+looks:''}${extrasMarkup(r,groupKey)}${!custom?looks:''}</div>
    <div class="robot-note">
-     <div class="twocol">${isRp1(r)||custom?rb('export','',icon('cube',16)+'Export configured 3D (.glb)','textlink'):rb('browse','',icon('layout',16)+'Open model catalog','textlink')}
-     ${rp?rb('download-brief','','Download spec brief (.txt)','import-link'):''}</div>
-     <p class="smallrow">${rp?'100% open-source mechanical STEP/CAD, schematics & Party OS included. Custom shell colors & heads are fabricated and bench-calibrated to order.':'Concept configuration for preview and exploration.'}</p>
+     <div class="twocol">${isRp1(r)||custom?rb('export','',icon('cube',16)+'Export configured 3D (.glb)','textlink'):rb('browse','',icon('layout',16)+'Open model catalog','textlink')}</div>
+     <p class="smallrow">Concept configuration for preview and exploration.</p>
    </div>`;
  }
 
@@ -792,6 +857,7 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
      render(act==='pick-model');return;
    }
    if(act==='group'){showGroup(v);return;}
+   if(act==='cfg-tab'&&['style','hardware','fleet'].includes(v)){cfgTab=v;render();return;}
    if(act==='color-preset'){
      const [p,t]=v.split('__');
      if(palette[p])r.paint=p;
