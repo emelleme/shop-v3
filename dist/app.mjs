@@ -127,7 +127,7 @@ function selection(group){
   const meta=group===0?interfaces.map(v=>tile(v,build.main,P[v].name,tilePrice(v))):
     [tile('smol',k),tile(k==='studio'?'studio':'edge',k,P[k==='studio'?'studio':'edge'].name,tilePrice(k==='studio'?'studio':'edge')),tile('foundry',k,P.foundry.name,tilePrice('foundry'))];
   const vita=['edge','studio'].includes(k);
-  const specStrip=P[k].highlights?`<div class="spec-chips">${P[k].highlights.map(([a,b])=>`<span><small>${esc(a)}</small><b>${esc(b)}</b></span>`).join('')}</div>`:'';
+  const specStrip=P[k].highlights?`<div class="spec-chips" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0 0 14px">${P[k].highlights.map(([a,b])=>`<div style="background:#f3f5f2;border:1px solid #e1e6df;border-radius:10px;padding:9px 12px;display:grid;gap:3px"><small style="font-size:.71rem;text-transform:uppercase;letter-spacing:.05em;color:#5f6861;font-weight:700">${esc(a)} </small><b style="font-size:.86rem;letter-spacing:-.015em;color:#18241d;line-height:1.25">${esc(b)}</b></div>`).join('')}</div>`:'';
   return `<div class="choices">${meta.join('')}</div>
     ${vita?`<div class="switch">${['edge','studio'].map(v=>btn('pick',v,`${P[v].name} · ${tilePrice(v)}`,'',pressed(k===v))).join('')}</div>`:''}
     <p class="description">${P[k].copy}</p>
