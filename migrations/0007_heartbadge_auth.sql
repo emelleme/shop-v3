@@ -33,5 +33,3 @@ CREATE TABLE IF NOT EXISTS webauthn_challenges (
 
 CREATE INDEX IF NOT EXISTS idx_webauthn_challenges_expiry
   ON webauthn_challenges(expires_at);
-
-INSERT OR IGNORE INTO d1_migrations (name) VALUES ('0007_heartbadge_auth.sql');
