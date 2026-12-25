@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {products,seed,estimate,support,changeInterface,purposes,preset,restore,interfaces,brains,extras,required,calculateShipping,sightLensQuote,validateManualRx,buildOpticalAgentPayload} from './dist/model.mjs';
 
-test('Start with a single $499 TH-01. Local Smol adds no separate charge.',()=>{
+test('Start with a single $499 TH-01. Local Trellis adds no separate charge.',()=>{
+  assert.equal(products.smol.name,'Local Trellis');
   const q=estimate(seed());
   assert.equal(q.total,49900);
   assert.equal(q.priced.length,1);
@@ -119,4 +120,31 @@ test('Steadwell Sight custom lens walkthrough pricing, validation, and build lif
   assert.equal(agentPayload.singlePackageBundle,true);
   assert.equal(agentPayload.prescription.od.axis,'2');
   assert.equal(agentPayload.prescription.prism.od.baseV,'Up');
+});
+
+test('Steadwell Access Private Cloud supports $6.99/mo and $69.99/yr as brain or add-on without affecting physical shipping threshold',()=>{
+  const monthlyBrain=restore({...seed(),main:'sight',brain:'access',accessPlan:'monthly'});
+  const qm=estimate(monthlyBrain);
+  assert.equal(qm.total,50599); // $499 Sight + $6.99/mo
+  assert.equal(qm.recurringCents,699);
+  assert.equal(qm.recurringInterval,'month');
+  assert.equal(qm.shippableTotal,49900);
+
+  const yearlyBrain=restore({...seed(),main:'sound',brain:'access',accessPlan:'yearly'});
+  const qy=estimate(yearlyBrain);
+  assert.equal(qy.total,36899); // $299 Sound + $69.99/yr
+  assert.equal(qy.recurringCents,6999);
+  assert.equal(qy.recurringInterval,'year');
+  assert.equal(qy.shippableTotal,29900); // Still <= $299 -> free US shipping!
+  assert.equal(calculateShipping(qy.shippableTotal,true).amountCents,0);
+
+  // Add-on alongside Local Trellis or VITA
+  const addOnBuild=restore({...seed(),main:'terminal',brain:'smol',accessAddOn:true,accessPlan:'yearly'});
+  const qa=estimate(addOnBuild);
+  assert.equal(qa.total,56899); // $499 TH-01 + $69.99/yr
+  assert.equal(qa.recurringCents,6999);
+  // Switching brain to 'access' clears redundant accessAddOn flag
+  const switched=restore({...addOnBuild,brain:'access'});
+  assert.equal(switched.accessAddOn,false);
+  assert.equal(estimate(switched).total,56899);
 });

@@ -67,6 +67,10 @@ export async function handleCreateCheckout({ request, env, fetchImpl = fetch, no
     code, itemKey, label, discountCents: dc, finalPriceCents,
   }));
 
+  const shippableNetSubtotalCents = orderWithPromos.items
+    .filter((item) => item.shippable !== false)
+    .reduce((sum, item) => sum + (item.finalUnitAmountCents ?? item.unitAmountCents) * item.quantity, 0);
+
   const shippingQuote = order.customShippingOption
     ? {
         amountCents: order.customShippingOption.amountCents || 0,
@@ -74,7 +78,7 @@ export async function handleCreateCheckout({ request, env, fetchImpl = fetch, no
         freeShippingApplied: (order.customShippingOption.amountCents || 0) === 0,
         rule: 'custom_freight',
       }
-    : computeShippingQuote({ netSubtotalCents, hasShippable: order.hasShippable, env });
+    : computeShippingQuote({ netSubtotalCents: shippableNetSubtotalCents, hasShippable: order.hasShippable, env });
   const shippingCents = shippingQuote.amountCents;
   const orderTotalCents = netSubtotalCents + shippingCents;
 

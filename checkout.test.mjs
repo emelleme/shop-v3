@@ -19,6 +19,7 @@ import { handleValidatePromo } from './functions/api/promo/validate.js';
 import { handleStripeWebhook } from './functions/api/stripe/webhook.js';
 import { requireAdmin } from './functions/_lib/admin.mjs';
 import { sanitizeTrackingUrl } from './functions/_lib/crm.mjs';
+import { listEmailTemplatePreviews, renderEmailTemplate, sendSteadwellEmail } from './functions/_lib/email-templates.mjs';
 
 function createMockDb() {
   const orders = new Map();
@@ -787,4 +788,136 @@ test('Steadwell Sight custom lenses price server-side, bundle into one package, 
   assert.equal(ordData.order.sightLensSummary.totalCents, 4800);
   assert.equal(ordData.order.sightLensSummary.singlePackage, true);
   assert.ok(!JSON.stringify(ordData).includes('1988'));
+});
+
+test('Steadwell Access ($6.99/mo & $69.99/yr) creates valid Stripe subscription Checkout sessions and preserves shipping/webhook activation', async () => {
+  const db = createMockDb();
+  let capturedBody = null;
+  const fetchImpl = async (url, init) => {
+    assert.equal(url, 'https://api.stripe.com/v1/checkout/sessions');
+    capturedBody = new URLSearchParams(init.body);
+    return new Response(
+      JSON.stringify({ id: 'cs_live_access_mix', url: 'https://checkout.stripe.com/c/pay/cs_live_access_mix' }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } }
+    );
+  };
+  const env = {
+    DB: db,
+    STRIPE_SECRET_KEY: 'sk_live_mock_key',
+    STRIPE_WEBHOOK_SECRET: 'whsec_access_test',
+    SITE_URL: 'https://shop.steadwell.solutions',
+  };
+
+  // 1) Sight ($499) + Steadwell Access Monthly ($6.99/mo) -> mode=subscription, $49 shipping as one-time line item
+  const mixRes = await handleCreateCheckout({
+    request: new Request('https://shop.steadwell.solutions/api/checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', origin: 'https://shop.steadwell.solutions' },
+      body: JSON.stringify({
+        build: { main: 'sight', brain: 'access', accessPlan: 'monthly', extras: [] },
+      }),
+    }),
+    env,
+    fetchImpl,
+  });
+  assert.equal(mixRes.status, 200);
+  const mixData = await mixRes.json();
+  assert.equal(mixData.shippingCents, 4900);
+  assert.equal(mixData.totalCents, 55499); // $499 + $6.99 + $49 shipping
+  assert.equal(capturedBody.get('mode'), 'subscription');
+  assert.equal(capturedBody.get('customer_creation'), null); // Forbidden in subscription mode
+  assert.equal(capturedBody.get('payment_intent_data[metadata][order_id]'), null); // Forbidden in subscription mode
+  assert.equal(capturedBody.get('shipping_options[0][shipping_rate_data][type]'), null); // Forbidden in subscription mode
+  assert.equal(capturedBody.get('subscription_data[metadata][access_plan]'), 'monthly');
+  assert.equal(capturedBody.get('line_items[0][price]'), 'price_1UYF1vEXI0uHuSUFAifG5QmY');
+  assert.equal(capturedBody.get('line_items[1][price_data][unit_amount]'), '699');
+  assert.equal(capturedBody.get('line_items[1][price_data][recurring][interval]'), 'month');
+  assert.equal(capturedBody.get('line_items[2][price_data][unit_amount]'), '4900'); // One-time flat US shipping
+  assert.equal(capturedBody.get('line_items[2][price_data][recurring][interval]'), null);
+
+  // Webhook confirms subscription & preserves D1 shipping_cents (4900)
+  const whPayload = JSON.stringify({
+    id: 'evt_access_paid',
+    type: 'checkout.session.completed',
+    livemode: true,
+    data: {
+      object: {
+        id: 'cs_live_access_mix',
+        mode: 'subscription',
+        status: 'complete',
+        payment_status: 'paid',
+        subscription: 'sub_live_access_1',
+        amount_total: 59000,
+        total_details: { amount_shipping: 0, amount_tax: 3501, amount_discount: 0 },
+        customer_details: { email: 'cloud@steadwell.org', name: 'Sam Cloud' },
+        metadata: { order_id: mixData.orderId },
+      },
+    },
+  });
+  const ts = 1798180000;
+  const sig = await computeStripeSignature(env.STRIPE_WEBHOOK_SECRET, String(ts), whPayload);
+  const whRes = await handleStripeWebhook({
+    request: new Request('https://shop.steadwell.solutions/api/stripe/webhook', {
+      method: 'POST',
+      headers: { 'stripe-signature': `t=${ts},v1=${sig}` },
+      body: whPayload,
+    }),
+    env,
+    nowSeconds: ts,
+  });
+  assert.equal(whRes.status, 200);
+  assert.equal(db.orders.get(mixData.orderId).shipping_cents, 4900);
+  const cloudEvent = db.orderEvents.find((e) => e.order_id === mixData.orderId && e.event_type === 'access_subscription_activated');
+  assert.ok(cloudEvent, 'Expected access_subscription_activated audit event');
+
+  // 2) Sound Pocket ($299) + Steadwell Access Yearly ($69.99/yr) -> physical subtotal is $299, so $0 shipping!
+  const soundRes = await handleCreateCheckout({
+    request: new Request('https://shop.steadwell.solutions/api/checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', origin: 'https://shop.steadwell.solutions' },
+      body: JSON.stringify({
+        build: { main: 'sound', brain: 'access', accessPlan: 'yearly', extras: [] },
+      }),
+    }),
+    env,
+    fetchImpl,
+  });
+  assert.equal(soundRes.status, 200);
+  const soundData = await soundRes.json();
+  assert.equal(soundData.shippingCents, 0);
+  assert.equal(soundData.totalCents, 36899); // $299 + $69.99
+  assert.equal(capturedBody.get('line_items[1][price_data][unit_amount]'), '6999');
+  assert.equal(capturedBody.get('line_items[1][price_data][recurring][interval]'), 'year');
+  assert.equal(capturedBody.get('line_items[2][price_data][unit_amount]'), null); // No shipping line item!
+});
+
+test('Transactional email templates render HTML & plain text and support Cloudflare Email Sending binding', async () => {
+  const previews = listEmailTemplatePreviews();
+  assert.equal(previews.length, 6);
+  for (const tpl of previews) {
+    assert.ok(tpl.subject.length > 10);
+    assert.ok(tpl.html.includes('Steadwell'));
+    assert.ok(tpl.text.length > 40);
+  }
+  const rxSendLater = renderEmailTemplate('sight_lens_concierge', { rxMode: 'send_later', orderNumber: 'SW-2026-RX1' });
+  assert.ok(rxSendLater.subject.includes('Reply with your prescription'));
+  assert.ok(rxSendLater.html.includes('Send later'));
+
+  // Dry-run when no email provider is bound
+  const dry = await sendSteadwellEmail({ env: {}, to: 'member@example.com', templateId: 'access_welcome' });
+  assert.equal(dry.sent, false);
+  assert.equal(dry.provider, 'none');
+
+  // Cloudflare Email Sending Workers binding shape
+  let sentPayload = null;
+  const cf = await sendSteadwellEmail({
+    env: { EMAIL: { async send(msg) { sentPayload = msg; return { messageId: 'cf-msg-1' }; } } },
+    to: 'member@example.com',
+    templateId: 'order_confirmation',
+  });
+  assert.equal(cf.sent, true);
+  assert.equal(cf.provider, 'cloudflare_email_sending');
+  assert.equal(sentPayload.to, 'member@example.com');
+  assert.equal(sentPayload.from.email, 'orders@steadwell.solutions');
+  assert.ok(sentPayload.html && sentPayload.text);
 });

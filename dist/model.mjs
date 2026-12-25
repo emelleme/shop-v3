@@ -88,9 +88,29 @@ export const products = {
     ]
   },
   smol:{
-    sku:null, name:'Local Smol', kind:'On-device intelligence', price:0,
-    copy:'Handle everyday conversations and notes on a compatible local device. There’s no separate computer to buy.',
-    specs:[['Runs on','TH-01 or a compatible host'],['Best for','Conversations, notes and reminders'],['Hardware cost','Included in this concept'],['Wearables','A compatible host is required']]
+    sku:null, name:'Local Trellis', kind:'On-device intelligence', price:0,
+    copy:'Run private CoRA conversations and Trellis memory locally on your TH-01 or a compatible host — no separate computer or cloud required.',
+    specs:[['Runs on','TH-01 or a compatible local host'],['Best for','Private CoRA voice, Trellis memory & notes'],['Hardware cost','Included · $0'],['Wearables','Needs a local host — or choose Steadwell Access']]
+  },
+  access:{
+    sku:'steadwell-access', name:'Steadwell Access', fullName:'Steadwell Access · Private Cloud', kind:'Private cloud subscription',
+    price:699, monthlyPrice:699, yearlyPrice:6999, recurring:true, shippable:false,
+    copy:'Steadwell’s encrypted private cloud brain for CoRA voice, Trellis memory, and seamless sync across Sight, Sound Pocket, TH-01, and mobile — no local workstation required.',
+    highlights:[
+      ['Monthly','$6.99 / month'],
+      ['Yearly','$69.99 / year (save 17%)'],
+      ['Works with','Sight, Sound, TH-01 & mobile'],
+      ['Billing','Private cloud · cancel anytime']
+    ],
+    specs:[
+      ['Service','Steadwell Access — Private Cloud'],
+      ['Monthly plan','$6.99 / month (billed monthly)'],
+      ['Annual plan','$69.99 / year (save 17% vs monthly)'],
+      ['Includes','Private CoRA voice, Trellis memory sync & Sight/Sound cloud relay'],
+      ['Local host needed','None — connects directly to Sight, Sound Pocket, TH-01 & Android'],
+      ['Billing & control','Cancel or switch plans anytime'],
+      ['Delivery','Instant digital activation after checkout']
+    ]
   },
   edge:{
     sku:'vita-edge',name:'VITA Edge',kind:'Private workstation',price:249900,
@@ -133,8 +153,12 @@ export const products = {
   }
 };
 export const interfaces = ['terminal','sight','sound'];
-export const brains = ['smol','edge','studio','foundry'];
+export const brains = ['smol','access','edge','studio','foundry'];
 export const extras = [...interfaces, 'mic','duck','pocket','creator'];
+export const ACCESS_PLANS = {
+  monthly: { id: 'monthly', interval: 'month', priceCents: 699, shortLabel: '$6.99/mo', label: 'Monthly · $6.99/mo' },
+  yearly: { id: 'yearly', interval: 'year', priceCents: 6999, shortLabel: '$69.99/yr', label: 'Yearly · $69.99/yr (Save 17%)' },
+};
 export const purposes = {
   people:{name:'Remember conversations', icon:'users', note:'Keep track of who you met and what you promised to do next.', main:'terminal',brain:'smol',extras:[]},
   work:{name:'Run a front desk', icon:'case', note:'Help a team find answers and work with private documents.',main:'terminal',brain:'edge',extras:[]},
@@ -143,10 +167,10 @@ export const purposes = {
   wear:{name:'Work hands-free',icon:'glasses',note:'Pair live heads-free captions (Sight) with screenless all-day audio capture (Sound Pocket).',main:'sight',brain:'smol',extras:['sound']}
 };
 export const usd = n => (n/100).toLocaleString('en-US',{style:'currency',currency:'USD',minimumFractionDigits:n%100?2:0});
-export const seed = () => ({main:'terminal',brain:'smol',extras:[],owned:false,edition:'Kit',purpose:'',note:'',color:0,sightLens:null});
+export const seed = () => ({main:'terminal',brain:'smol',extras:[],owned:false,edition:'Kit',purpose:'',note:'',color:0,sightLens:null,accessPlan:'monthly',accessAddOn:false});
 export const required = (key,brain) => {
   if(key==='pocket' && !['edge','studio'].includes(brain)) return 'Requires VITA Edge or Studio with a translation model.';
-  if(key==='creator' && brain==='smol') return 'Requires VITA or Foundry.';
+  if(key==='creator' && (brain==='smol' || brain==='access')) return 'Requires VITA or Foundry.';
   return '';
 };
 export function restore(v){
@@ -160,6 +184,8 @@ export function restore(v){
   if(typeof v.purpose==='string'&&Object.hasOwn(purposes,v.purpose))data.purpose=v.purpose;
   if(typeof v.note==='string')data.note=v.note.slice(0,180);
   if(Number.isInteger(v.color)&&v.color>=0&&v.color<5)data.color=v.color;
+  data.accessPlan=v.accessPlan==='yearly'?'yearly':'monthly';
+  data.accessAddOn=Boolean(v.accessAddOn)&&data.brain!=='access';
   const hasSight=data.main==='sight'||data.extras.includes('sight');
   data.sightLens=hasSight?sanitizeSightLens(v.sightLens):null;
   return data;
@@ -173,30 +199,55 @@ export function preset(build,id){
   const p=purposes[id];
   return restore({...build,main:p.main,brain:p.brain,extras:p.extras,purpose:id,edition:id==='robot'?'Kit':build.edition});
 }
+export function accessPlanInfo(plan='monthly'){
+  return plan==='yearly'?ACCESS_PLANS.yearly:ACCESS_PLANS.monthly;
+}
 export function estimate(build){
   const ids=[build.main,build.brain,...build.extras];
-  const visible=ids.filter(k=>k!=='smol');
+  const visible=ids.filter(k=>k!=='smol'&&k!=='access');
+  const plan=accessPlanInfo(build.accessPlan);
   const rows=ids.map(k=>{
-    const item=products[k],owned=k==='terminal'&&build.owned,amount=owned?0:item.price;
+    const item=products[k],owned=k==='terminal'&&build.owned;
+    if(k==='access'){
+      return {
+        key:'access',name:`${item.name} (${plan.id==='yearly'?'Annual':'Monthly'})`,
+        amount:plan.priceCents,label:plan.shortLabel,category:'Private cloud',
+        owned:false,recurring:true,interval:plan.interval,planId:plan.id,shippable:false,
+      };
+    }
+    const amount=owned?0:item.price;
     const label=owned?'Already owned':amount===null?'Coming soon':amount===0?'Included':usd(amount);
     const category=k===build.main?'Interface':k===build.brain?'Brain':k==='duck'?build.edition:'Accessory';
-    return {key:k,name:item.name,amount,label,category,owned};
+    return {key:k,name:item.name,amount,label,category,owned,shippable:item.shippable!==false};
   });
+  const hasAccessAddOn=Boolean(build.accessAddOn)&&build.brain!=='access';
+  if(hasAccessAddOn){
+    rows.push({
+      key:'access',name:`${products.access.name} (${plan.id==='yearly'?'Annual':'Monthly'})`,
+      amount:plan.priceCents,label:plan.shortLabel,category:'Private cloud',
+      owned:false,recurring:true,interval:plan.interval,planId:plan.id,shippable:false,isAccessAddOn:true,
+    });
+  }
   const hasSight=ids.includes('sight');
   const sightLens=sightLensQuote(hasSight?build.sightLens:null);
   const lensRow=sightLens.configured&&sightLens.totalCents>0
-    ? {key:'sight-lens',name:sightLens.title,detail:sightLens.shortSummary,rxBadge:sightLens.rxBadge,amount:sightLens.totalCents,label:usd(sightLens.totalCents),category:'Optical lenses',owned:false,isLens:true}
+    ? {key:'sight-lens',name:sightLens.title,detail:sightLens.shortSummary,rxBadge:sightLens.rxBadge,amount:sightLens.totalCents,label:usd(sightLens.totalCents),category:'Optical lenses',owned:false,isLens:true,shippable:true}
     : null;
   if(lensRow)rows.push(lensRow);
   const priced=rows.filter(r=>r.amount>0),later=rows.filter(r=>r.amount===null);
   const total=priced.reduce((sum,r)=>sum+r.amount,0);
+  const recurringRow=priced.find(r=>r.recurring)||null;
+  const recurringCents=recurringRow?recurringRow.amount:0;
+  const oneTimeTotal=total-recurringCents;
+  const shippableTotal=priced.filter(r=>r.shippable!==false).reduce((sum,r)=>sum+r.amount,0);
   const notes=[];
   if(sightLens.configured)notes.push('Custom Halo lenses are ordered automatically by Steadwell after checkout, installed in your Sight frame, and shipped together in one package.');
-  if(ids.includes('sight')&&!ids.includes('terminal'))notes.push('Sight connects to a compatible Android device or TH-01 with Sight Bridge.');
+  if(recurringRow)notes.push(`Steadwell Access bills ${plan.shortLabel} (${plan.id==='yearly'?'annual private cloud plan':'monthly private cloud plan'}) via Stripe — cancel anytime.`);
+  if(ids.includes('sight')&&!ids.includes('terminal')&&!recurringRow)notes.push('Sight connects to a compatible Android device or TH-01 with Sight Bridge, or pair with Steadwell Access private cloud.');
   if(ids.includes('sound')&&!ids.includes('terminal'))notes.push('Sound Pocket includes the screenless dual-mount puck (magnetic lapel clip + pendant loop), hardware mute slider, offline microSD slot, and USB-C charging.');
-  if(build.brain==='smol'&&!ids.includes('terminal'))notes.push('Local Smol needs a compatible host. The wearable alone cannot run it.');
+  if(build.brain==='smol'&&!ids.includes('terminal')&&!recurringRow)notes.push('Local Trellis needs a compatible host. Switch Brain to Steadwell Access ($6.99/mo) or pair with TH-01.');
   if(ids.includes('pocket'))notes.push('Confirm a translation model is installed on your VITA before ordering Pocket.');
-  return {ids,visible,rows,priced,later,total,notes,sightLens,lensRow};
+  return {ids,visible,rows,priced,later,total,oneTimeTotal,shippableTotal,recurringCents,recurringInterval:recurringRow?.interval||null,recurringPlan:recurringRow?plan:null,notes,sightLens,lensRow};
 }
 export const SHIPPING_THRESHOLD_CENTS = 29900;
 export const FLAT_SHIPPING_CENTS = 4900;

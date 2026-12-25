@@ -133,6 +133,7 @@ export function buildCheckoutSessionParams({
     Boolean(appliedPromos[0].stripePromotionCodeId);
   const useDiscountedPriceData = appliedPromos.length > 0 && !useSingleStripePromo;
 
+  const isSubscription = order.checkoutMode === 'subscription' || order.items.some((item) => Boolean(item.recurring));
   const lineItems = order.items.map((item) => {
     if (!item.forceDynamicPrice && !useDiscountedPriceData && stripeMode === 'live' && item.stripePriceId) {
       return { price: item.stripePriceId, quantity: item.quantity };
@@ -143,57 +144,79 @@ export function buildCheckoutSessionParams({
     const itemName = useDiscountedPriceData && item.promoCode
       ? `${item.name} (${item.promoCode})`
       : item.name;
+    const priceData = {
+      currency: 'usd',
+      unit_amount: unitAmount,
+      tax_behavior: 'exclusive',
+      ...(item.recurring ? { recurring: { interval: item.recurring.interval } } : {}),
+      product_data: {
+        name: itemName,
+        tax_code: item.taxCode || effectiveTaxCode,
+        metadata: {
+          shop_key: item.key,
+          sku: item.sku || '',
+          promo_code: item.promoCode || '',
+          source: 'shop-v3',
+        },
+      },
+    };
     return {
       quantity: item.quantity,
+      price_data: priceData,
+    };
+  });
+
+  // Stripe Checkout rejects shipping_options in subscription mode; bill flat shipping as a one-time line item.
+  if (isSubscription && order.hasShippable && shippingQuote?.amountCents > 0) {
+    lineItems.push({
+      quantity: 1,
       price_data: {
         currency: 'usd',
-        unit_amount: unitAmount,
-        tax_behavior: 'exclusive',
+        unit_amount: shippingQuote.amountCents,
+        tax_behavior: shippingQuote.taxBehavior || 'exclusive',
         product_data: {
-          name: itemName,
-          tax_code: item.taxCode || effectiveTaxCode,
+          name: shippingQuote.displayName || 'Flat-Rate US Shipping',
+          tax_code: shippingQuote.taxCode || DEFAULT_SHIPPING_TAX_CODE,
           metadata: {
-            shop_key: item.key,
-            sku: item.sku || '',
-            promo_code: item.promoCode || '',
+            shop_key: 'shipping',
+            sku: 'us-flat-shipping',
             source: 'shop-v3',
           },
         },
       },
-    };
-  });
+    });
+  }
 
   const promoCodesSummary = appliedPromos.map((p) => p.code).join(',');
   const returnHash = typeof order.returnHash === 'string' && order.returnHash.startsWith('#') ? order.returnHash : '';
+  const sharedMeta = {
+    source: 'shop-v3',
+    order_id: orderId,
+    order_number: orderNumber,
+    promo_codes: promoCodesSummary.slice(0, 200),
+    ...(order.accessPlan ? { access_plan: order.accessPlan } : {}),
+  };
   const params = {
-    mode: 'payment',
+    mode: isSubscription ? 'subscription' : 'payment',
     line_items: lineItems,
     automatic_tax: { enabled: true },
     billing_address_collection: 'auto',
-    customer_creation: 'if_required',
+    ...(!isSubscription ? { customer_creation: 'if_required' } : {}),
     phone_number_collection: { enabled: true },
     client_reference_id: orderId,
     success_url: `${origin}/?checkout=success&session_id={CHECKOUT_SESSION_ID}${returnHash}`,
     cancel_url: `${origin}/?checkout=canceled&order=${encodeURIComponent(orderNumber)}${returnHash}`,
     metadata: {
-      source: 'shop-v3',
-      order_kind: order.kind || 'steadwellian',
-      payment_plan: order.paymentPlan || 'full',
-      order_id: orderId,
-      order_number: orderNumber,
+      ...sharedMeta,
+      order_kind: order.kind || (isSubscription ? 'steadwellian_subscription' : 'steadwellian'),
+      payment_plan: order.paymentPlan || (isSubscription ? `subscription_${order.accessPlan || 'monthly'}` : 'full'),
       purpose: order.purpose.slice(0, 100),
       item_keys: order.items.map((i) => i.key).join(',').slice(0, 400),
-      promo_codes: promoCodesSummary.slice(0, 200),
       ...(order.sightLensSummary ? { sight_lens: order.sightLensSummary.slice(0, 200) } : {}),
     },
-    payment_intent_data: {
-      metadata: {
-        source: 'shop-v3',
-        order_id: orderId,
-        order_number: orderNumber,
-        promo_codes: promoCodesSummary.slice(0, 200),
-      },
-    },
+    ...(isSubscription
+      ? { subscription_data: { metadata: sharedMeta } }
+      : { payment_intent_data: { metadata: sharedMeta } }),
   };
 
   if (useSingleStripePromo) {
@@ -206,52 +229,54 @@ export function buildCheckoutSessionParams({
     params.shipping_address_collection = {
       allowed_countries: allowedCountries,
     };
-    if (order.customShippingOption) {
-      params.shipping_options = [
-        {
-          shipping_rate_data: {
-            type: 'fixed_amount',
-            fixed_amount: { amount: order.customShippingOption.amountCents || 0, currency: 'usd' },
-            display_name: order.customShippingOption.displayName,
-            delivery_estimate: {
-              minimum: { unit: 'business_day', value: order.customShippingOption.minBusinessDays || 20 },
-              maximum: { unit: 'business_day', value: order.customShippingOption.maxBusinessDays || 45 },
+    if (!isSubscription) {
+      if (order.customShippingOption) {
+        params.shipping_options = [
+          {
+            shipping_rate_data: {
+              type: 'fixed_amount',
+              fixed_amount: { amount: order.customShippingOption.amountCents || 0, currency: 'usd' },
+              display_name: order.customShippingOption.displayName,
+              delivery_estimate: {
+                minimum: { unit: 'business_day', value: order.customShippingOption.minBusinessDays || 20 },
+                maximum: { unit: 'business_day', value: order.customShippingOption.maxBusinessDays || 45 },
+              },
             },
           },
-        },
-      ];
-    } else if (shippingQuote) {
-      params.shipping_options = [
-        {
-          shipping_rate_data: {
-            type: 'fixed_amount',
-            fixed_amount: { amount: shippingQuote.amountCents, currency: 'usd' },
-            display_name: shippingQuote.displayName,
-            tax_behavior: shippingQuote.taxBehavior || 'exclusive',
-            tax_code: shippingQuote.taxCode || DEFAULT_SHIPPING_TAX_CODE,
-            delivery_estimate: {
-              minimum: { unit: 'business_day', value: shippingQuote.minBusinessDays || 5 },
-              maximum: { unit: 'business_day', value: shippingQuote.maxBusinessDays || 10 },
+        ];
+      } else if (shippingQuote) {
+        params.shipping_options = [
+          {
+            shipping_rate_data: {
+              type: 'fixed_amount',
+              fixed_amount: { amount: shippingQuote.amountCents, currency: 'usd' },
+              display_name: shippingQuote.displayName,
+              tax_behavior: shippingQuote.taxBehavior || 'exclusive',
+              tax_code: shippingQuote.taxCode || DEFAULT_SHIPPING_TAX_CODE,
+              delivery_estimate: {
+                minimum: { unit: 'business_day', value: shippingQuote.minBusinessDays || 5 },
+                maximum: { unit: 'business_day', value: shippingQuote.maxBusinessDays || 10 },
+              },
             },
           },
-        },
-      ];
-    } else if (freeShipping?.active) {
-      params.shipping_options = [
-        {
-          shipping_rate_data: {
-            type: 'fixed_amount',
-            fixed_amount: { amount: 0, currency: 'usd' },
-            display_name: 'Free US Shipping',
-            tax_behavior: 'exclusive',
-            tax_code: DEFAULT_SHIPPING_TAX_CODE,
-            delivery_estimate: {
-              minimum: { unit: 'business_day', value: 5 },
-              maximum: { unit: 'business_day', value: 10 },
+        ];
+      } else if (freeShipping?.active) {
+        params.shipping_options = [
+          {
+            shipping_rate_data: {
+              type: 'fixed_amount',
+              fixed_amount: { amount: 0, currency: 'usd' },
+              display_name: 'Free US Shipping',
+              tax_behavior: 'exclusive',
+              tax_code: DEFAULT_SHIPPING_TAX_CODE,
+              delivery_estimate: {
+                minimum: { unit: 'business_day', value: 5 },
+                maximum: { unit: 'business_day', value: 10 },
+              },
             },
           },
-        },
-      ];
+        ];
+      }
     }
   }
 
@@ -344,6 +369,10 @@ export function extractSessionDetails(session) {
     paymentIntentId: typeof session?.payment_intent === 'string'
       ? session.payment_intent
       : session?.payment_intent?.id || null,
+    subscriptionId: typeof session?.subscription === 'string'
+      ? session.subscription
+      : session?.subscription?.id || null,
+    sessionMode: session?.mode || 'payment',
     customerEmail: customer?.email || session?.customer_email || null,
     customerName: customer?.name || null,
     customerPhone: customer?.phone || null,

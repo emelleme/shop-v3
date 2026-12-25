@@ -64,4 +64,14 @@ dialog::backdrop{background:#0f171366}
 .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.83rem}
 #toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:#141714;color:#fff;padding:10px 16px;border-radius:999px;font-size:.88rem;opacity:0;pointer-events:none;transition:opacity .2s;z-index:20}
 #toast.show{opacity:1}
+.email-layout{display:grid;grid-template-columns:300px minmax(0,1fr);gap:18px;align-items:start}
+.email-list{display:grid;gap:8px}
+.email-item{width:100%;text-align:left;padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:#fff;cursor:pointer;display:grid;gap:3px}
+.email-item:hover{border-color:#9db7a4;background:#f7faf7}
+.email-item.active{border-color:var(--green);background:#edf6ef}
+.email-item strong{font-size:.93rem}
+.email-item small{font-size:.78rem;color:var(--muted);line-height:1.35}
+.email-frame{width:100%;height:560px;border:1px solid var(--line);border-radius:12px;background:#f3f5f2}
+.email-text{white-space:pre-wrap;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.82rem;line-height:1.5;background:#f7f8f6;border:1px solid var(--line);border-radius:12px;padding:16px;margin:0;max-height:560px;overflow:auto}
+@media(max-width:860px){.email-layout{grid-template-columns:1fr}}
 @media(max-width:640px){.form-row{grid-template-columns:1fr}}

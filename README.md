@@ -42,11 +42,11 @@ STRIPE_WEBHOOK_SECRET=whsec_...
 - Production (`DB`): `steadwell-shop-v3` (`d570c953-894f-45d9-be8b-8d850273c636`)
 - Preview (`DB`): `steadwell-shop-v3-preview` (`ab23f5b9-e074-4e81-8475-21b65264708a`)
 
-Schema migrations live in `migrations/0001_init.sql`, `migrations/0002_fulfillment_crm.sql`, `migrations/0003_add_bluetooth_mic.sql`, `migrations/0004_promo_codes.sql`, and `migrations/0005_robotics_rp1.sql` (`orders`, `customers`, `order_events`, `webhook_events`, `catalog_items`, `promo_codes`).
+Schema migrations live in `migrations/0001_init.sql`, `migrations/0002_fulfillment_crm.sql`, `migrations/0003_add_bluetooth_mic.sql`, `migrations/0004_promo_codes.sql`, `migrations/0005_robotics_rp1.sql`, and `migrations/0006_steadwell_access.sql` (`orders`, `customers`, `order_events`, `webhook_events`, `catalog_items`, `promo_codes`).
 
-### Orders & CRM console
+### Orders, CRM & Email Templates console
 
-Visit `/admin` to view the fulfillment queue, orders, customer CRM records, tracking numbers, timeline events, CSV export, and Stripe readiness checks. All `/api/admin/*` routes fail closed until `ADMIN_API_TOKEN` is configured.
+Visit `/admin` to view the fulfillment queue, orders (including custom Sight optical Rx sheets and Steadwell Access subscriptions), customer CRM records, tracking numbers, timeline events, transactional **Email templates** preview (`/api/admin/emails`), CSV export, and Stripe readiness checks. All `/api/admin/*` routes fail closed until `ADMIN_API_TOKEN` is configured.
 
 ### Required secrets (set in Cloudflare Pages dashboard, never in Git)
 
@@ -64,7 +64,7 @@ Visit `/admin` to view the fulfillment queue, orders, customer CRM records, trac
 
 ## Commerce status
 
-- **Live-ready SKUs:** CoRA TH-01 ($499), Steadwell Sight: Halo Edition ($499 — open-source Brilliant Labs Halo customized with Alif B1 MCU/NPU & 640×480 camera), Steadwell Sound Pocket ($299 — screenless Ø 36 mm audio wearable built on XIAO nRF52840 Sense + Zephyr/OpenPendant, offline microSD, USB-C, 95A TPU acoustic seal, magnetic lapel clip & pendant loop), Steadwell Bluetooth Mic ($35 — optional add-on on all packages), VITA Edge ($2,499), VITA Studio ($4,199), Foundry GX1 ($4,299), Steadwell Pocket ($499), Creator Pack ($299).
+- **Live-ready SKUs:** CoRA TH-01 ($499), Steadwell Sight: Halo Edition ($499 — open-source Brilliant Labs Halo customized with Alif B1 MCU/NPU, 640×480 camera & optional in-store custom cut Halo lenses shipped fitted in 1 package), Steadwell Sound Pocket ($299 — screenless Ø 36 mm audio wearable built on XIAO nRF52840 Sense + Zephyr/OpenPendant, offline microSD, USB-C, 95A TPU acoustic seal, magnetic lapel clip & pendant loop), Steadwell Bluetooth Mic ($35 — optional add-on on all packages), Local Trellis (included on-device brain), Steadwell Access Private Cloud ($6.99/mo or $69.99/yr Stripe subscription), VITA Edge ($2,499), VITA Studio ($4,199), Foundry GX1 ($4,299), Steadwell Pocket ($499), Creator Pack ($299).
 - **Coupon codes:** Each priced product supports product-scoped coupon codes (starting with `FOUNDER37` on CoRA TH-01: $200 off, reducing $499 → $299, synced with Stripe coupon `itUWBWUl` / promotion code `promo_1UqLBOEXI0uHuSUF2pQXbLHG`). Manage or create new product codes in `/admin` → **Promo codes**.
 - **HeartBadge sponsorship:** Remains a client-side preview in this release; self-pay Stripe Checkout is live on `steadwell-shop-v3` with `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` configured.
 - **Steadwell Academy:** Free self-guided Open Campus (HeartBadge Wallet Academy, MIT 6.186 MASLab robotics, Starter Playbooks) and live **Workshop ($500)** / **Studio ($1,000)** cohorts are hosted at [`https://steadwell.solutions/start`](https://steadwell.solutions/start) with live Stripe Tax (`txcd_20060045`) and webhook receipts.

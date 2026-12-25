@@ -1,4 +1,4 @@
-import { products, restore, estimate, purposes, buildOpticalAgentPayload } from '../../dist/model.mjs';
+import { products, restore, estimate, purposes, buildOpticalAgentPayload, accessPlanInfo } from '../../dist/model.mjs';
 import {
   catalog as robotCatalog,
   clean as cleanRobot,
@@ -11,6 +11,7 @@ import {
 } from '../../dist/robot-model.mjs';
 
 export const DEFAULT_TAX_CODE = 'txcd_10000000';
+export const DEFAULT_SAAS_TAX_CODE = 'txcd_10103001';
 export const DEFAULT_FREE_SHIPPING_UNTIL = '2026-12-31T23:59:59-05:00';
 
 // Authoritative server-side Stripe mapping (Emelle Me, LLC live account).
@@ -89,6 +90,15 @@ export const stripeCatalog = {
     shippable: false,
     taxCode: DEFAULT_TAX_CODE,
   },
+  access: {
+    sku: 'steadwell-access',
+    name: 'Steadwell Access · Private Cloud',
+    stripeProductId: null,
+    stripePriceId: null,
+    shippable: false,
+    recurring: true,
+    taxCode: DEFAULT_SAAS_TAX_CODE,
+  },
   duck: {
     sku: 'quack',
     name: 'QUACK',
@@ -125,8 +135,37 @@ export function resolveOrderFromBuild(rawBuild, stripeMode = 'live', taxCodeOver
   const items = [];
   const laterItems = [...quote.later.map((r) => ({ key: r.key, name: r.name, sku: products[r.key]?.sku || null }))];
   let hasShippable = false;
+  let hasRecurring = false;
+  let accessSubscription = null;
 
   for (const row of quote.priced) {
+    if (row.key === 'access') {
+      const plan = accessPlanInfo(build.accessPlan);
+      hasRecurring = true;
+      accessSubscription = {
+        planId: plan.id,
+        interval: plan.interval,
+        priceCents: plan.priceCents,
+        shortLabel: plan.shortLabel,
+        label: plan.label,
+      };
+      items.push({
+        key: 'access',
+        sku: `steadwell-access-${plan.id}`,
+        name: `Steadwell Access · Private Cloud (${plan.id === 'yearly' ? 'Annual' : 'Monthly'})`,
+        category: 'Private cloud',
+        unitAmountCents: plan.priceCents,
+        quantity: 1,
+        shippable: false,
+        recurring: { interval: plan.interval },
+        planId: plan.id,
+        forceDynamicPrice: true,
+        stripeProductId: null,
+        stripePriceId: null,
+        taxCode: taxCodeOverride || DEFAULT_SAAS_TAX_CODE,
+      });
+      continue;
+    }
     if (row.key === 'sight-lens') {
       const lens = quote.sightLens;
       if (!lens?.configured || lens.totalCents <= 0) continue;
@@ -174,9 +213,16 @@ export function resolveOrderFromBuild(rawBuild, stripeMode = 'live', taxCodeOver
   const subtotalCents = items.reduce((sum, item) => sum + item.unitAmountCents * item.quantity, 0);
   const purposeLabel = build.purpose && Object.hasOwn(purposes, build.purpose) ? purposes[build.purpose].name : '';
   const opticalAgentOrder = buildOpticalAgentPayload(build.sightLens);
-  const persistedBuild = opticalAgentOrder ? { ...build, opticalAgentOrder } : build;
+  const persistedBuild = {
+    ...build,
+    ...(opticalAgentOrder ? { opticalAgentOrder } : {}),
+    ...(accessSubscription ? { accessSubscription } : {}),
+  };
 
   return {
+    checkoutMode: hasRecurring ? 'subscription' : 'payment',
+    accessPlan: accessSubscription?.planId || null,
+    accessSubscription,
     build: persistedBuild,
     items,
     laterItems,

@@ -15,6 +15,15 @@ function formatOrder(row) {
   const sightLensSummary = lensQ?.configured
     ? { summary: lensQ.shortSummary, rxBadge: lensQ.rxBadge, totalCents: lensQ.totalCents, singlePackage: true }
     : null;
+  const accessSummary = build?.accessSubscription
+    ? {
+        planId: build.accessSubscription.planId,
+        interval: build.accessSubscription.interval,
+        priceCents: build.accessSubscription.priceCents,
+        shortLabel: build.accessSubscription.shortLabel,
+        label: build.accessSubscription.label,
+      }
+    : null;
   return {
     orderNumber: row.order_number,
     status: row.status,
@@ -22,6 +31,7 @@ function formatOrder(row) {
     items,
     laterItems,
     sightLensSummary,
+    accessSummary,
     promoCode: row.promo_code || null,
     promoCodes,
     currency: row.currency,
@@ -104,7 +114,7 @@ export async function handleGetOrder({ request, env, fetchImpl = fetch }) {
             details.shippingCountry,
             details.discountCents,
             details.discountCents,
-            details.shippingCents,
+            details.shippingCents > 0 ? details.shippingCents : (details.sessionMode === 'subscription' ? (row.shipping_cents || 0) : 0),
             details.taxCents,
             details.totalCents,
             nextStatus,

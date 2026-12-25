@@ -49,13 +49,18 @@ export async function handleStripeWebhook({ request, env, nowSeconds = Math.floo
     const isPaid = event.type === 'checkout.session.async_payment_succeeded' || details.paymentStatus === 'paid';
     const nextStatus = isPaid ? 'paid' : 'pending';
     const row = await env.DB.prepare(
-      `SELECT id, status, promo_codes_json, build_json FROM orders WHERE stripe_session_id = ? OR id = ? LIMIT 1`
+      `SELECT id, status, promo_codes_json, build_json, shipping_cents FROM orders WHERE stripe_session_id = ? OR id = ? LIMIT 1`
     )
       .bind(obj.id || '', hintedOrderId)
       .first();
     if (row) {
       orderId = row.id;
       const wasPaid = row.status === 'paid';
+      const resolvedShippingCents = details.shippingCents > 0
+        ? details.shippingCents
+        : details.sessionMode === 'subscription'
+          ? (row.shipping_cents || 0)
+          : 0;
       await env.DB.prepare(
         `UPDATE orders
          SET status = CASE WHEN status = 'refunded' THEN 'refunded' ELSE ? END,
@@ -87,7 +92,7 @@ export async function handleStripeWebhook({ request, env, nowSeconds = Math.floo
           details.shippingCountry,
           details.discountCents,
           details.discountCents,
-          details.shippingCents,
+          resolvedShippingCents,
           details.taxCents,
           details.totalCents,
           nextStatus,
@@ -134,6 +139,15 @@ export async function handleStripeWebhook({ request, env, nowSeconds = Math.floo
             eventType: 'optical_lens_queued',
             summary: `Queued Brilliant Labs Cut Lens Halo order (${parsedBuild.opticalAgentOrder.usageLabel} · ${parsedBuild.opticalAgentOrder.lensPackage?.name}) for single-package fulfillment.`,
             data: parsedBuild.opticalAgentOrder,
+          });
+        }
+        if (parsedBuild?.accessSubscription) {
+          await logOrderEvent(env.DB, {
+            orderId,
+            actor: 'cloud_provisioning',
+            eventType: 'access_subscription_activated',
+            summary: `Steadwell Access Private Cloud (${parsedBuild.accessSubscription.shortLabel}) activated.`,
+            data: { ...parsedBuild.accessSubscription, subscriptionId: details.subscriptionId || null },
           });
         }
       }

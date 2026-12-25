@@ -1,5 +1,5 @@
 import {robotBuilders} from './robotics.mjs';
-import {products as P,interfaces,extras,purposes,usd,seed,restore,changeInterface,estimate,support,required,preset,calculateShipping,SHIPPING_THRESHOLD_CENTS,FLAT_SHIPPING_CENTS,sightLensQuote} from './model.mjs';
+import {products as P,interfaces,extras,purposes,usd,seed,restore,changeInterface,estimate,support,required,preset,calculateShipping,SHIPPING_THRESHOLD_CENTS,FLAT_SHIPPING_CENTS,sightLensQuote,ACCESS_PLANS,accessPlanInfo} from './model.mjs';
 import {createSightLensWizard} from './lens-wizard.mjs';
 import {icon} from './icons.mjs';
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
@@ -47,6 +47,9 @@ function art(k){
   }
   if(k==='sight-lens'){
     return `<span aria-hidden="true" class="art art-sight-lens"><span class="shape">${icon('glasses',54)}</span></span>`;
+  }
+  if(k==='access'){
+    return `<span aria-hidden="true" class="art art-access"><span class="shape">${icon('cloud',58)}</span></span>`;
   }
   return `<span aria-hidden="true" class="art art-${k}"><span class="shape">${k==='smol'?icon('chip',60):k==='creator'?icon('wave',60):k==='mic'?icon('mic',60):''}</span></span>`;
 }
@@ -120,13 +123,24 @@ function stage(){
       ${btn('focus',featured,art(featured),'show-item',`aria-label="View ${P[featured].name}"`)}</div>
       ${rest.length?`<div class="spread" style="--n:${rest.length}">${rest.map(k=>btn('focus',k,art(k),'show-item',`title="${P[k].name}" aria-label="View ${P[k].name}"`)).join('')}</div>`:''}</div>`;
   }
-  $('#caption').innerHTML=single?`<span>${P[part].kind}</span><strong>${P[part].name}</strong>`:
-    `<span>${data.visible.length} ${data.visible.length===1?'part':'parts'} · ${P[build.brain].name}</span><strong>${build.purpose?({people:'Networking',work:'Front desk',create:'Creative studio',robot:'Robotics',wear:'Hands-free'})[build.purpose]:'Your setup'}</strong>`;
+  const sightLensPill=(()=>{
+    const hasSight=data.ids.includes('sight');
+    if(!hasSight)return '';
+    if(data.sightLens?.configured){
+      return `<button type="button" class="stage-lens-pill is-active" data-act="lens-open" data-value="">${icon('check',13)}Includes Custom Cut Halo Lenses · ${esc(data.sightLens.packageMeta.name)} ${esc(data.sightLens.packageMeta.index)}</button>`;
+    }
+    if(single&&part==='sight'){
+      return `<button type="button" class="stage-lens-pill" data-act="lens-open" data-value="0">${icon('glasses',14)}Custom Cut Halo Lenses available · Configure</button>`;
+    }
+    return '';
+  })();
+  $('#caption').innerHTML=(single?`<span>${P[part].kind}</span><strong>${P[part].name}</strong>`:
+    `<span>${data.visible.length} ${data.visible.length===1?'part':'parts'} · ${P[build.brain].name}${build.accessAddOn?' + Access':''}</span><strong>${build.purpose?({people:'Networking',work:'Front desk',create:'Creative studio',robot:'Robotics',wear:'Hands-free'})[build.purpose]:'Your setup'}</strong>`)+sightLensPill;
   $('#colors').innerHTML=colors.map(([name,c],i)=>btn('color',i,'','swatch',`style="--color:${c}" ${pressed(i===build.color)} aria-label="${name} studio background" title="${name} background"`)).join('');
 }
-function tile(k,current,name=P[k].name,sub=price(k)){
+function tile(k,current,name=P[k].name,sub=price(k),badge=''){
   const on=current===k;
-  return btn('pick',k,`<span class="tile-art">${art(k)}</span><b>${name}</b><span class="tile-price">${sub}</span>${on?check():''}`,'tile',pressed(on));
+  return btn('pick',k,`<span class="tile-art">${art(k)}</span><b>${name}</b><span class="tile-price">${sub}</span>${badge}${on?check():''}`,'tile',pressed(on));
 }
 function selectFlag(action,selected,label){
   return btn(action,'',`<span class="checkbox">${selected?icon('check',14):''}</span>${label}`,'toggle',pressed(selected));
@@ -163,32 +177,63 @@ function sightLensCard(){
     </div>
   </div>`;
 }
+function accessAddOnCard(){
+  const plan=accessPlanInfo(build.accessPlan);
+  const on=Boolean(build.accessAddOn);
+  return `<div class="access-card${on?' is-on':''}">
+    <div class="access-card-top">
+      <span class="access-card-icon">${icon('cloud',18)}</span>
+      <div class="access-card-body">
+        <div class="lens-card-head"><b>Steadwell Access · Private Cloud</b><strong>${plan.shortLabel}</strong></div>
+        <small>Add encrypted private cloud sync, mobile relay &amp; off-site CoRA access alongside ${esc(P[build.brain].name)}. Cancel anytime.</small>
+      </div>
+      ${btn('access-addon','',icon(on?'check':'plus',17),'add',`${pressed(on)} aria-label="${on?'Remove':'Add'} Steadwell Access private cloud"`)}
+    </div>
+    ${on?`<div class="switch access-switch">${['monthly','yearly'].map(id=>btn('access-plan',id,ACCESS_PLANS[id].label,'',pressed(build.accessPlan===id))).join('')}</div>`:''}
+  </div>`;
+}
 function selection(group){
   let k=group===0?build.main:build.brain;
-  const tilePrice=v=>v==='terminal'&&build.owned?'Owned':promos[v]?usd(promos[v].finalPriceCents):price(v);
-  const meta=group===0?interfaces.map(v=>tile(v,build.main,P[v].name,tilePrice(v))):
-    [tile('smol',k),tile(k==='studio'?'studio':'edge',k,P[k==='studio'?'studio':'edge'].name,tilePrice(k==='studio'?'studio':'edge')),tile('foundry',k,P.foundry.name,tilePrice('foundry'))];
+  const plan=accessPlanInfo(build.accessPlan);
+  const lq=sightLensQuote(build.sightLens);
+  const tilePrice=v=>v==='terminal'&&build.owned?'Owned':v==='access'?plan.shortLabel:promos[v]?usd(promos[v].finalPriceCents):price(v);
+  const sightBadge=lq.configured
+    ? `<span class="tile-badge is-active">${icon('check',11)}Cut Halo lenses +${usd(lq.totalCents)}</span>`
+    : `<span class="tile-badge">Cut Halo lenses</span>`;
+  const accessBadge=`<span class="tile-badge is-cloud">Private cloud</span>`;
+  const meta=group===0
+    ? interfaces.map(v=>tile(v,build.main,P[v].name,tilePrice(v),v==='sight'?sightBadge:''))
+    : [
+        tile('smol',k),
+        tile('access',k,P.access.name,plan.shortLabel,accessBadge),
+        tile(k==='studio'?'studio':'edge',k,P[k==='studio'?'studio':'edge'].name,tilePrice(k==='studio'?'studio':'edge')),
+        tile('foundry',k,P.foundry.name,tilePrice('foundry')),
+      ];
   const vita=['edge','studio'].includes(k);
   const specStrip=P[k].highlights?`<div class="spec-chips" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0 0 14px">${P[k].highlights.map(([a,b])=>`<div style="background:#f3f5f2;border:1px solid #e1e6df;border-radius:10px;padding:9px 12px;display:grid;gap:3px"><small style="font-size:.71rem;text-transform:uppercase;letter-spacing:.05em;color:#5f6861;font-weight:700">${esc(a)} </small><b style="font-size:.86rem;letter-spacing:-.015em;color:#18241d;line-height:1.25">${esc(b)}</b></div>`).join('')}</div>`:'';
-  return `<div class="choices">${meta.join('')}</div>
+  return `<div class="choices${group===1?' choices-4':''}">${meta.join('')}</div>
     ${vita?`<div class="switch">${['edge','studio'].map(v=>btn('pick',v,`${P[v].name} · ${tilePrice(v)}`,'',pressed(k===v))).join('')}</div>`:''}
+    ${k==='access'?`<div class="switch">${['monthly','yearly'].map(id=>btn('access-plan',id,ACCESS_PLANS[id].label,'',pressed(build.accessPlan===id))).join('')}</div>`:''}
     <p class="description">${P[k].copy}</p>
     ${specStrip}
     ${k==='sight'?sightLensCard():''}
+    ${group===1&&k!=='access'?accessAddOnCard():''}
     <div class="under">${btn('specs',k,'View specs','textlink')}
       ${k==='terminal'?selectFlag('owned',build.owned,'I already own this'):''}
     </div>
-    ${promoBox(k,'Have a coupon code for '+P[k].name+'?')}
-    ${k==='smol'&&build.main!=='terminal'&&!build.extras.includes('terminal')?noteBox('Wearables need a compatible host to run Local Smol.'):''}`;
+    ${k!=='access'?promoBox(k,'Have a coupon code for '+P[k].name+'?'):''}
+    ${k==='smol'&&!build.accessAddOn&&build.main!=='terminal'&&!build.extras.includes('terminal')?noteBox('Wearables need a compatible host to run Local Trellis — or switch Brain to Steadwell Access ($6.99/mo).'):''}`;
 }
 function addOns(){
   const rows=extras.filter(k=>k!==build.main);
+  const lq=sightLensQuote(build.sightLens);
   return `<div class="extras">${rows.map(k=>{
     const chosen=build.extras.includes(k),need=required(k,build.brain);
-    const labels={sight:'Halo Edition · 640×480 AI camera & Alif B1',sound:'Screenless audio puck · clip & pendant',mic:'Clip-on wireless mic',terminal:'Terminal tablet',duck:'Robot companion',pocket:'Translation handset',creator:'Local media models'};
+    const labels={sight:'Halo Edition · 640×480 camera · Custom Cut Halo lenses',sound:'Screenless audio puck · clip & pendant',mic:'Clip-on wireless mic',terminal:'Terminal tablet',duck:'Robot companion',pocket:'Translation handset',creator:'Local media models'};
     const rowPrice=need?'':k==='terminal'&&build.owned?'Owned':promos[k]?`<span class="amt-wrap"><s class="amt-old">${price(k)}</s><span class="amt-new">${usd(promos[k].finalPriceCents)}</span></span>`:price(k);
+    const sightExtraTag=chosen&&k==='sight'&&lq.configured?`<span class="extra-lens-pill">${icon('check',11)}Includes Custom Cut Halo Lenses (+${usd(lq.totalCents)})</span>`:'';
     return `<div class="extra-wrap"><div class="extra-row">
-      ${btn('specs',k,`<span class="mini">${art(k)}</span><span class="extra-name"><b>${P[k].name}</b><small>${labels[k]}</small></span>`,'row-info',`aria-label="View ${P[k].name} details"`)}
+      ${btn('specs',k,`<span class="mini">${art(k)}</span><span class="extra-name"><b>${P[k].name}</b><small>${labels[k]}</small>${sightExtraTag}</span>`,'row-info',`aria-label="View ${P[k].name} details"`)}
       <span class="row-price">${rowPrice}</span>
       ${btn('extra',k,icon(chosen?'check':need?'info':'plus',19),'add',`${pressed(chosen)} title="${chosen?'Remove':need?'Requirements for':'Add'} ${P[k].name}" aria-label="${chosen?'Remove':need?'Requirements for':'Add'} ${P[k].name}"`)}
       </div>
@@ -202,15 +247,25 @@ function addOns(){
   }).join('')}</div>`;
 }
 function buildPage(){
-  const {rows,lensRow}=estimate(build),n=build.extras.length;
+  const {rows,lensRow,recurringPlan}=estimate(build),n=build.extras.length;
   const rowNet=r=>r.amount>0&&promos[r.key]?promos[r.key].finalPriceCents:(r.amount||0);
   const rowLabel=r=>r.amount>0&&promos[r.key]?usd(promos[r.key].finalPriceCents):r.label;
-  const extraRows=rows.filter((r,idx)=>idx>=2&&!r.isLens);
+  const extraRows=rows.filter((r,idx)=>idx>=2&&!r.isLens&&!r.isAccessAddOn);
   const mainNet=rowNet(rows[0])+(build.main==='sight'&&lensRow?lensRow.amount:0);
-  const mainText=build.main==='sight'&&lensRow?`${P[build.main].name} + Lenses`:P[build.main].name;
+  const mainText=build.main==='sight'&&lensRow?`${P[build.main].name} · Cut Halo lenses`:P[build.main].name;
   const mainPrice=build.main==='sight'&&lensRow?usd(mainNet):rowLabel(rows[0]);
+  const brainText=build.brain==='access'
+    ? `Steadwell Access (${build.accessPlan==='yearly'?'Yearly':'Monthly'})`
+    : build.accessAddOn
+      ? `${P[build.brain].name} + Access`
+      : P[build.brain].name;
+  const brainPrice=build.brain==='access'
+    ? recurringPlan.shortLabel
+    : build.accessAddOn
+      ? (rowNet(rows[1])?`${usd(rowNet(rows[1]))} + ${recurringPlan.shortLabel}`:recurringPlan.shortLabel)
+      : rowLabel(rows[1]);
   const rest=extraRows.reduce((sum,r)=>sum+rowNet(r),0)+(build.extras.includes('sight')&&lensRow?lensRow.amount:0);
-  const summary=[[mainText,mainPrice],[P[build.brain].name,rowLabel(rows[1])],[n?`${n} selected`:'Optional',rest?usd(rest):n?'Planned':'']];
+  const summary=[[mainText,mainPrice],[brainText,brainPrice],[n?`${n} selected`:'Optional',rest?usd(rest):n?'Planned':'']];
   return `<h1>Build your Steadwellian</h1>
     <div class="groups">${sections.map(([label,symbol],i)=>{
       const open=section===i;
@@ -244,6 +299,10 @@ const rowMarkup=(r,edit=false,withPromo=false)=>{
     const inner=`<div class="order-row">${btn('lens-open','',`<span class="mini">${art('sight-lens')}</span><span><small>${r.category}${r.rxBadge?' · '+esc(r.rxBadge):''}</small><b>${esc(r.name)}</b><small class="lens-row-sub">${esc(r.detail)}</small></span>`,'row-info',`aria-label="Edit custom Sight lenses"`)}${amt}${edit?btn('lens-open','','Edit','textlink'):''}</div>`;
     return withPromo?`<div class="order-item">${inner}</div>`:inner;
   }
+  if(r.recurring){
+    const inner=`<div class="order-row">${btn('specs','access',`<span class="mini">${art('access')}</span><span><small>${r.category} · ${r.interval==='year'?'Billed yearly':'Billed monthly'}</small><b>${esc(r.name)}</b><small class="lens-row-sub">Encrypted private cloud · Cancel anytime</small></span>`,'row-info',`aria-label="Steadwell Access details"`)}${amt}${edit?btn('edit','access','Edit','textlink'):''}</div>`;
+    return withPromo?`<div class="order-item">${inner}</div>`:inner;
+  }
   const inner=`<div class="order-row">${btn('specs',r.key,`<span class="mini">${art(r.key)}</span><span><small>${r.category}</small><b>${r.name}</b></span>`,'row-info',`aria-label="${r.name} specifications"`)}${amt}${edit?btn('edit',r.key,'Edit','textlink'):''}</div>`;
   if(!withPromo)return inner;
   const slot=r.amount>0?promoBox(r.key,'+ Coupon code'):'';
@@ -251,16 +310,21 @@ const rowMarkup=(r,edit=false,withPromo=false)=>{
   return `<div class="order-item">${inner}${lensUpsell}${slot}</div>`;
 };
 const purposeText=()=>[purposes[build.purpose]?.name,build.note.trim()].filter(Boolean).join(' · ');
-function shippingForBuild(q,netTotalCents){
-  const hasShippable=q.priced.some(r=>P[r.key]?.shippable!==false);
+function shippingForBuild(q){
+  const shippableRows=q.priced.filter(r=>r.shippable!==false&&P[r.key]?.shippable!==false);
+  const hasShippable=shippableRows.length>0;
+  const shippableNet=shippableRows.reduce((sum,r)=>{
+    const p=promos[r.key];
+    return sum+(p&&p.discountCents>0?Math.max(0,r.amount-Math.min(r.amount,p.discountCents)):r.amount);
+  },0);
   const thr=catalogState.shipping?.thresholdCents??SHIPPING_THRESHOLD_CENTS;
   const flat=catalogState.shipping?.flatRateCents??FLAT_SHIPPING_CENTS;
-  return calculateShipping(netTotalCents,hasShippable,thr,flat);
+  return calculateShipping(shippableNet,hasShippable,thr,flat);
 }
 function checkoutPage(){
   const q=estimate(build),included=q.rows.filter(r=>r.amount!==null);
   const ps=promoSummary(q);
-  const ship=shippingForBuild(q,ps.netTotal);
+  const ship=shippingForBuild(q);
   const funded=covered?support(build,covered):null;
   const opts=q.priced.length===1?q.priced:[{key:'all',name:'All priced parts',amount:q.total},...q.priced];
   if(!opts.some(r=>r.key===target))target=opts[0]?.key||'all';
@@ -290,19 +354,22 @@ function checkoutPage(){
     ${isSponsor?`<p class="smallrow disclaimer">Preview only for sponsorship requests.</p>`:`<p class="smallrow disclaimer">Payments are processed by Stripe. Order confirmation appears when you return from checkout.</p>`}`;
 }
 function totals(){
-  const q=estimate(build),ps=promoSummary(q),ship=shippingForBuild(q,ps.netTotal),funded=covered?support(build,covered):null;
+  const q=estimate(build),ps=promoSummary(q),ship=shippingForBuild(q),funded=covered?support(build,covered):null;
   const grandTotal=ps.netTotal+ship.amountCents;
   const showGrand=step===2&&method==='self'&&!covered&&q.total;
   let value=q.total?usd(showGrand?grandTotal:ps.netTotal):q.later.length?'Pending':usd(0);
   const sponsor=step===2&&method==='sponsor'&&!covered&&q.total;
-  let label=q.later.length?'Priced parts':showGrand?'Total':'Subtotal';
+  let label=q.later.length?'Priced parts':showGrand?(q.recurringPlan?'Due today':'Total'):(q.recurringPlan?'Due today':'Subtotal');
   if(funded){label='Your share';value=usd(funded.remaining);}
   if(sponsor){label='Request amount';value=usd(support(build,target).amount);}
-  let action=step===0?['Choose brain','Add accessories','Choose purpose'][section]||'Choose purpose':step===1?'Review build':!q.total?'Save build':sponsor?'Preview request':funded?'Preview checkout':checkingOut?'Redirecting…':'Proceed to checkout';
-  const shipHint=ship.amountCents
-    ?(showGrand?`Includes ${usd(ship.amountCents)} shipping · Tax at checkout`:`+${usd(ship.amountCents)} shipping · Tax at checkout`)
-    :`Free US shipping · Tax at checkout`;
-  const hint=step===2&&sponsor?`You cover ${usd(support(build,target).remaining)}`:q.later.length?`${q.later.length} for later`:ps.discountCents?`Saves ${usd(ps.discountCents)} · ${shipHint}`:shipHint;
+  let action=step===0?['Choose brain','Add accessories','Choose purpose'][section]||'Choose purpose':step===1?'Review build':!q.total?'Save build':sponsor?'Preview request':funded?'Preview checkout':checkingOut?'Redirecting…':q.recurringPlan?'Subscribe & checkout':'Proceed to checkout';
+  const shipHint=ship.rule==='none'
+    ? (q.recurringPlan?`Then ${q.recurringPlan.shortLabel} · Digital activation`:'Digital delivery · Tax at checkout')
+    : ship.amountCents
+      ?(showGrand?`Includes ${usd(ship.amountCents)} shipping · Tax at checkout`:`+${usd(ship.amountCents)} shipping · Tax at checkout`)
+      :`Free US shipping · Tax at checkout`;
+  const recHint=q.recurringPlan&&ship.rule!=='none'?`Then ${q.recurringPlan.shortLabel} · `:'';
+  const hint=step===2&&sponsor?`You cover ${usd(support(build,target).remaining)}`:q.later.length?`${q.later.length} for later`:ps.discountCents?`Saves ${usd(ps.discountCents)} · ${recHint}${shipHint}`:`${recHint}${shipHint}`;
   $('#total').innerHTML=`<div class="sum" aria-live="polite"><small>${label}</small><strong>${value}</strong><span>${hint}</span></div>${btn('next','',action,'primary',checkingOut?'disabled':'')}`;
 }
 function focusKey(){
@@ -535,6 +602,7 @@ function showOrderReceipt(order){
     <div class="twocol sum-line"><b>Shipping</b><span>${shipLabel}</span></div>
     <div class="twocol sum-line"><b>Sales tax</b><span>${usd(order.taxCents)}</span></div>
     <div class="twocol sum-line"><b>Total</b><strong>${usd(order.totalCents)}</strong></div>
+    ${order.accessSummary?`<div class="lw-concierge lw-receipt-note">${icon('cloud',18)}<span><b>Steadwell Access Private Cloud Active:</b> ${esc(order.accessSummary.label)}. Manage or cancel your subscription anytime via Stripe billing.</span></div>`:''}
     ${order.sightLensSummary?`<div class="lw-concierge lw-receipt-note">${icon('glasses',18)}<span><b>Custom Halo lenses queued:</b> ${esc(order.sightLensSummary.summary)} (${esc(order.sightLensSummary.rxBadge)}). Steadwell’s autonomous optical agent handles lens ordering &amp; installation so your Sight arrives ready to wear in one package.</span></div>`:''}
     ${order.laterItems?.length?`<p class="smallrow">Not included in this charge: ${order.laterItems.map(i=>esc(i.name)).join(', ')}.</p>`:''}
     ${btn('close','','Back to builder','primary wide')}`);
@@ -585,7 +653,9 @@ function handle(act,v,b){
     case 'jump-brain':close();openGroup(1);break;
     case 'next':advance();break;
     case 'pick':pick(v);break;
-    case 'confirm-brain':close();updateBuild(restore({...build,brain:v}),v==='smol'?build.main:v,v==='smol'?'setup':'part');break;
+    case 'confirm-brain':close();updateBuild(restore({...build,brain:v,accessAddOn:v==='access'?false:build.accessAddOn}),v==='smol'?build.main:v,v==='smol'?'setup':'part');break;
+    case 'access-plan':updateBuild(restore({...build,accessPlan:v==='yearly'?'yearly':'monthly'}),part,view);break;
+    case 'access-addon':updateBuild(restore({...build,accessAddOn:!build.accessAddOn}),part,view);break;
     case 'extra':toggleExtra(v);break;
     case 'edition':build.edition=v;render();break;
     case 'owned':resetSponsor();build.owned=!build.owned;prunePromos(build);render();break;
@@ -617,7 +687,7 @@ function handle(act,v,b){
     }
     case 'preset':applyPreset(v);break;
     case 'confirm-preset':close();updateBuild(preset(build,v),purposes[v].main,'setup');toast('Suggested setup applied.');break;
-    case 'edit':openGroup(v===build.main?0:v===build.brain?1:2);break;
+    case 'edit':openGroup(v===build.main?0:(v===build.brain||v==='access')?1:2);break;
     case 'library':robots.active()?robots.library():library();break;
     case 'save':save();break;
     case 'new':modal('Start fresh?',`<p>Your unsaved choices will be replaced by the starter setup.</p>${btn('reset','','Start fresh','primary wide')}${btn('library','','Cancel','secondary wide')}`);break;

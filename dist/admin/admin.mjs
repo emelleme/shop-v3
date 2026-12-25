@@ -17,7 +17,9 @@ const TOKEN_KEY = 'steadwell.admin.token';
 let token = sessionStorage.getItem(TOKEN_KEY) || '';
 let tab = 'queue';
 let filters = { q: '', status: 'all', fulfillment: 'all', mode: 'all' };
-let state = { overview: null, orders: [], customers: [], promos: [] };
+let state = { overview: null, orders: [], customers: [], promos: [], emails: null };
+let selectedEmailId = 'order_confirmation';
+let emailViewMode = 'html';
 let toastTimer;
 
 function toast(msg) {
@@ -62,13 +64,20 @@ function showApp() {
 }
 
 async function loadAll() {
-  const [overview, ordersData, customersData, promosData] = await Promise.all([
+  const [overview, ordersData, customersData, promosData, emailsData] = await Promise.all([
     api('/api/admin/overview'),
     api('/api/admin/orders'),
     api('/api/admin/customers'),
     api('/api/admin/promos'),
+    api('/api/admin/emails').catch(() => null),
   ]);
-  state = { overview, orders: ordersData.orders || [], customers: customersData.customers || [], promos: promosData.promos || [] };
+  state = {
+    overview,
+    orders: ordersData.orders || [],
+    customers: customersData.customers || [],
+    promos: promosData.promos || [],
+    emails: emailsData,
+  };
   const pill = $('#mode-pill');
   const mode = overview.readiness?.stripeMode;
   pill.textContent = mode ? `Stripe: ${mode}` : 'Stripe not set';
@@ -116,8 +125,9 @@ function renderOrdersTable(rows) {
     <thead><tr><th>Order</th><th>Customer</th><th>Items</th><th>Total</th><th>Payment</th><th>Fulfillment</th><th>Created</th></tr></thead>
     <tbody>${rows.map((o) => {
       const hasLens = (o.items || []).some((i) => i.key === 'sight-lens' || i.sku === 'steadwell-sight-lens');
+      const hasAccess = (o.items || []).some((i) => i.key === 'access' || String(i.sku || '').startsWith('steadwell-access'));
       return `<tr class="clickable" data-order-id="${esc(o.id)}">
-      <td><strong class="mono">${esc(o.order_number)}</strong><br><span class="pill ${o.stripe_mode === 'live' ? 'paid' : 'test'}">${esc(o.stripe_mode)}</span>${hasLens ? ' <span class="pill ok">Rx Lens</span>' : ''}</td>
+      <td><strong class="mono">${esc(o.order_number)}</strong><br><span class="pill ${o.stripe_mode === 'live' ? 'paid' : 'test'}">${esc(o.stripe_mode)}</span>${hasLens ? ' <span class="pill ok">Rx Lens</span>' : ''}${hasAccess ? ' <span class="pill shipped">Access</span>' : ''}</td>
       <td>${esc(o.customer_name || o.shipping_name || 'Guest')}<br><span class="muted">${esc(o.customer_email || '—')}</span></td>
       <td>${(o.items || []).map((i) => esc(i.name)).join('<br>')}</td>
       <td><strong>${usd(o.total_cents)}</strong><br><span class="muted">tax ${usd(o.tax_cents)}</span></td>
@@ -224,8 +234,57 @@ function renderPromos() {
   </div>`;
 }
 
+function renderEmailsTab() {
+  const templates = state.emails?.templates || [];
+  const provider = state.emails?.provider || { configured: false, provider: 'none', fromEmail: 'orders@steadwell.solutions' };
+  if (!templates.length) {
+    return '<div class="card empty">Email templates endpoint unavailable on this host.</div>';
+  }
+  const active = templates.find((t) => t.id === selectedEmailId) || templates[0];
+  selectedEmailId = active.id;
+  const provLabel = provider.configured
+    ? (provider.provider === 'cloudflare_email_sending' ? 'Cloudflare Email Sending' : 'Resend API')
+    : 'Preview mode (bind env.EMAIL or RESEND_API_KEY to send)';
+  return `<div class="email-layout">
+    <div class="card" style="padding:16px;display:grid;gap:12px">
+      <div>
+        <strong>Transactional templates (${templates.length})</strong>
+        <div style="margin-top:6px"><span class="pill ${provider.configured ? 'ok' : 'test'}">${esc(provLabel)}</span></div>
+        <div class="muted" style="font-size:.8rem;margin-top:6px">From: <span class="mono">${esc(provider.fromEmail)}</span></div>
+      </div>
+      <div class="email-list">${templates.map((t) => `<button type="button" class="email-item${t.id === active.id ? ' active' : ''}" data-email-tpl="${esc(t.id)}">
+        <strong>${esc(t.name)}</strong>
+        <small>${esc(t.trigger)}</small>
+      </button>`).join('')}</div>
+    </div>
+    <div class="card" style="display:grid;gap:14px">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
+        <div>
+          <h2 style="margin:0 0 4px">${esc(active.name)}</h2>
+          <div class="muted" style="font-size:.86rem"><strong>Subject:</strong> ${esc(active.subject)}</div>
+          <div class="muted" style="font-size:.82rem"><strong>Trigger:</strong> ${esc(active.trigger)} · Audience: ${esc(active.audience)}</div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button type="button" class="btn ${emailViewMode === 'html' ? 'primary' : 'ghost'}" data-email-view="html">HTML</button>
+          <button type="button" class="btn ${emailViewMode === 'text' ? 'primary' : 'ghost'}" data-email-view="text">Plain text</button>
+          <button type="button" class="btn ghost" data-email-copy="html">Copy HTML</button>
+          <button type="button" class="btn ghost" data-email-copy="text">Copy Text</button>
+        </div>
+      </div>
+      ${emailViewMode === 'html'
+        ? `<iframe class="email-frame" sandbox="" title="${esc(active.name)} preview" srcdoc="${esc(active.html)}"></iframe>`
+        : `<pre class="email-text">${esc(active.text)}</pre>`}
+      <form id="send-test-email-form" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;border-top:1px solid var(--line);padding-top:14px">
+        <input name="to" type="email" required placeholder="Send test preview to email@domain.com" style="flex:1;min-width:220px">
+        <input type="hidden" name="templateId" value="${esc(active.id)}">
+        <button type="submit" class="btn primary">Send test email</button>
+      </form>
+    </div>
+  </div>`;
+}
+
 function renderControls() {
-  if (tab === 'readiness' || tab === 'promos') { $('#controls').innerHTML = ''; return; }
+  if (tab === 'readiness' || tab === 'promos' || tab === 'emails') { $('#controls').innerHTML = ''; return; }
   if (tab === 'customers') {
     $('#controls').innerHTML = `<input id="q-input" value="${esc(filters.q)}" placeholder="Search customers by name, email, phone, or tag">`;
     return;
@@ -258,6 +317,7 @@ function render() {
   if (tab === 'queue' || tab === 'orders') $('#content').innerHTML = renderOrdersTable(filteredOrders());
   else if (tab === 'customers') $('#content').innerHTML = renderCustomersTable();
   else if (tab === 'promos') $('#content').innerHTML = renderPromos();
+  else if (tab === 'emails') $('#content').innerHTML = renderEmailsTab();
   else $('#content').innerHTML = renderReadiness();
 }
 
@@ -333,6 +393,13 @@ async function openOrder(id) {
   const { order, events } = data;
   const addrText = formatAddress(order.shippingAddress, order.shipping_name || order.customer_name);
   const opticalSheetHtml = renderOpticalLensSheet(order);
+  const accessSub = order.build?.accessSubscription;
+  const accessSheetHtml = accessSub
+    ? `<div class="card" style="margin:10px 0;background:#eef6fa;border-color:#c4dce9;padding:14px 16px">
+        <strong>Steadwell Access · Private Cloud Subscription</strong>
+        <div class="muted" style="margin-top:4px">${esc(accessSub.label)} · Billed ${esc(accessSub.interval)}ly via Stripe</div>
+      </div>`
+    : '';
   $('#drawer-body').innerHTML = `<div class="drawer-inner">
     <div class="drawer-head">
       <div>
@@ -367,6 +434,7 @@ async function openOrder(id) {
         ${order.purpose || order.purpose_note ? `<p class="muted" style="margin-top:10px"><strong>Purpose:</strong> ${esc([order.purpose, order.purpose_note].filter(Boolean).join(' · '))}</p>` : ''}
       </div>
     </div>
+    ${accessSheetHtml}
     ${opticalSheetHtml}
     <form id="fulfill-form" class="form-grid" data-id="${esc(order.id)}">
       <div class="form-row">
@@ -529,9 +597,30 @@ document.addEventListener('click', (ev) => {
       .catch((e) => toast(e.message));
     return;
   }
+  const emailTpl = ev.target.closest('[data-email-tpl]');
+  if (emailTpl) { selectedEmailId = emailTpl.dataset.emailTpl; render(); return; }
+  const emailView = ev.target.closest('[data-email-view]');
+  if (emailView) { emailViewMode = emailView.dataset.emailView; render(); return; }
+  const emailCopy = ev.target.closest('[data-email-copy]');
+  if (emailCopy) {
+    const active = (state.emails?.templates || []).find((t) => t.id === selectedEmailId);
+    if (active) {
+      const content = emailCopy.dataset.emailCopy === 'text' ? active.text : active.html;
+      navigator.clipboard?.writeText(content).then(() => toast(`Copied ${active.name} (${emailCopy.dataset.emailCopy.toUpperCase()}).`));
+    }
+    return;
+  }
   if (ev.target === $('#drawer')) $('#drawer').close();
 });
 document.addEventListener('submit', (ev) => {
+  if (ev.target.id === 'send-test-email-form') {
+    ev.preventDefault();
+    const fd = new FormData(ev.target);
+    api('/api/admin/emails', { method: 'POST', body: JSON.stringify(Object.fromEntries(fd.entries())) })
+      .then((res) => toast(res.sent ? `Test email sent via ${res.provider}.` : (res.reason || 'Preview mode — bind env.EMAIL to send.')))
+      .catch((e) => toast(e.message));
+    return;
+  }
   if (ev.target.id !== 'new-promo-form') return;
   ev.preventDefault();
   const fd = new FormData(ev.target);

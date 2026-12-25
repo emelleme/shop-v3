@@ -59,7 +59,7 @@ export const tasks=[
 
 export const options={
  brain:[
-  ['local','Local Smol',0,'Onboard conversation and simple controls.'],
+  ['local','Local Trellis',0,'Onboard conversation and simple controls.'],
   ['edge','VITA Edge',2499,'Add a private 128 GB DDR5 workstation for local inference.'],
   ['studio','VITA Studio',4199,'Add a 128 GB unified-memory workstation for VLA & teleop.'],
   ['foundry','Foundry GX1',4299,'Add a dedicated NVIDIA GB10 Grace Blackwell AI supercomputer.']
