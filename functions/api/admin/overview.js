@@ -3,6 +3,7 @@ import { DEFAULT_TAX_CODE } from '../../_lib/catalog.mjs';
 import { resolveEmailProviderStatus } from '../../_lib/email-templates.mjs';
 import { deriveCookieSecret, getHeartBadgeConfig } from '../../_lib/heartbadge.mjs';
 import { parseAllowedCountries, resolveShippingPolicy, stripeModeFromKey } from '../../_lib/stripe.mjs';
+import { listOpenMessageThreads } from '../../_lib/trellis-thread.mjs';
 
 export async function onRequestGet({ request, env }) {
   const denied = await requireAdmin(request, env);
@@ -87,6 +88,9 @@ export async function onRequestGet({ request, env }) {
     ).all();
     recentWebhooks = whRes.results || [];
   } catch {}
+  const threads = await listOpenMessageThreads(env.DB, 100);
+  const openLoopsCount = threads.filter((t) => t.hasOpenLoop).length;
+  const awaitingSteadwellCount = threads.filter((t) => t.awaiting === 'steadwell').length;
 
   const stripeMode = stripeModeFromKey(env?.STRIPE_SECRET_KEY);
   const shipping = resolveShippingPolicy(env);
@@ -100,6 +104,8 @@ export async function onRequestGet({ request, env }) {
         ...summary,
         customersCount: customersRow?.n || 0,
         webhookEventsCount: webhooksRow?.n || 0,
+        openLoopsCount,
+        awaitingSteadwellCount,
       },
       readiness: {
         stripeSecretConfigured: Boolean(stripeMode),

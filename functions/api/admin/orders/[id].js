@@ -1,10 +1,15 @@
 import { adminHeaders, getAdminActor, requireAdmin } from '../../../_lib/admin.mjs';
 import { FULFILLMENT_STATUSES, logOrderEvent, sanitizeTrackingUrl } from '../../../_lib/crm.mjs';
 import { sendSteadwellEmail } from '../../../_lib/email-templates.mjs';
+import {
+  formatShippingAddressLines,
+  listOrderMessages,
+  sanitizeShippingAddress,
+  summarizeOpenLoopState,
+} from '../../../_lib/trellis-thread.mjs';
 
 function formatAddrText(addr, name) {
-  if (!addr) return '';
-  return [name, addr.line1, addr.line2, `${addr.city || ''}${addr.state ? ', ' + addr.state : ''} ${addr.postal_code || ''}`.trim(), addr.country].filter(Boolean).join('\n');
+  return formatShippingAddressLines(addr, name);
 }
 
 export async function onRequestGet({ request, env, params }) {
@@ -33,10 +38,15 @@ export async function onRequestGet({ request, env, params }) {
   try { shippingAddress = row.shipping_address_json ? JSON.parse(row.shipping_address_json) : null; } catch {}
   try { build = JSON.parse(row.build_json || 'null'); } catch {}
 
+  const messages = await listOrderMessages(env.DB, row.id, { includeInternal: true });
+  const openLoop = summarizeOpenLoopState(messages);
+
   return Response.json(
     {
       order: { ...row, items, laterItems, shippingAddress, build },
       events: eventsRes.results || [],
+      messages,
+      openLoop,
     },
     { headers: adminHeaders() }
   );
@@ -81,9 +91,46 @@ export async function onRequestPatch({ request, env, params }) {
     ? String(body.internalNotes || '').slice(0, 2000)
     : row.internal_notes;
 
+  let nextShippingName = row.shipping_name;
+  let nextCustomerPhone = row.customer_phone;
+  let nextShippingAddrJson = row.shipping_address_json;
+  let nextShippingCountry = row.shipping_country;
+  let shippingDetailsChanged = false;
+
+  if (body.shippingName !== undefined) {
+    const cleanName = String(body.shippingName || '').trim().slice(0, 120) || null;
+    if (cleanName !== row.shipping_name) {
+      nextShippingName = cleanName;
+      shippingDetailsChanged = true;
+    }
+  }
+  if (body.customerPhone !== undefined) {
+    const cleanPhone = String(body.customerPhone || '').trim().slice(0, 40) || null;
+    if (cleanPhone !== row.customer_phone) {
+      nextCustomerPhone = cleanPhone;
+      shippingDetailsChanged = true;
+    }
+  }
+  if (body.shippingAddress !== undefined) {
+    const cleanAddr = sanitizeShippingAddress(body.shippingAddress);
+    if (body.shippingAddress && !cleanAddr) {
+      return Response.json({ error: 'Shipping address requires street line 1, city, and postal code.' }, { status: 400, headers: adminHeaders() });
+    }
+    const serialized = cleanAddr ? JSON.stringify(cleanAddr) : null;
+    if (serialized !== row.shipping_address_json) {
+      nextShippingAddrJson = serialized;
+      nextShippingCountry = cleanAddr ? cleanAddr.country : row.shipping_country;
+      shippingDetailsChanged = true;
+    }
+  }
+
   await env.DB.prepare(
     `UPDATE orders
      SET fulfillment_status = ?,
+         shipping_name = ?,
+         customer_phone = ?,
+         shipping_address_json = ?,
+         shipping_country = ?,
          tracking_carrier = ?,
          tracking_number = ?,
          tracking_url = ?,
@@ -93,11 +140,25 @@ export async function onRequestPatch({ request, env, params }) {
          updated_at = datetime('now')
      WHERE id = ?`
   )
-    .bind(nextStatus, trackingCarrier, trackingNumber, trackingUrl, internalNotes, nextStatus, nextStatus, row.id)
+    .bind(
+      nextStatus,
+      nextShippingName,
+      nextCustomerPhone,
+      nextShippingAddrJson,
+      nextShippingCountry,
+      trackingCarrier,
+      trackingNumber,
+      trackingUrl,
+      internalNotes,
+      nextStatus,
+      nextStatus,
+      row.id
+    )
     .run();
 
   const changes = [];
   if (nextStatus !== row.fulfillment_status) changes.push(`status: ${row.fulfillment_status} → ${nextStatus}`);
+  if (shippingDetailsChanged) changes.push('shipping details updated');
   if (trackingNumber !== row.tracking_number) changes.push(`tracking: ${trackingNumber || 'cleared'}`);
   if (trackingCarrier !== row.tracking_carrier) changes.push(`carrier: ${trackingCarrier || 'cleared'}`);
   if (internalNotes !== row.internal_notes) changes.push('internal notes updated');

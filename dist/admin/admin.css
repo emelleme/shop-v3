@@ -51,6 +51,25 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .tabs button[aria-current=page]:after{content:'';position:absolute;left:0;right:0;bottom:-1px;height:2px;background:var(--ink)}
 .tab-badge{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 6px;border-radius:999px;font-size:.72rem;font-weight:700;background:var(--green);color:#fff}
 .tab-badge.muted-badge{background:#eaece8;color:#3e453e}
+.tab-badge.warn-badge{background:#b86200;color:#fff}
+.thread-wrap{display:grid;gap:10px;border-top:1px solid var(--line);padding-top:14px}
+.thread-list{display:grid;gap:8px;max-height:300px;overflow:auto;padding-right:2px}
+.msg-bubble{border:1px solid #e1e6df;border-radius:12px;padding:11px 13px;background:#fff;display:grid;gap:5px}
+.msg-bubble.is-member{background:#f4f8f4;border-color:#c9decb}
+.msg-bubble.is-admin{background:#f5f8fc;border-color:#c7d9ec}
+.msg-bubble.is-internal{background:#fff8eb;border-color:#ecd29c;border-style:dashed}
+.msg-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:.77rem;color:var(--muted)}
+.msg-head strong{color:var(--ink);font-size:.82rem}
+.msg-body{margin:0;font-size:.88rem;line-height:1.48;white-space:pre-wrap;color:#1e261f}
+.msg-foot{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:.73rem;color:var(--muted)}
+.chip-row{display:flex;gap:6px;flex-wrap:wrap}
+.chip-btn{border:1px solid #cfd7cf;background:#fff;border-radius:999px;padding:4px 10px;font-size:.76rem;font-weight:700;color:#354338;cursor:pointer}
+.chip-btn:hover{border-color:var(--green);color:var(--green);background:#f2f8f3}
+.loop-pill-steadwell{background:#fff0d4;color:#8f4d00}
+.loop-pill-member{background:#e6f2fa;color:#0e4f86}
+.loop-pill-resolved{background:var(--green-soft);color:var(--green)}
+.ship-editor{border:1px solid #dfe4dc;border-radius:12px;padding:14px;background:#fafbf9;display:grid;gap:10px}
+.ship-editor summary{cursor:pointer;font-weight:700;font-size:.88rem;color:#253128}
 
 .segments{display:flex;gap:8px;flex-wrap:wrap}
 .seg-btn{display:inline-flex;align-items:center;gap:6px;padding:7px 14px;border-radius:999px;border:1px solid var(--line);background:#fff;font-size:.84rem;font-weight:700;color:#4a5249;cursor:pointer}

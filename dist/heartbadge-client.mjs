@@ -497,6 +497,18 @@ export class HeartBadgeShopClient {
     if (!res.ok) throw new Error(data?.error || 'Could not update order.');
     return data;
   }
+
+  async sendOrderMessage(orderId, payload) {
+    const res = await fetch(`/api/member/orders/${encodeURIComponent(orderId)}/messages`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data?.error || 'Could not send message.');
+    return data;
+  }
 }
 
 export function renderHeartBadgeConnectMarkup(snap, { nextPath = '/', heading = 'Connect your HeartBadge', subtitle = '', esc }) {

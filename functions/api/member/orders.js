@@ -1,4 +1,5 @@
 import { readHeartBadgeSession } from '../../_lib/heartbadge.mjs';
+import { listOrderMessages, summarizeOpenLoopState } from '../../_lib/trellis-thread.mjs';
 import { sightLensQuote } from '../../../dist/sight-lenses.mjs';
 
 const MEMBER_HEADERS = {
@@ -21,7 +22,7 @@ export function orderBelongsToMember(row, memberRef) {
   return Boolean(build?.heartbadge?.memberRef && build.heartbadge.memberRef === memberRef);
 }
 
-export function formatMemberOrder(row, events = []) {
+export function formatMemberOrder(row, events = [], messages = []) {
   let items = [];
   let laterItems = [];
   let shippingAddress = null;
@@ -56,6 +57,24 @@ export function formatMemberOrder(row, events = []) {
   const fulfillmentStatus = row.fulfillment_status || 'unfulfilled';
   const editable = !['shipped', 'delivered', 'canceled'].includes(fulfillmentStatus);
   const customerUpdates = Array.isArray(build?.customerUpdates) ? build.customerUpdates : [];
+  const sharedMessages = (messages || []).filter((m) => m.visibility !== 'internal');
+  const openLoop = summarizeOpenLoopState(sharedMessages);
+  const threadHeadHash = sharedMessages.length ? sharedMessages[sharedMessages.length - 1].contentHash : null;
+  const roboticsSummary = build?.kind === 'robotics' && build?.robot
+    ? {
+        modelId: build.robot.id,
+        qty: build.robot.qty || 1,
+        paint: build.robot.paint || null,
+        trim: build.robot.trim || null,
+        head: build.robot.head || null,
+        hands: build.robot.hands || null,
+        callsign: build.robot.callsign || null,
+        paymentPlan: build.paymentPlan || null,
+        configuredTotalCents: build.configuredTotalCents || row.total_cents || 0,
+        depositTotalCents: build.depositTotalCents || null,
+        balanceDueCents: build.balanceDueCents || 0,
+      }
+    : null;
 
   return {
     id: row.id,
@@ -74,6 +93,7 @@ export function formatMemberOrder(row, events = []) {
     taxCents: row.tax_cents || 0,
     totalCents: row.total_cents || 0,
     shippingName: row.shipping_name || row.customer_name || null,
+    shippingPhone: row.customer_phone || null,
     shippingAddress,
     trackingCarrier: row.tracking_carrier || null,
     trackingNumber: row.tracking_number || null,
@@ -84,10 +104,14 @@ export function formatMemberOrder(row, events = []) {
     purposeNote: row.purpose_note || '',
     sightLensSummary,
     accessSummary,
+    roboticsSummary,
     customerUpdates,
+    messages: sharedMessages,
+    openLoop,
+    threadHeadHash,
     cancelRequested: Boolean(build?.cancelRequested),
     events: events
-      .filter((e) => !['admin'].includes(e.actor) || e.event_type === 'fulfillment_updated')
+      .filter((e) => !String(e.actor || '').startsWith('hb:') && e.actor !== 'admin' || ['fulfillment_updated', 'admin_email_sent', 'admin_message_posted'].includes(e.event_type))
       .map((e) => ({
         eventType: e.event_type,
         summary: e.summary,
@@ -138,7 +162,8 @@ export async function handleListMemberOrders({ request, env, fetchImpl = fetch }
         .all();
       events = evRes.results || [];
     } catch {}
-    orders.push(formatMemberOrder(row, events));
+    const messages = await listOrderMessages(env.DB, row.id, { includeInternal: false });
+    orders.push(formatMemberOrder(row, events, messages));
   }
 
   return Response.json(

@@ -1,11 +1,12 @@
 // Transactional email templates (HTML + plain text) and provider-ready sender
 // for Steadwell Shop v3 (supports Cloudflare Email Sending binding or Resend API).
 
-const DEFAULT_FROM_EMAIL = 'orders@steadwell.solutions';
+const DEFAULT_FROM_EMAIL = 'no-reply@steadwell.solutions';
 const DEFAULT_FROM_NAME = 'Steadwell Solutions';
 const DEFAULT_REPLY_TO = 'support@steadwell.solutions';
 const ACADEMY_URL = 'https://steadwell.solutions/start';
 const SHOP_URL = 'https://shop.steadwell.solutions';
+const ORDERS_PORTAL_URL = 'https://shop.steadwell.solutions/#orders';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
@@ -53,7 +54,7 @@ function layoutHtml({ preheader, eyebrow, heading, bodyHtml, ctaLabel = '', ctaU
         <tr>
           <td style="background:#f7f9f6;padding:18px 28px;border-top:1px solid #e5eae3;font-size:12.5px;line-height:1.55;color:#5d6861">
             ${footerNote ? `<p style="margin:0 0 8px">${esc(footerNote)}</p>` : ''}
-            <p style="margin:0">Questions? Reply directly to this email or write to <a href="mailto:${DEFAULT_REPLY_TO}" style="color:#205e3f;font-weight:700;text-decoration:none">${DEFAULT_REPLY_TO}</a>.</p>
+            <p style="margin:0">Sent from <span style="font-family:ui-monospace,Menlo,monospace">${DEFAULT_FROM_EMAIL}</span>. Need help or want to message us? Open <a href="${ORDERS_PORTAL_URL}" style="color:#205e3f;font-weight:700;text-decoration:none">My Orders</a> or write to <a href="mailto:${DEFAULT_REPLY_TO}" style="color:#205e3f;font-weight:700;text-decoration:none">${DEFAULT_REPLY_TO}</a>.</p>
             <p style="margin:6px 0 0;color:#7a857e">Steadwell Solutions · <a href="${SHOP_URL}" style="color:#5d6861;text-decoration:underline">shop.steadwell.solutions</a> · <a href="${ACADEMY_URL}" style="color:#5d6861;text-decoration:underline">Steadwell Academy</a></p>
           </td>
         </tr>
@@ -450,6 +451,71 @@ export const EMAIL_TEMPLATE_CATALOG = [
         `Optional Q1 2027 build slot deposit: ${usd(data.depositTotalCents)} ($2,500/unit)`,
         '',
         'Reply to this email with PO or tax-exemption details to finalize your signed PDF quote and wire/ACH schedule.',
+      ].filter(Boolean).join('\n');
+      return { subject, html, text };
+    },
+  },
+  {
+    id: 'order_message',
+    name: 'Order Update / Member Message',
+    trigger: 'Admin sends a threaded order or shipping message from /admin',
+    audience: 'Customer',
+    sampleData: {
+      orderNumber: 'SW-2026-A4B9C210',
+      customerName: 'Jordan Ellis',
+      topicLabel: 'Shipping & address',
+      subjectLine: 'Please confirm your updated delivery apartment #',
+      messageBody: 'Hi Jordan — before we dispatch your Steadwell Sight + Sound Pocket box, please confirm Apt 4B is still the best drop-off address. You can reply right inside your private HeartBadge order thread so everything stays organized.',
+      loopLabel: 'Awaiting your reply',
+      shippingAddress: 'Jordan Ellis\n742 Evergreen Ave, Apt 4B\nAustin, TX 78701\nUS',
+      trackingCarrier: '',
+      trackingNumber: '',
+      trackingUrl: '',
+      portalUrl: ORDERS_PORTAL_URL,
+    },
+    render(data) {
+      const first = (data.customerName || 'there').split(' ')[0];
+      const topic = data.topicLabel || 'Order update';
+      const subject = data.subjectLine
+        ? `${data.subjectLine} — ${data.orderNumber}`
+        : `Message about your Steadwell order ${data.orderNumber} (${topic})`;
+      const safeMsgHtml = esc(data.messageBody || '').replace(/\n/g, '<br>');
+      const trackingBlock = data.trackingNumber
+        ? `<div style="margin:14px 0;padding:13px 15px;border-radius:11px;background:#f4f8f4;border:1px solid #d5e3d7;font-size:13.5px"><strong>Tracking:</strong> ${esc(data.trackingCarrier || 'Carrier')} · <span style="font-family:ui-monospace,Menlo,monospace">${esc(data.trackingNumber)}</span>${data.trackingUrl ? ` · <a href="${esc(data.trackingUrl)}" style="color:#205e3f;font-weight:700">Track package ↗</a>` : ''}</div>`
+        : '';
+      const addrBlock = data.shippingAddress
+        ? `<div style="margin:14px 0;padding:13px 15px;border-radius:11px;background:#f6f8f5;border:1px solid #e3e8e2;font-size:13.5px"><strong style="display:block;margin-bottom:4px;color:#15241b">Current shipping address</strong><span style="white-space:pre-line;color:#4a554e">${esc(data.shippingAddress)}</span></div>`
+        : '';
+      const bodyHtml = `
+        <p style="margin:0 0 12px">Hi ${esc(first)},</p>
+        <div style="margin:0 0 12px"><span style="display:inline-block;padding:4px 10px;border-radius:999px;background:#e8f4ec;color:#205e3f;font-size:12px;font-weight:700;letter-spacing:0.03em;text-transform:uppercase">${esc(topic)}</span>${data.loopLabel ? ` <span style="display:inline-block;padding:4px 10px;border-radius:999px;background:#fff3dc;color:#9a5400;font-size:12px;font-weight:700;margin-left:4px">${esc(data.loopLabel)}</span>` : ''}</div>
+        <div style="margin:12px 0 16px;padding:15px 16px;border-radius:12px;background:#fafbf9;border:1px solid #e2e7e0;font-size:14.5px;line-height:1.6;color:#1d2821">${safeMsgHtml}</div>
+        ${trackingBlock}
+        ${addrBlock}
+        <p style="margin:12px 0 0;font-size:13.5px;color:#4f5a53">Reply directly inside your private <strong>My Orders</strong> thread with your HeartBadge so your conversation, shipping details, and optical Rx stay organized together.</p>
+      `;
+      const portalUrl = data.portalUrl || ORDERS_PORTAL_URL;
+      const html = layoutHtml({
+        preheader: (data.subjectLine || data.messageBody || `New message on ${data.orderNumber}`).slice(0, 120),
+        eyebrow: topic,
+        heading: `Order ${data.orderNumber}`,
+        bodyHtml,
+        ctaLabel: 'View & reply in My Orders',
+        ctaUrl: portalUrl,
+        footerNote: `Do not reply directly to ${DEFAULT_FROM_EMAIL}. All order messages are stored privately on your HeartBadge thread at ${portalUrl}.`,
+      });
+      const text = [
+        `Steadwell Solutions — Message on Order ${data.orderNumber}`,
+        `Topic: ${topic}${data.loopLabel ? ` · ${data.loopLabel}` : ''}`,
+        '',
+        `Hi ${first},`,
+        '',
+        data.messageBody || '',
+        data.trackingNumber ? `\nTracking: ${data.trackingCarrier || 'Carrier'} ${data.trackingNumber}${data.trackingUrl ? ` (${data.trackingUrl})` : ''}` : '',
+        data.shippingAddress ? `\nCurrent shipping address:\n${data.shippingAddress}` : '',
+        '',
+        `View & reply privately with HeartBadge: ${portalUrl}`,
+        `(Sent from ${DEFAULT_FROM_EMAIL}.)`,
       ].filter(Boolean).join('\n');
       return { subject, html, text };
     },

@@ -25,15 +25,20 @@ import { handleHeartBadgeRequest } from './functions/api/heartbadge/[[path]].js'
 import { handleListMemberOrders } from './functions/api/member/orders.js';
 import { handleClaimMemberOrder } from './functions/api/member/orders/claim.js';
 import { handleUpdateMemberOrder } from './functions/api/member/orders/[id].js';
+import { handleMemberOrderMessagesGet, handleMemberOrderMessagesPost } from './functions/api/member/orders/[id]/messages.js';
+import { handleGetCoraMemberContext } from './functions/api/member/cora-context.js';
 import { onRequestGet as handleAdminOverview } from './functions/api/admin/overview.js';
 import { onRequestGet as handleAdminOrders } from './functions/api/admin/orders.js';
 import { onRequestPatch as handleAdminOrderPatch } from './functions/api/admin/orders/[id].js';
+import { handleAdminOrderMessagesPost } from './functions/api/admin/orders/[id]/messages.js';
+import { onRequestGet as handleAdminMessages } from './functions/api/admin/messages.js';
 
 function createMockDb() {
   const orders = new Map();
   const webhookEvents = new Map();
   const customers = new Map();
   const orderEvents = [];
+  const orderMessages = [];
   const promoCodes = new Map([
     ['FOUNDER37', {
       code: 'FOUNDER37',
@@ -93,6 +98,7 @@ function createMockDb() {
     webhookEvents,
     customers,
     orderEvents,
+    orderMessages,
     promoCodes,
     prepare(sql) {
       const normalized = sql.replace(/\s+/g, ' ').trim();
@@ -115,6 +121,11 @@ function createMockDb() {
             }
             return null;
           }
+          if (normalized.includes('FROM order_messages WHERE order_id = ? ORDER BY created_at DESC')) {
+            const [oid] = this.params;
+            const list = orderMessages.filter((m) => m.order_id === oid);
+            return list.length ? { content_hash: list[list.length - 1].content_hash } : null;
+          }
           if (normalized.includes('FROM orders')) {
             return matchOrder(normalized, this.params);
           }
@@ -128,6 +139,31 @@ function createMockDb() {
               .filter((r) => r.heartbadge_member_ref === ref || (needle && String(r.build_json || '').includes(needle)))
               .map((r) => ({ ...r }));
             return { results };
+          }
+          if (normalized.includes('FROM order_messages WHERE order_id = ? AND visibility')) {
+            const [oid] = this.params;
+            return { results: orderMessages.filter((m) => m.order_id === oid && m.visibility === 'shared').map((m) => ({ ...m })) };
+          }
+          if (normalized.includes('FROM order_messages WHERE order_id = ? ORDER BY created_at ASC')) {
+            const [oid] = this.params;
+            return { results: orderMessages.filter((m) => m.order_id === oid).map((m) => ({ ...m })) };
+          }
+          if (normalized.includes('FROM order_messages m JOIN orders o')) {
+            return {
+              results: orderMessages
+                .filter((m) => m.visibility === 'shared')
+                .map((m) => {
+                  const o = orders.get(m.order_id) || {};
+                  return {
+                    ...m,
+                    order_number: o.order_number,
+                    customer_name: o.customer_name,
+                    customer_email: o.customer_email,
+                    order_status: o.status,
+                    fulfillment_status: o.fulfillment_status,
+                  };
+                }),
+            };
           }
           if (normalized.includes('FROM order_events WHERE order_id = ?')) {
             const [oid] = this.params;
@@ -258,11 +294,45 @@ function createMockDb() {
             if (row && !row.customer_id) row.customer_id = customerId;
             return { success: true };
           }
+          if (normalized.startsWith('INSERT INTO order_messages')) {
+            const [
+              id, order_id, member_ref, topic, sender_role, sender_label,
+              visibility, subject, body, loop_status, email_sent, email_provider,
+              email_message_id, prev_hash, content_hash, created_at,
+            ] = this.params;
+            orderMessages.push({
+              id, order_id, member_ref, topic, sender_role, sender_label,
+              visibility, subject, body, loop_status, email_sent, email_provider,
+              email_message_id, prev_hash, content_hash, created_at,
+            });
+            return { success: true };
+          }
           if (normalized.startsWith('UPDATE orders SET fulfillment_status = ?')) {
-            const [fulfillment_status, tracking_carrier, tracking_number, tracking_url, internal_notes, , , id] = this.params;
+            const [
+              fulfillment_status, shipping_name, customer_phone, shipping_address_json,
+              shipping_country, tracking_carrier, tracking_number, tracking_url,
+              internal_notes, , , id,
+            ] = this.params;
             const row = orders.get(id);
             if (row) {
-              Object.assign(row, { fulfillment_status, tracking_carrier, tracking_number, tracking_url, internal_notes });
+              Object.assign(row, {
+                fulfillment_status, shipping_name, customer_phone, shipping_address_json,
+                shipping_country, tracking_carrier, tracking_number, tracking_url, internal_notes,
+              });
+            }
+            return { success: true };
+          }
+          if (normalized.startsWith('UPDATE orders SET build_json = ?, shipping_name = ?')) {
+            const [
+              build_json, shipping_name, customer_phone, shipping_address_json,
+              shipping_country, purpose_note, internal_notes, id,
+            ] = this.params;
+            const row = orders.get(id);
+            if (row) {
+              Object.assign(row, {
+                build_json, shipping_name, customer_phone, shipping_address_json,
+                shipping_country, purpose_note, internal_notes,
+              });
             }
             return { success: true };
           }
@@ -996,7 +1066,7 @@ test('Steadwell Access ($6.99/mo & $69.99/yr) creates valid Stripe subscription 
 
 test('Transactional email templates render HTML & plain text and support Cloudflare Email Sending binding', async () => {
   const previews = listEmailTemplatePreviews();
-  assert.equal(previews.length, 6);
+  assert.equal(previews.length, 7);
   for (const tpl of previews) {
     assert.ok(tpl.subject.length > 10);
     assert.ok(tpl.html.includes('Steadwell'));
@@ -1021,7 +1091,7 @@ test('Transactional email templates render HTML & plain text and support Cloudfl
   assert.equal(cf.sent, true);
   assert.equal(cf.provider, 'cloudflare_email_sending');
   assert.equal(sentPayload.to, 'member@example.com');
-  assert.equal(sentPayload.from.email, 'orders@steadwell.solutions');
+  assert.equal(sentPayload.from.email, 'no-reply@steadwell.solutions');
   assert.ok(sentPayload.html && sentPayload.text);
 });
 
@@ -1295,4 +1365,193 @@ test('Admin overview, orders projection, and fulfillment patch handle optical Rx
   assert.equal(patched.emailResult.sent, false);
   assert.equal(patched.events.some((e) => e.actor === 'hb:HB-F-000000016-IND-ST-I'), true);
   assert.equal(patched.events.some((e) => e.event_type === 'shipping_email_skipped'), true);
+});
+
+test('Trellis order threads, shipping edits, no-reply emails, visibility boundaries, and CoRA member context work end to end', async () => {
+  const db = createMockDb();
+  const env = {
+    DB: db,
+    RESEND_API_KEY: 're_test_key_placeholder',
+    HEARTBADGE_SESSION_SECRET: 'trellis-unit-test-secret-32chars-ok',
+    ADMIN_HEARTBADGE_USERS: 'tank,mr_admin_tank',
+    SITE_URL: 'https://shop.steadwell.solutions',
+  };
+  const origin = 'https://shop.steadwell.solutions';
+  const mintCookie = async (memberRef, displayId) => {
+    const [, raw] = await mintHeartCodeSessionCookie(new Request(origin), env, {
+      sessionToken: `hcs_${memberRef}`,
+      memberRef,
+      displayId,
+      badgeTier: 'full',
+      founder: false,
+      expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+    });
+    return raw.split(';')[0];
+  };
+  const aliceCookie = await mintCookie('mr_alice', 'HB-F-000000101-IND-ST-I');
+  const bobCookie = await mintCookie('mr_bob', 'HB-F-000000202-IND-ST-I');
+  const adminCookie = await mintCookie('mr_admin_tank', 'HB-F-000000016-IND-ST-I');
+
+  db.orders.set('ord-alice', {
+    id: 'ord-alice',
+    order_number: 'SW-2026-ALICE9',
+    status: 'paid',
+    fulfillment_status: 'unfulfilled',
+    stripe_mode: 'live',
+    stripe_session_id: 'cs_live_secret_session',
+    stripe_payment_intent_id: 'pi_live_secret_intent',
+    customer_email: 'alice@example.com',
+    customer_name: 'Alice Buyer',
+    customer_phone: '512-555-0100',
+    shipping_name: 'Alice Buyer',
+    shipping_address_json: JSON.stringify({ line1: '100 Main St', city: 'Austin', state: 'TX', postal_code: '78701', country: 'US' }),
+    shipping_country: 'US',
+    heartbadge_member_ref: 'mr_alice',
+    heartbadge_handle: 'HB-F-000000101-IND-ST-I',
+    items_json: JSON.stringify([{ key: 'sight', name: 'Steadwell Sight', quantity: 1, unitAmountCents: 49900 }]),
+    later_items_json: '[]',
+    build_json: JSON.stringify({ sightLens: { rxMode: 'send_later', rxFile: { name: 'rx.png', dataUrl: 'data:image/png;base64,SECRETRAW' } }, heartbadge: { memberRef: 'mr_alice', handle: 'HB-F-000000101-IND-ST-I' } }),
+    purpose: '',
+    purpose_note: '',
+    subtotal_cents: 49900,
+    discount_cents: 0,
+    shipping_cents: 4900,
+    tax_cents: 4000,
+    total_cents: 58800,
+    amount_refunded_cents: 0,
+    internal_notes: 'SECRET_INTERNAL_BENCH_NOTE',
+    created_at: '2026-12-25T13:00:00Z',
+  });
+
+  // 1) Alice updates shipping details prior to dispatch
+  const shipRes = await handleUpdateMemberOrder({
+    request: new Request(`${origin}/api/member/orders/ord-alice`, {
+      method: 'PATCH',
+      headers: { Cookie: aliceCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        shippingName: 'Alice B.',
+        customerPhone: '512-555-0199',
+        shippingAddress: { line1: '200 Congress Ave', line2: 'Apt 9C', city: 'Austin', state: 'TX', postal_code: '78701', country: 'US' },
+      }),
+    }),
+    env,
+    orderId: 'ord-alice',
+  });
+  assert.equal(shipRes.status, 200);
+  const shipJson = await shipRes.json();
+  assert.equal(shipJson.order.shippingAddress.line1, '200 Congress Ave');
+  assert.equal(shipJson.order.openLoop.awaiting, 'steadwell');
+
+  // 2) Alice sends a threaded order message -> chained sha256 provenance
+  const msgRes = await handleMemberOrderMessagesPost({
+    request: new Request(`${origin}/api/member/orders/ord-alice/messages`, {
+      method: 'POST',
+      headers: { Cookie: aliceCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ topic: 'shipping', subject: 'Buzz code', body: 'Gate code is 4412.' }),
+    }),
+    env,
+    orderId: 'ord-alice',
+  });
+  assert.equal(msgRes.status, 201);
+  const msgJson = await msgRes.json();
+  assert.ok(msgJson.message.contentHash.startsWith('sha256:'));
+  assert.ok(msgJson.message.prevHash.startsWith('sha256:'));
+
+  // 3) Cross-member isolation: Bob cannot read or post to Alice's thread
+  const bobGet = await handleMemberOrderMessagesGet({
+    request: new Request(`${origin}/api/member/orders/ord-alice/messages`, { headers: { Cookie: bobCookie } }),
+    env,
+    orderId: 'ord-alice',
+  });
+  assert.equal(bobGet.status, 404);
+  const bobPost = await handleMemberOrderMessagesPost({
+    request: new Request(`${origin}/api/member/orders/ord-alice/messages`, {
+      method: 'POST',
+      headers: { Cookie: bobCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ topic: 'shipping', body: 'hijack attempt' }),
+    }),
+    env,
+    orderId: 'ord-alice',
+  });
+  assert.equal(bobPost.status, 404);
+
+  // 4) Admin sends shared email from no-reply@steadwell.solutions via Resend
+  let sentResend = null;
+  const mockFetch = async (url, init) => {
+    sentResend = { url, body: JSON.parse(init.body) };
+    return new Response(JSON.stringify({ id: 're_msg_123' }), { status: 200 });
+  };
+  const adminSend = await handleAdminOrderMessagesPost({
+    request: new Request(`${origin}/api/admin/orders/ord-alice/messages`, {
+      method: 'POST',
+      headers: { Cookie: adminCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        visibility: 'shared',
+        sendEmail: true,
+        includeShipping: true,
+        topic: 'shipping',
+        loopStatus: 'open_they_owe',
+        subject: 'Address confirmed — need Rx',
+        body: 'Got your Apt 9C update and gate code. Please confirm your Rx upload.',
+      }),
+    }),
+    env,
+    orderId: 'ord-alice',
+    fetchImpl: mockFetch,
+  });
+  assert.equal(adminSend.status, 201);
+  const adminSendJson = await adminSend.json();
+  assert.equal(adminSendJson.emailResult.sent, true);
+  assert.equal(sentResend.url, 'https://api.resend.com/emails');
+  assert.equal(sentResend.body.from, 'Steadwell Solutions <no-reply@steadwell.solutions>');
+  assert.equal(sentResend.body.to[0], 'alice@example.com');
+
+  // 5) Admin logs internal-only note (must stay hidden from member & CoRA!)
+  const internalRes = await handleAdminOrderMessagesPost({
+    request: new Request(`${origin}/api/admin/orders/ord-alice/messages`, {
+      method: 'POST',
+      headers: { Cookie: adminCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ visibility: 'internal', topic: 'optical_rx', body: 'PRIVATE_VENDOR_NOTE_XYZ' }),
+    }),
+    env,
+    orderId: 'ord-alice',
+  });
+  assert.equal(internalRes.status, 201);
+
+  // 6) Admin Messages inbox sees Alice's thread
+  const inboxRes = await handleAdminMessages({
+    request: new Request(`${origin}/api/admin/messages`, { headers: { Cookie: adminCookie } }),
+    env,
+  });
+  assert.equal(inboxRes.status, 200);
+  const inboxJson = await inboxRes.json();
+  assert.equal(inboxJson.counts.awaitingMember, 1);
+
+  // 7) CoRA member context is strictly scoped & redacted
+  const coraRes = await handleGetCoraMemberContext({
+    request: new Request(`${origin}/api/member/cora-context`, { headers: { Cookie: aliceCookie } }),
+    env,
+  });
+  assert.equal(coraRes.status, 200);
+  const coraText = await coraRes.text();
+  assert.equal(coraText.includes('PRIVATE_VENDOR_NOTE_XYZ'), false);
+  assert.equal(coraText.includes('SECRET_INTERNAL_BENCH_NOTE'), false);
+  assert.equal(coraText.includes('SECRETRAW'), false);
+  assert.equal(coraText.includes('cs_live_secret_session'), false);
+  assert.equal(coraText.includes('pi_live_secret_intent'), false);
+  const cora = JSON.parse(coraText).context;
+  assert.equal(cora.schema, 'steadwell.cora.shop_context.v1');
+  assert.equal(cora.audience, 'member');
+  assert.equal(cora.member.memberRef, 'mr_alice');
+  assert.equal(cora.metrics.matterCount, 1);
+  assert.equal(cora.matters[0].threadSummary.sharedMessageCount, 3);
+  assert.ok(cora.matters[0].threadSummary.headHash.startsWith('sha256:'));
+
+  // Bob's CoRA context contains zero of Alice's orders
+  const bobCoraRes = await handleGetCoraMemberContext({
+    request: new Request(`${origin}/api/member/cora-context`, { headers: { Cookie: bobCookie } }),
+    env,
+  });
+  const bobCora = (await bobCoraRes.json()).context;
+  assert.equal(bobCora.metrics.matterCount, 0);
 });

@@ -17,7 +17,7 @@ let build=seed(),step=0,section=0,view='part',part='terminal',expanded=false;
 let method='self',target='all',covered='',shareNote=false,builds=[],toastTimer,highlight=null;
 let returnFocus=null,checkingOut=false;
 let promos={},promoOpen={},promoDraft={},promoError={},promoBusy='';
-let hbHubOpen=false,memberOrders=[],memberOrdersLoading=false,memberOrdersErr='',memberClaimOpen=false,memberClaimErr='',memberEditOrderId='',memberOrderMsg='';
+let hbHubOpen=false,memberOrders=[],memberOrdersLoading=false,memberOrdersErr='',memberClaimOpen=false,memberClaimErr='',memberEditOrderId='',memberOrderTab='overview',memberOrderMsg='';
 const hbClient=new HeartBadgeShopClient({label:'Steadwell Shop'});
 let catalogState={
   configured:null,
@@ -496,48 +496,138 @@ async function refreshMemberOrders(){
   }
   if(hbHubOpen)paintHeartBadgeHub();
 }
+function fmtMemberHandle(raw){
+  const clean=String(raw||'').trim().replace(/^@+/,'');
+  if(!clean)return 'Member';
+  if(/^HB-/i.test(clean))return clean;
+  return '@'+clean;
+}
+function renderOrderStepper(status){
+  const steps=[['ordered','Ordered'],['processing','Preparing'],['shipped','Shipped'],['delivered','Delivered']];
+  const idx=status==='delivered'?3:status==='shipped'?2:status==='processing'?1:status==='canceled'?-1:0;
+  return `<div class="hb-stepper" aria-label="Order progress">${steps.map(([,label],i)=>`<span class="hb-step${idx>=i?' is-done':''}${idx===i?' is-now':''}"><i></i>${label}</span>`).join('')}</div>`;
+}
 function renderMemberOrderCard(o){
   const editing=memberEditOrderId===o.id;
+  const activeTab=editing?memberOrderTab:'overview';
+  const msgs=Array.isArray(o.messages)?o.messages:[];
+  const loop=o.openLoop||{};
+  const addr=o.shippingAddress||{};
   const dateStr=o.createdAt?new Date(o.createdAt.includes('T')?o.createdAt:o.createdAt.replace(' ','T')+'Z').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}):'';
   const trackHtml=o.trackingNumber
-    ? `<div class="hb-ord-track">${icon('truck',15)}<span><b>${esc(o.trackingCarrier||'Carrier')}</b> · <code>${esc(o.trackingNumber)}</code></span>${o.trackingUrl?`<a href="${esc(o.trackingUrl)}" target="_blank" rel="noopener">Track ↗</a>`:''}</div>`
+    ? `<div class="hb-ord-track">${icon('truck',15)}<span><b>${esc(o.trackingCarrier||'Carrier')}</b> · <code>${esc(o.trackingNumber)}</code></span><span class="hb-track-actions"><button type="button" class="hb-link-btn" data-hb-copy="${esc(o.trackingNumber)}">Copy</button>${o.trackingUrl?`<a href="${esc(o.trackingUrl)}" target="_blank" rel="noopener">Track ↗</a>`:''}</span></div>`
     : '';
   const lensHtml=o.sightLensSummary
-    ? `<div class="hb-ord-banner">${icon('glasses',15)}<span><b>Custom Cut Halo Lenses:</b> ${esc(o.sightLensSummary.summary)} (${esc(o.sightLensSummary.rxBadge)}) · Ships fitted in 1 box</span></div>`
+    ? `<div class="hb-ord-banner">${icon('glasses',15)}<span><b>Custom Cut Halo Lenses:</b> ${esc(o.sightLensSummary.summary)} (${esc(o.sightLensSummary.rxBadge)}) · Fitted in 1 package</span></div>`
     : '';
   const accessHtml=o.accessSummary
     ? `<div class="hb-ord-banner is-cloud">${icon('cloud',15)}<span><b>Steadwell Access:</b> ${esc(o.accessSummary.label)} · Active private cloud</span></div>`
     : '';
-  const cancelTag=o.cancelRequested?`<span class="hb-ord-pill is-warn">Change / cancel requested</span>`:'';
-  return `<article class="hb-order-card">
+  const robotHtml=o.roboticsSummary
+    ? `<div class="hb-ord-banner is-robot">${icon('bot',15)}<span><b>${esc((o.roboticsSummary.modelId||'RP1').toUpperCase())}</b> · ${esc(o.roboticsSummary.paint||'')} / ${esc(o.roboticsSummary.trim||'')} · ${esc(o.roboticsSummary.head||'')} head${o.roboticsSummary.balanceDueCents>0?` · Balance due ${usd(o.roboticsSummary.balanceDueCents)}`:''}</span></div>`
+    : '';
+  const loopTag=loop.hasOpenLoop
+    ? `<span class="hb-ord-pill ${loop.awaiting==='member'?'is-loop-you':'is-loop-us'}">${loop.awaiting==='member'?'Action needed':'Awaiting Steadwell'}</span>`
+    : (loop.status==='resolved'?`<span class="hb-ord-pill is-paid">Resolved</span>`:'');
+  const cancelTag=o.cancelRequested?`<span class="hb-ord-pill is-warn">Hold requested</span>`:'';
+  const addrFormatted=[o.shippingName,addr.line1,addr.line2,`${addr.city||''}${addr.state?', '+addr.state:''} ${addr.postal_code||''}`.trim(),addr.country].filter(Boolean).join('\n');
+
+  const tabsHtml=editing
+    ? `<div class="hb-ord-tabs" role="tablist">
+        <button type="button" role="tab" aria-selected="${activeTab==='overview'}" class="hb-ord-tab${activeTab==='overview'?' active':''}" data-hb="order-tab" data-id="${esc(o.id)}" data-otab="overview">Details</button>
+        <button type="button" role="tab" aria-selected="${activeTab==='shipping'}" class="hb-ord-tab${activeTab==='shipping'?' active':''}" data-hb="order-tab" data-id="${esc(o.id)}" data-otab="shipping">Shipping</button>
+        <button type="button" role="tab" aria-selected="${activeTab==='messages'}" class="hb-ord-tab${activeTab==='messages'?' active':''}" data-hb="order-tab" data-id="${esc(o.id)}" data-otab="messages">Messages${msgs.length?` (${msgs.length})`:''}</button>
+      </div>`
+    : '';
+
+  const shippingPane=`<div class="hb-pane">
+    ${o.editable
+      ? `<form class="hb-ship-form" data-hb-form="order-shipping" data-id="${esc(o.id)}">
+          <div class="hb-claim-grid">
+            <label class="hb-label">Recipient name<input name="shippingName" class="hb-text-input" value="${esc(o.shippingName||'')}" required placeholder="Full name"></label>
+            <label class="hb-label">Delivery phone<input name="customerPhone" class="hb-text-input" value="${esc(o.shippingPhone||'')}" placeholder="+1 (555) 000-0000"></label>
+          </div>
+          <label class="hb-label">Street address<input name="line1" class="hb-text-input" value="${esc(addr.line1||'')}" required placeholder="Street address"></label>
+          <label class="hb-label">Apt / Suite (optional)<input name="line2" class="hb-text-input" value="${esc(addr.line2||'')}" placeholder="Apt, suite, lab room"></label>
+          <div class="hb-claim-grid">
+            <label class="hb-label">City<input name="city" class="hb-text-input" value="${esc(addr.city||'')}" required placeholder="Austin"></label>
+            <label class="hb-label">State / Province<input name="state" class="hb-text-input" value="${esc(addr.state||'')}" placeholder="TX"></label>
+          </div>
+          <div class="hb-claim-grid">
+            <label class="hb-label">Postal code<input name="postal_code" class="hb-text-input" value="${esc(addr.postal_code||'')}" required placeholder="78701"></label>
+            <label class="hb-label">Country<input name="country" class="hb-text-input" maxlength="2" value="${esc(addr.country||'US')}" placeholder="US" style="text-transform:uppercase"></label>
+          </div>
+          <button type="submit" class="hb-btn hb-btn-dark">Save shipping details</button>
+        </form>`
+      : `<div class="hb-ship-locked"><strong>Shipping locked (${esc(o.fulfillmentStatus)})</strong><pre>${esc(addrFormatted||'No shipping address on file')}</pre><p class="hb-hint">This shipment has left our bench. Send a message in the Messages tab if you need carrier help.</p></div>`}
+    ${o.sightLensSummary?.needsRx&&o.editable?`<div class="hb-rx-attach">
+      <label class="hb-label" for="hb-rx-${esc(o.id)}">Upload your prescription for Sight (JPG, PNG, or PDF)</label>
+      <input type="file" id="hb-rx-${esc(o.id)}" data-hb-rx-order="${esc(o.id)}" accept="image/jpeg,image/png,image/webp,application/pdf">
+    </div>`:''}
+  </div>`;
+
+  const messagesPane=`<div class="hb-pane">
+    <div class="hb-thread-list">
+      ${msgs.length?msgs.map(m=>{
+        const isMe=m.senderRole==='member';
+        const shortHash=m.contentHash?m.contentHash.replace('sha256:','').slice(0,8):'';
+        return `<article class="hb-msg ${isMe?'is-me':'is-team'}">
+          <div class="hb-msg-head"><b>${isMe?'You':'Steadwell'}</b> · <span>${esc(m.topicLabel||'General')}</span><small>${esc(m.createdAt?new Date(m.createdAt.includes('T')?m.createdAt:m.createdAt.replace(' ','T')+'Z').toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'')}</small></div>
+          ${m.subject?`<div class="hb-msg-subj">${esc(m.subject)}</div>`:''}
+          <p class="hb-msg-body">${esc(m.body)}</p>
+          <div class="hb-msg-foot"><span>${esc(m.loopLabel||'Logged')}</span>${shortHash?`<code>sha256:${esc(shortHash)}</code>`:''}</div>
+        </article>`;
+      }).join(''):`<p class="hb-hint">No messages yet. Ask about shipping, your optical Rx, or your build — everything stays organized by topic on your HeartBadge thread.</p>`}
+    </div>
+    <form class="hb-msg-form" data-hb-form="order-message" data-id="${esc(o.id)}">
+      <div class="hb-claim-grid">
+        <label class="hb-label">Topic
+          <select name="topic" class="hb-text-input">
+            <option value="shipping">Shipping &amp; address</option>
+            <option value="optical_rx">Optical Rx &amp; lenses</option>
+            <option value="robotics">Robotics build / PO</option>
+            <option value="billing">Billing &amp; receipt</option>
+            <option value="access">Steadwell Access</option>
+            <option value="general">General</option>
+          </select>
+        </label>
+        <label class="hb-label">Subject (optional)
+          <input name="subject" maxlength="120" class="hb-text-input" placeholder="e.g. Gate code or delivery timing">
+        </label>
+      </div>
+      <label class="hb-label">Message to Steadwell
+        <textarea name="body" rows="2" maxlength="1800" required class="hb-textarea" placeholder="Write a message about this order…"></textarea>
+      </label>
+      <div class="hb-msg-actions">
+        <span class="hb-hint">Replies from us arrive from <code>no-reply@steadwell.solutions</code> and appear here.</span>
+        <button type="submit" class="hb-btn hb-btn-dark">Send message</button>
+      </div>
+    </form>
+  </div>`;
+
+  const overviewPane=`<div class="hb-pane">
+    <ul class="hb-ord-items">${(o.items||[]).map(i=>`<li><span>${esc(i.name)}${i.quantity>1?' × '+i.quantity:''}</span><b>${usd((i.finalUnitAmountCents??i.unitAmountCents??0)*(i.quantity||1))}</b></li>`).join('')}</ul>
+    <div class="hb-ord-total"><span>Total (${o.shippingCents?usd(o.shippingCents)+' shipping':'Free shipping'})</span><strong>${usd(o.totalCents)}</strong></div>
+    ${trackHtml}${lensHtml}${accessHtml}${robotHtml}
+    ${o.editable&&!cancelTag?`<div class="hb-ord-foot-actions"><button type="button" class="hb-link-btn is-danger" data-hb="request-cancel" data-id="${esc(o.id)}">Request hold / cancellation</button></div>`:''}
+  </div>`;
+
+  return `<article class="hb-order-card${editing?' is-open':''}">
     <div class="hb-ord-head">
-      <div><strong class="hb-ord-num">${esc(o.orderNumber)}</strong><small>${esc(dateStr)}</small></div>
+      <div><strong class="hb-ord-num">${esc(o.orderNumber)}</strong><small>${esc(dateStr)}${o.threadHeadHash?` · thread ${esc(o.threadHeadHash.replace('sha256:','').slice(0,8))}`:''}</small></div>
       <div class="hb-ord-pills">
         <span class="hb-ord-pill is-${esc(o.status)}">${esc(o.status.replace('_',' '))}</span>
         <span class="hb-ord-pill is-${esc(o.fulfillmentStatus)}">${esc(o.fulfillmentStatus)}</span>
-        ${cancelTag}
+        ${loopTag}${cancelTag}
       </div>
     </div>
-    <ul class="hb-ord-items">${(o.items||[]).map(i=>`<li><span>${esc(i.name)}${i.quantity>1?' × '+i.quantity:''}</span><b>${usd((i.finalUnitAmountCents??i.unitAmountCents??0)*(i.quantity||1))}</b></li>`).join('')}</ul>
-    <div class="hb-ord-total"><span>Total (${o.shippingCents?usd(o.shippingCents)+' shipping':'Free shipping'})</span><strong>${usd(o.totalCents)}</strong></div>
-    ${trackHtml}${lensHtml}${accessHtml}
-    ${o.editable?`<div class="hb-ord-actions">
-      <button type="button" class="textlink" data-hb="toggle-edit-order" data-id="${esc(o.id)}">${editing?'Close manager':'Manage order (notes / Rx / cancel)'}</button>
-    </div>`:''}
-    ${editing&&o.editable?`<div class="hb-ord-edit">
-      <form class="hb-note-form" data-hb-form="order-note" data-id="${esc(o.id)}">
-        <label class="hb-label" for="hb-note-${esc(o.id)}">Add delivery, optical, or build note</label>
-        <div class="hb-code-row">
-          <input id="hb-note-${esc(o.id)}" name="note" maxlength="380" required placeholder="Gate code, optical PD, or scheduling request" class="hb-text-input">
-          <button type="submit" class="hb-btn hb-btn-dark">Save note</button>
-        </div>
-      </form>
-      ${o.sightLensSummary?.needsRx?`<div class="hb-rx-attach">
-        <label class="hb-label" for="hb-rx-${esc(o.id)}">Upload your prescription for Sight (JPG, PNG, or PDF)</label>
-        <input type="file" id="hb-rx-${esc(o.id)}" data-hb-rx-order="${esc(o.id)}" accept="image/jpeg,image/png,image/webp,application/pdf">
-      </div>`:''}
-      ${!o.cancelRequested?`<button type="button" class="hb-link-btn is-danger" data-hb="request-cancel" data-id="${esc(o.id)}">Request cancellation / hold before shipment</button>`:''}
-    </div>`:''}
+    ${o.status==='paid'?renderOrderStepper(o.fulfillmentStatus):''}
+    ${editing?tabsHtml+`<div class="hb-ord-edit">${activeTab==='shipping'?shippingPane:activeTab==='messages'?messagesPane:overviewPane}</div>`:overviewPane}
+    <div class="hb-ord-actions">
+      <button type="button" class="textlink" data-hb="open-order-tab" data-id="${esc(o.id)}" data-otab="overview">${editing&&activeTab==='overview'?'Collapse':'Details'}</button>
+      <button type="button" class="textlink" data-hb="open-order-tab" data-id="${esc(o.id)}" data-otab="shipping">${o.editable?'Edit shipping':'Shipping address'}</button>
+      <button type="button" class="textlink" data-hb="open-order-tab" data-id="${esc(o.id)}" data-otab="messages">Messages${msgs.length?` (${msgs.length})`:''}</button>
+    </div>
   </article>`;
 }
 function paintHeartBadgeHub(){
@@ -581,11 +671,20 @@ function paintHeartBadgeHub(){
   const passkeyCta=snap.capabilities?.passkeysEnabled&&snap.browserSupportsPasskeys
     ? `<button type="button" class="hb-link-btn" data-hb="enroll-passkey">Add passkey on this device</button>`
     : '';
+  const openLoopsCount=memberOrders.filter(o=>o.openLoop?.hasOpenLoop).length;
+  const shippedCount=memberOrders.filter(o=>['shipped','delivered'].includes(o.fulfillmentStatus)).length;
+  const hubStats=memberOrders.length
+    ? `<div class="hb-hub-stats">
+        <div><strong>${memberOrders.length}</strong><small>Orders</small></div>
+        <div class="${openLoopsCount?'is-active':''}"><strong>${openLoopsCount}</strong><small>Open threads</small></div>
+        <div><strong>${shippedCount}</strong><small>Shipped / done</small></div>
+      </div>`
+    : '';
   const body=`<div class="hb-member-bar">
       <div class="hb-member-id">
         <span class="hb-avatar">${icon('heart',18)}</span>
         <div>
-          <strong>${esc(handleLabel.startsWith('@')||handleLabel.includes('-')?handleLabel:'@'+handleLabel)}</strong>
+          <strong>${esc(fmtMemberHandle(handleLabel))}</strong>
           <small>${esc(s.badgeTier||'HeartBadge')}${s.founder?' · ★ Founder':''} · via ${esc(s.method)}</small>
         </div>
       </div>
@@ -595,9 +694,11 @@ function paintHeartBadgeHub(){
     ${snap.lastError?`<div class="hb-alert is-err">${esc(snap.lastError)}</div>`:''}
     ${memberOrderMsg?`<div class="hb-alert is-ok">${esc(memberOrderMsg)}</div>`:''}
     ${adminCard}
+    ${hubStats}
     <div class="hb-orders-head"><h3>Your Steadwell orders</h3><button type="button" class="hb-link-btn" data-hb="refresh-orders">Refresh</button></div>
     ${ordersSection}
     <div class="hb-claim-wrap">${claimForm}</div>
+    <p class="hb-privacy-note">Private to your HeartBadge · Threads are organized by topic &amp; SHA-256 chained for future CoRA assistance.</p>
     <div class="hb-member-foot">
       <button type="button" class="textlink" data-hb="open-prompt-studio">Open Robotics Prompt Studio</button>
       ${btn('sponsor-preview','','Preview part sponsorship','textlink')}
@@ -861,6 +962,8 @@ function handle(act,v,b){
   }
 }
 document.addEventListener('click',e=>{
+  const copyBtn=e.target.closest('[data-hb-copy]');
+  if(copyBtn){navigator.clipboard?.writeText(copyBtn.dataset.hbCopy).then(()=>toast('Tracking number copied.'));return;}
   const hb=e.target.closest('button[data-hb]');
   if(hb){
     const act=hb.dataset.hb;
@@ -871,7 +974,13 @@ document.addEventListener('click',e=>{
     else if(act==='logout')hbClient.logout().then(()=>{memberOrders=[];memberEditOrderId='';if(hbHubOpen)paintHeartBadgeHub();});
     else if(act==='refresh-orders')refreshMemberOrders();
     else if(act==='toggle-claim'){memberClaimOpen=!memberClaimOpen;memberClaimErr='';paintHeartBadgeHub();}
-    else if(act==='toggle-edit-order'){memberEditOrderId=memberEditOrderId===hb.dataset.id?'':hb.dataset.id;memberOrderMsg='';paintHeartBadgeHub();}
+    else if(act==='toggle-edit-order'){memberEditOrderId=memberEditOrderId===hb.dataset.id?'':hb.dataset.id;memberOrderTab='overview';memberOrderMsg='';paintHeartBadgeHub();}
+    else if(act==='order-tab'){memberEditOrderId=hb.dataset.id;memberOrderTab=hb.dataset.otab||'overview';paintHeartBadgeHub();}
+    else if(act==='open-order-tab'){
+      const id=hb.dataset.id,ot=hb.dataset.otab||'overview';
+      if(memberEditOrderId===id&&memberOrderTab===ot){memberEditOrderId='';}else{memberEditOrderId=id;memberOrderTab=ot;}
+      memberOrderMsg='';paintHeartBadgeHub();
+    }
     else if(act==='open-prompt-studio'){close();robots.openCustom();}
     else if(act==='request-cancel'){
       const id=hb.dataset.id;
@@ -943,6 +1052,40 @@ document.addEventListener('submit',e=>{
     if(!note)return;
     hbClient.updateOrder(id,{note})
       .then(res=>{memberOrderMsg=res.message||'Order note saved.';refreshMemberOrders();})
+      .catch(err=>toast(err.message));
+    return;
+  }
+  if(e.target.dataset?.hbForm==='order-shipping'){
+    e.preventDefault();
+    const id=e.target.dataset.id,fd=new FormData(e.target);
+    const payload={
+      shippingName:String(fd.get('shippingName')||'').trim(),
+      customerPhone:String(fd.get('customerPhone')||'').trim(),
+      shippingAddress:{
+        line1:String(fd.get('line1')||'').trim(),
+        line2:String(fd.get('line2')||'').trim(),
+        city:String(fd.get('city')||'').trim(),
+        state:String(fd.get('state')||'').trim(),
+        postal_code:String(fd.get('postal_code')||'').trim(),
+        country:String(fd.get('country')||'US').trim().toUpperCase(),
+      },
+    };
+    hbClient.updateOrder(id,payload)
+      .then(res=>{memberOrderMsg=res.message||'Shipping details updated.';refreshMemberOrders();})
+      .catch(err=>toast(err.message));
+    return;
+  }
+  if(e.target.dataset?.hbForm==='order-message'){
+    e.preventDefault();
+    const id=e.target.dataset.id,fd=new FormData(e.target);
+    const bodyText=String(fd.get('body')||'').trim();
+    if(!bodyText)return;
+    hbClient.sendOrderMessage(id,{
+      topic:String(fd.get('topic')||'general'),
+      subject:String(fd.get('subject')||'').trim(),
+      body:bodyText,
+    })
+      .then(()=>{memberOrderMsg='Message sent to Steadwell and saved to your HeartBadge thread.';memberEditOrderId=id;memberOrderTab='messages';refreshMemberOrders();})
       .catch(err=>toast(err.message));
     return;
   }

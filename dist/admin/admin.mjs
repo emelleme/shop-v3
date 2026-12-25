@@ -50,9 +50,10 @@ const TOKEN_KEY = 'steadwell.admin.token';
 let token = sessionStorage.getItem(TOKEN_KEY) || '';
 let tab = 'queue';
 let queueSegment = 'all';
+let messageSegment = 'all';
 let filters = { q: '', status: 'all', fulfillment: 'all', mode: 'all' };
 let promoDiscountType = 'fixed_amount';
-let state = { overview: null, orders: [], customers: [], promos: [], emails: null, hbHealth: null, syncedAt: null };
+let state = { overview: null, orders: [], customers: [], promos: [], emails: null, messagesInbox: [], messagesCounts: { total: 0, awaitingSteadwell: 0, awaitingMember: 0, resolved: 0 }, hbHealth: null, syncedAt: null };
 let selectedEmailId = 'order_confirmation';
 let emailViewMode = 'html';
 let toastTimer;
@@ -143,12 +144,13 @@ function showApp() {
 }
 
 async function loadAll() {
-  const [overview, ordersData, customersData, promosData, emailsData, hbHealth] = await Promise.all([
+  const [overview, ordersData, customersData, promosData, emailsData, messagesData, hbHealth] = await Promise.all([
     api('/api/admin/overview'),
     api('/api/admin/orders'),
     api('/api/admin/customers'),
     api('/api/admin/promos'),
     api('/api/admin/emails').catch(() => null),
+    api('/api/admin/messages').catch(() => null),
     fetch('/api/heartbadge/health', { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
   ]);
   state = {
@@ -157,6 +159,8 @@ async function loadAll() {
     customers: customersData.customers || [],
     promos: promosData.promos || [],
     emails: emailsData,
+    messagesInbox: messagesData?.threads || [],
+    messagesCounts: messagesData?.counts || { total: 0, awaitingSteadwell: 0, awaitingMember: 0, resolved: 0 },
     hbHealth,
     syncedAt: new Date().toISOString(),
   };
@@ -235,6 +239,7 @@ function renderKpis() {
 
   const qc = queueCounts();
   setBadge('badge-queue', qc.all, true);
+  setBadge('badge-messages', state.messagesCounts?.awaitingSteadwell || state.overview?.summary?.awaitingSteadwellCount || 0, true);
   setBadge('badge-orders', state.orders.length, true);
   setBadge('badge-customers', state.customers.length, true);
   setBadge('badge-promos', state.promos.filter((p) => p.active).length, true);
@@ -272,6 +277,18 @@ function formatAddress(addr, name) {
 
 function renderSegments() {
   const el = $('#segments');
+  if (tab === 'messages') {
+    const mc = state.messagesCounts || { total: 0, awaitingSteadwell: 0, awaitingMember: 0, resolved: 0 };
+    const defs = [
+      ['all', 'All threads', mc.total],
+      ['steadwell', 'Awaiting Steadwell', mc.awaitingSteadwell],
+      ['member', 'Awaiting customer', mc.awaitingMember],
+      ['resolved', 'Resolved', mc.resolved],
+    ];
+    el.hidden = false;
+    el.innerHTML = defs.map(([id, label, count]) => `<button type="button" class="seg-btn${messageSegment === id ? ' active' : ''}" data-mseg="${id}">${esc(label)} <span>${count}</span></button>`).join('');
+    return;
+  }
   if (tab !== 'queue') { el.hidden = true; el.innerHTML = ''; return; }
   const qc = queueCounts();
   const defs = [
@@ -283,6 +300,37 @@ function renderSegments() {
   ];
   el.hidden = false;
   el.innerHTML = defs.map(([id, label, count]) => `<button type="button" class="seg-btn${queueSegment === id ? ' active' : ''}" data-seg="${id}">${esc(label)} <span>${count}</span></button>`).join('');
+}
+
+function renderMessagesInbox() {
+  const q = filters.q.toLowerCase();
+  const rows = (state.messagesInbox || []).filter((t) => {
+    if (messageSegment === 'steadwell' && t.awaiting !== 'steadwell') return false;
+    if (messageSegment === 'member' && t.awaiting !== 'member') return false;
+    if (messageSegment === 'resolved' && t.loopStatus !== 'resolved') return false;
+    if (q) {
+      const hay = `${t.orderNumber} ${t.customerName} ${t.customerEmail || ''} ${t.topicLabel} ${t.lastPreview}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+  if (!rows.length) {
+    return `<div class="table-wrap empty-card"><strong>No ${messageSegment === 'all' ? '' : esc(messageSegment) + ' '}order threads yet</strong><span class="muted">Customer messages from My Orders and your outbound no-reply@steadwell.solutions updates stay organized here by topic and open-loop state.</span></div>`;
+  }
+  return `<div class="table-wrap"><table>
+    <thead><tr><th>Order</th><th>Customer</th><th>Topic &amp; Open Loop</th><th>Latest message</th><th>Msgs</th><th>Updated</th></tr></thead>
+    <tbody>${rows.map((t) => {
+      const loopCls = t.awaiting === 'steadwell' ? 'loop-pill-steadwell' : t.awaiting === 'member' ? 'loop-pill-member' : t.loopStatus === 'resolved' ? 'loop-pill-resolved' : '';
+      return `<tr class="clickable" data-order-id="${esc(t.orderId)}" data-focus-thread="1">
+        <td><strong class="mono">${esc(t.orderNumber)}</strong><div class="pill-row"><span class="pill ${esc(t.fulfillmentStatus)}">${esc(t.fulfillmentStatus)}</span></div></td>
+        <td><strong>${esc(t.customerName)}</strong><br><span class="muted">${esc(t.customerEmail || '—')}</span></td>
+        <td><div class="pill-row"><span class="pill">${esc(t.topicLabel)}</span><span class="pill ${loopCls}">${esc(t.loopLabel)}</span></div></td>
+        <td style="max-width:340px"><span class="muted">${t.lastSenderRole === 'member' ? 'Customer' : 'Steadwell'}:</span> ${esc(t.lastPreview)}</td>
+        <td><strong>${t.messageCount}</strong></td>
+        <td class="muted">${fmtDate(t.lastMessageAt)}</td>
+      </tr>`;
+    }).join('')}</tbody>
+  </table></div>`;
 }
 
 function renderOrdersTable(rows) {
@@ -367,7 +415,8 @@ function renderReadiness() {
         <div class="kv-row"><span>Stripe API key</span><span class="pill ${r?.stripeSecretConfigured ? 'ok' : 'bad'}">${r?.stripeSecretConfigured ? `Configured (${esc(r.stripeMode)})` : 'Missing'}</span></div>
         <div class="kv-row"><span>Webhook signing secret</span><span class="pill ${r?.webhookSecretConfigured ? 'ok' : 'bad'}">${r?.webhookSecretConfigured ? 'Configured' : 'Missing'}</span></div>
         <div class="kv-row"><span>Email provider</span><span class="pill ${email.configured ? 'ok' : 'test'}">${email.configured ? (email.provider === 'cloudflare_email_sending' ? 'Cloudflare Email' : 'Resend API') : 'Preview only'}</span></div>
-        <div class="kv-row"><span>From address</span><span class="mono muted">${esc(email.fromEmail || 'orders@steadwell.solutions')}</span></div>
+        <div class="kv-row"><span>From address</span><span class="mono muted">${esc(email.fromEmail || 'no-reply@steadwell.solutions')}</span></div>
+        <div class="kv-row"><span>CoRA member API</span><span class="pill ok">steadwell.cora.shop_context.v1</span></div>
         <div class="kv-row"><span>Tax code</span><span class="mono">${esc(r?.taxCode || '—')}</span></div>
         <div class="kv-row"><span>Shipping countries</span><span class="mono">${esc((r?.allowedShippingCountries || []).join(', '))}</span></div>
         <div class="kv-row"><span>Shipping policy</span><span class="pill ok">${esc(r?.shipping?.label || '$49 flat US shipping on orders over $299')}</span></div>
@@ -481,7 +530,7 @@ function renderPromos() {
 
 function renderEmailsTab() {
   const templates = state.emails?.templates || [];
-  const provider = state.emails?.provider || { configured: false, provider: 'none', fromEmail: 'orders@steadwell.solutions' };
+  const provider = state.emails?.provider || { configured: false, provider: 'none', fromEmail: 'no-reply@steadwell.solutions' };
   if (!templates.length) {
     return '<div class="card empty-card"><strong>Email templates unavailable</strong><span class="muted">Could not reach /api/admin/emails on this host.</span></div>';
   }
@@ -530,6 +579,10 @@ function renderEmailsTab() {
 
 function renderControls() {
   if (tab === 'readiness' || tab === 'promos' || tab === 'emails') { $('#controls').innerHTML = ''; return; }
+  if (tab === 'messages') {
+    $('#controls').innerHTML = `<input id="q-input" value="${esc(filters.q)}" placeholder="Search threads by order #, customer, topic, or preview">`;
+    return;
+  }
   if (tab === 'customers') {
     $('#controls').innerHTML = `<input id="q-input" value="${esc(filters.q)}" placeholder="Search customers by name, email, phone, tag, or HeartBadge">`;
     return;
@@ -561,6 +614,7 @@ function render() {
   renderSegments();
   renderControls();
   if (tab === 'queue' || tab === 'orders') $('#content').innerHTML = renderOrdersTable(filteredOrders());
+  else if (tab === 'messages') $('#content').innerHTML = renderMessagesInbox();
   else if (tab === 'customers') $('#content').innerHTML = renderCustomersTable();
   else if (tab === 'promos') $('#content').innerHTML = renderPromos();
   else if (tab === 'emails') $('#content').innerHTML = renderEmailsTab();
@@ -665,9 +719,10 @@ function renderOpticalLensSheet(order) {
   </div>`;
 }
 
-async function openOrder(id) {
+async function openOrder(id, { focusThread = false } = {}) {
   const data = await api(`/api/admin/orders/${encodeURIComponent(id)}`);
-  const { order, events } = data;
+  const { order, events, messages = [], openLoop = null } = data;
+  const addr = order.shippingAddress || {};
   const addrText = formatAddress(order.shippingAddress, order.shipping_name || order.customer_name);
   const opticalSheetHtml = renderOpticalLensSheet(order);
   const roboticsSheetHtml = renderRoboticsSheet(order);
@@ -682,6 +737,86 @@ async function openOrder(id) {
   const trackLink = safeHttpUrl(order.tracking_url);
   const hbHandle = order.heartbadge_handle || order.build?.heartbadge?.handle || '';
   const emailConfigured = Boolean(state.overview?.readiness?.email?.configured);
+  const fromEmail = state.overview?.readiness?.email?.fromEmail || 'no-reply@steadwell.solutions';
+  const loopPill = openLoop?.hasOpenLoop
+    ? `<span class="pill ${openLoop.awaiting === 'steadwell' ? 'loop-pill-steadwell' : 'loop-pill-member'}">${openLoop.awaiting === 'steadwell' ? 'Awaiting Steadwell' : 'Awaiting customer'}</span>`
+    : (openLoop?.status === 'resolved' ? '<span class="pill loop-pill-resolved">Resolved</span>' : '');
+  const quickReplies = [
+    ['Confirm address', 'shipping', 'open_they_owe', 'Please confirm your shipping address', 'Hi — before we dispatch your order, please confirm the shipping address below is accurate (apt/suite # and phone for delivery). Reply right in your My Orders thread!'],
+    ['Request Rx upload', 'optical_rx', 'open_they_owe', 'Prescription needed for your Sight lenses', 'Hi — your Steadwell Sight frame is reserved. Please attach your eye prescription (JPG, PNG, or PDF) in My Orders so we can order and fit your custom cut Halo lenses in one box.'],
+    ['Tracking update', 'shipping', 'resolved', 'Your shipment is on the move', 'Good news — your order is packed and moving with the carrier. Tracking details are attached below and synced to your HeartBadge order portal.'],
+    ['PO quote update', 'robotics', 'open_they_owe', 'Roboto 01 quotation & scheduling', 'Hi — we reviewed your Roboto 01 build configuration and are ready to finalize your formal quotation, freight schedule, and deposit/wire terms. Reply here with any lab requirements.'],
+    ['Resolved', 'general', 'resolved', 'Order update resolved', 'Everything on this request is complete on our end. Reply in My Orders anytime if you need anything else!'],
+  ];
+  const threadHtml = `<section class="thread-wrap" id="order-thread-section">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+      <div>
+        <strong>Order thread &amp; Trellis log (${messages.length})</strong>
+        <div class="muted" style="font-size:.78rem">Outbound emails send from <span class="mono">${esc(fromEmail)}</span> · Shared messages sync to member HeartBadge &amp; CoRA context</div>
+      </div>
+      ${loopPill}
+    </div>
+    <div class="thread-list">
+      ${messages.length ? messages.map((m) => {
+        const cls = m.visibility === 'internal' ? 'is-internal' : m.senderRole === 'member' ? 'is-member' : 'is-admin';
+        const shortHash = m.contentHash ? m.contentHash.replace('sha256:', '').slice(0, 10) : '';
+        return `<article class="msg-bubble ${cls}">
+          <div class="msg-head">
+            <span><strong>${esc(m.visibility === 'internal' ? 'Internal note' : m.senderRole === 'member' ? `Member · ${formatIdentity(m.senderLabel)}` : 'Steadwell Support')}</strong> · ${esc(m.topicLabel)}</span>
+            <span>${fmtDate(m.createdAt)}</span>
+          </div>
+          ${m.subject ? `<div style="font-size:.83rem;font-weight:700">${esc(m.subject)}</div>` : ''}
+          <p class="msg-body">${esc(m.body)}</p>
+          <div class="msg-foot">
+            <span>${m.visibility === 'internal' ? 'Hidden from member & CoRA' : m.emailSent ? `Emailed via ${esc(m.emailProvider || 'email')}` : 'Shared in portal'} · ${esc(m.loopLabel)}</span>
+            ${shortHash ? `<span class="mono">sha256:${esc(shortHash)}</span>` : ''}
+          </div>
+        </article>`;
+      }).join('') : '<p class="muted" style="margin:0">No messages yet. Start a thread below to email the customer or log an internal note.</p>'}
+    </div>
+    <form id="admin-msg-form" class="form-grid" style="background:#f8faf8;border:1px solid #dfe5dd;border-radius:12px;padding:13px">
+      <div class="chip-row">
+        <span class="muted" style="font-size:.76rem;align-self:center">Templates:</span>
+        ${quickReplies.map(([lbl], idx) => `<button type="button" class="chip-btn" data-qr-idx="${idx}">${esc(lbl)}</button>`).join('')}
+      </div>
+      <div class="form-row">
+        <label>Delivery / visibility
+          <select name="visibility" id="m-vis">
+            <option value="shared_email">Shared + Email (${esc(fromEmail)})</option>
+            <option value="shared">Shared in My Orders only</option>
+            <option value="internal">Internal note (hidden from member &amp; CoRA)</option>
+          </select>
+        </label>
+        <label>Topic (Trellis matter)
+          <select name="topic" id="m-topic">
+            <option value="shipping">Shipping &amp; address</option>
+            <option value="optical_rx">Optical Rx &amp; lenses</option>
+            <option value="robotics">Robotics build / PO</option>
+            <option value="billing">Billing &amp; receipt</option>
+            <option value="access">Steadwell Access</option>
+            <option value="general">General</option>
+          </select>
+        </label>
+      </div>
+      <div class="form-row">
+        <label>Subject (optional)
+          <input name="subject" id="m-subject" placeholder="Short summary shown in email &amp; thread">
+        </label>
+        <label>Open-loop state
+          <select name="loopStatus" id="m-loop">
+            <option value="open_they_owe">Awaiting customer reply</option>
+            <option value="resolved">Resolved</option>
+            <option value="none">Log only</option>
+          </select>
+        </label>
+      </div>
+      <label>Message
+        <textarea name="body" id="m-body" rows="3" required maxlength="2000" placeholder="Write an update regarding shipping, Rx verification, or their order…"></textarea>
+      </label>
+      <label class="check-row" id="m-inc-ship-row"><input type="checkbox" name="includeShipping" id="m-inc-ship" checked>Include current shipping address &amp; tracking block in email</label>
+      <button type="submit" class="btn dark wide" id="m-send-btn">${emailConfigured ? `Send email from ${esc(fromEmail)}` : 'Post message (email preview mode)'}</button>
+    </form>
+  </section>`;
 
   $('#drawer-body').innerHTML = `<div class="drawer-inner">
     <div class="drawer-head">
@@ -761,11 +896,46 @@ async function openOrder(id) {
         </label>
       </div>
       <label>Internal notes
-        <textarea name="internalNotes" rows="3" placeholder="Serial numbers, packing notes, follow-ups">${esc(order.internal_notes || '')}</textarea>
+        <textarea name="internalNotes" rows="2" placeholder="Serial numbers, packing notes, follow-ups">${esc(order.internal_notes || '')}</textarea>
       </label>
-      ${order.customer_email ? `<label class="check-row"><input type="checkbox" name="sendTrackingEmail" id="f-send-email">Send tracking email to ${esc(order.customer_email)} when status is “shipped”${emailConfigured ? '' : ' (preview mode)'}</label>` : ''}
-      <button type="submit" class="btn primary wide">Save fulfillment update</button>
+      <details class="ship-editor">
+        <summary>Edit shipping recipient &amp; address</summary>
+        <div class="form-row">
+          <label>Recipient name
+            <input name="shippingName" value="${esc(order.shipping_name || order.customer_name || '')}" placeholder="Full name">
+          </label>
+          <label>Phone
+            <input name="customerPhone" value="${esc(order.customer_phone || '')}" placeholder="+1 (555) 000-0000">
+          </label>
+        </div>
+        <label>Address line 1
+          <input name="shipLine1" value="${esc(addr.line1 || '')}" placeholder="Street address">
+        </label>
+        <label>Address line 2 (optional)
+          <input name="shipLine2" value="${esc(addr.line2 || '')}" placeholder="Apt, suite, lab room">
+        </label>
+        <div class="form-row">
+          <label>City
+            <input name="shipCity" value="${esc(addr.city || '')}" placeholder="Austin">
+          </label>
+          <label>State / Province
+            <input name="shipState" value="${esc(addr.state || '')}" placeholder="TX">
+          </label>
+        </div>
+        <div class="form-row">
+          <label>Postal code
+            <input name="shipPostal" value="${esc(addr.postal_code || '')}" placeholder="78701">
+          </label>
+          <label>Country (2-letter)
+            <input name="shipCountry" maxlength="2" value="${esc(addr.country || order.shipping_country || 'US')}" placeholder="US" style="text-transform:uppercase">
+          </label>
+        </div>
+      </details>
+      ${order.customer_email ? `<label class="check-row"><input type="checkbox" name="sendTrackingEmail" id="f-send-email">Send tracking email from ${esc(fromEmail)} when status is “shipped”${emailConfigured ? '' : ' (preview mode)'}</label>` : ''}
+      <button type="submit" class="btn primary wide">Save shipping &amp; fulfillment update</button>
     </form>
+
+    ${threadHtml}
 
     <div class="timeline">
       <strong>Timeline (${events.length})</strong>
@@ -823,16 +993,35 @@ async function openOrder(id) {
     try {
       autoFillTrackUrl();
       const fd = new FormData(ev.currentTarget);
-      const body = Object.fromEntries(fd.entries());
-      body.sendTrackingEmail = Boolean($('#f-send-email')?.checked);
+      const raw = Object.fromEntries(fd.entries());
+      const body = {
+        fulfillmentStatus: raw.fulfillmentStatus,
+        trackingCarrier: raw.trackingCarrier,
+        trackingNumber: raw.trackingNumber,
+        trackingUrl: raw.trackingUrl,
+        internalNotes: raw.internalNotes,
+        shippingName: raw.shippingName,
+        customerPhone: raw.customerPhone,
+        sendTrackingEmail: Boolean($('#f-send-email')?.checked),
+      };
+      if (raw.shipLine1 && raw.shipCity && raw.shipPostal) {
+        body.shippingAddress = {
+          line1: raw.shipLine1,
+          line2: raw.shipLine2 || '',
+          city: raw.shipCity,
+          state: raw.shipState || '',
+          postal_code: raw.shipPostal,
+          country: (raw.shipCountry || 'US').toUpperCase(),
+        };
+      }
       const updated = await api(`/api/admin/orders/${encodeURIComponent(order.id)}`, {
         method: 'PATCH',
         body: JSON.stringify(body),
       });
       if (updated.emailResult) {
-        toast(updated.emailResult.sent ? 'Saved & tracking email sent.' : `Saved (${updated.emailResult.reason || 'email skipped'}).`);
+        toast(updated.emailResult.sent ? `Saved & emailed from ${fromEmail}.` : `Saved (${updated.emailResult.reason || 'email skipped'}).`);
       } else {
-        toast('Order updated.');
+        toast('Shipping & fulfillment saved.');
       }
       await loadAll();
       await openOrder(order.id);
@@ -840,6 +1029,60 @@ async function openOrder(id) {
       toast(err.message);
     }
   };
+  const visSel = $('#m-vis');
+  const sendBtn = $('#m-send-btn');
+  const incShipRow = $('#m-inc-ship-row');
+  const syncComposer = () => {
+    if (!visSel || !sendBtn) return;
+    const v = visSel.value;
+    if (incShipRow) incShipRow.hidden = v !== 'shared_email';
+    sendBtn.textContent = v === 'internal'
+      ? 'Log internal note (hidden from member & CoRA)'
+      : v === 'shared'
+        ? 'Post shared message to My Orders'
+        : emailConfigured ? `Send email from ${fromEmail}` : 'Post & log email (preview mode)';
+  };
+  if (visSel) visSel.addEventListener('change', syncComposer);
+  $$('[data-qr-idx]').forEach((btn) => {
+    btn.onclick = () => {
+      const [, topic, loop, subj, msg] = quickReplies[Number(btn.dataset.qrIdx)];
+      $('#m-topic').value = topic;
+      $('#m-loop').value = loop;
+      $('#m-subject').value = subj;
+      $('#m-body').value = msg;
+      $('#m-body').focus();
+    };
+  });
+  const msgForm = $('#admin-msg-form');
+  if (msgForm) {
+    msgForm.onsubmit = async (ev) => {
+      ev.preventDefault();
+      try {
+        const mode = visSel.value;
+        const payload = {
+          visibility: mode === 'internal' ? 'internal' : 'shared',
+          sendEmail: mode === 'shared_email',
+          topic: $('#m-topic').value,
+          loopStatus: $('#m-loop').value,
+          subject: $('#m-subject').value,
+          body: $('#m-body').value,
+          includeShipping: Boolean($('#m-inc-ship')?.checked),
+        };
+        const res = await api(`/api/admin/orders/${encodeURIComponent(order.id)}/messages`, {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+        toast(res.emailResult?.sent ? `Message posted & emailed via ${res.emailResult.provider}.` : 'Message saved to order thread.');
+        await loadAll();
+        await openOrder(order.id, { focusThread: true });
+      } catch (err) {
+        toast(err.message);
+      }
+    };
+  }
+  if (focusThread) {
+    requestAnimationFrame(() => $('#order-thread-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  }
 }
 
 function openCustomer(id) {
@@ -974,10 +1217,12 @@ document.addEventListener('click', (ev) => {
   }
   const seg = ev.target.closest('[data-seg]');
   if (seg) { queueSegment = seg.dataset.seg; render(); return; }
+  const mseg = ev.target.closest('[data-mseg]');
+  if (mseg) { messageSegment = mseg.dataset.mseg; render(); return; }
   const t = ev.target.closest('[data-tab]');
   if (t) { tab = t.dataset.tab; render(); return; }
   const orderRow = ev.target.closest('[data-order-id]');
-  if (orderRow) { openOrder(orderRow.dataset.orderId).catch((e) => toast(e.message)); return; }
+  if (orderRow) { openOrder(orderRow.dataset.orderId, { focusThread: orderRow.dataset.focusThread === '1' }).catch((e) => toast(e.message)); return; }
   const custRow = ev.target.closest('[data-customer-id]');
   if (custRow) { openCustomer(custRow.dataset.customerId); return; }
   const togglePromo = ev.target.closest('[data-toggle-promo]');
@@ -1038,7 +1283,7 @@ document.addEventListener('input', (ev) => {
   if (ev.target.id === 'hb-code-input') { ev.target.value = formatHeartCode(ev.target.value); return; }
   if (ev.target.id === 'q-input') {
     filters.q = ev.target.value;
-    $('#content').innerHTML = tab === 'customers' ? renderCustomersTable() : renderOrdersTable(filteredOrders());
+    $('#content').innerHTML = tab === 'customers' ? renderCustomersTable() : tab === 'messages' ? renderMessagesInbox() : renderOrdersTable(filteredOrders());
   }
 });
 
