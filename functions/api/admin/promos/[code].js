@@ -3,7 +3,7 @@ import { normalizePromoCode } from '../../../_lib/promos.mjs';
 import { stripeModeFromKey, stripeRequest } from '../../../_lib/stripe.mjs';
 
 export async function onRequestPatch({ request, env, params, fetchImpl = fetch }) {
-  const denied = requireAdmin(request, env);
+  const denied = await requireAdmin(request, env);
   if (denied) return denied;
 
   const code = normalizePromoCode(params?.code || '');

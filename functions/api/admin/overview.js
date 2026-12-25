@@ -1,9 +1,10 @@
 import { adminHeaders, requireAdmin } from '../../_lib/admin.mjs';
 import { DEFAULT_TAX_CODE } from '../../_lib/catalog.mjs';
+import { getHeartBadgeConfig } from '../../_lib/heartbadge.mjs';
 import { parseAllowedCountries, resolveShippingPolicy, stripeModeFromKey } from '../../_lib/stripe.mjs';
 
 export async function onRequestGet({ request, env }) {
-  const denied = requireAdmin(request, env);
+  const denied = await requireAdmin(request, env);
   if (denied) return denied;
 
   const ordersRes = await env.DB.prepare(
@@ -57,6 +58,7 @@ export async function onRequestGet({ request, env }) {
 
   const stripeMode = stripeModeFromKey(env?.STRIPE_SECRET_KEY);
   const shipping = resolveShippingPolicy(env);
+  const hbCfg = getHeartBadgeConfig(env, request);
 
   return Response.json(
     {
@@ -69,7 +71,13 @@ export async function onRequestGet({ request, env }) {
         stripeSecretConfigured: Boolean(stripeMode),
         stripeMode,
         webhookSecretConfigured: Boolean(typeof env?.STRIPE_WEBHOOK_SECRET === 'string' && env.STRIPE_WEBHOOK_SECRET.trim()),
-        adminTokenConfigured: true,
+        adminTokenConfigured: Boolean(typeof env?.ADMIN_API_TOKEN === 'string' && env.ADMIN_API_TOKEN.trim()),
+        heartbadge: {
+          rpId: hbCfg.rpId,
+          heartcodeEnabled: hbCfg.heartcodeEnabled,
+          oidcEnabled: hbCfg.oidcEnabled,
+          adminUsers: hbCfg.adminUsers,
+        },
         taxCode: env?.STRIPE_TAX_CODE || DEFAULT_TAX_CODE,
         allowedShippingCountries: parseAllowedCountries(env),
         shipping,

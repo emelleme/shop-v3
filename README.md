@@ -42,21 +42,28 @@ STRIPE_WEBHOOK_SECRET=whsec_...
 - Production (`DB`): `steadwell-shop-v3` (`d570c953-894f-45d9-be8b-8d850273c636`)
 - Preview (`DB`): `steadwell-shop-v3-preview` (`ab23f5b9-e074-4e81-8475-21b65264708a`)
 
-Schema migrations live in `migrations/0001_init.sql`, `migrations/0002_fulfillment_crm.sql`, `migrations/0003_add_bluetooth_mic.sql`, `migrations/0004_promo_codes.sql`, `migrations/0005_robotics_rp1.sql`, and `migrations/0006_steadwell_access.sql` (`orders`, `customers`, `order_events`, `webhook_events`, `catalog_items`, `promo_codes`).
+Schema migrations live in `migrations/0001_init.sql`, `migrations/0002_fulfillment_crm.sql`, `migrations/0003_add_bluetooth_mic.sql`, `migrations/0004_promo_codes.sql`, `migrations/0005_robotics_rp1.sql`, `migrations/0006_steadwell_access.sql`, and `migrations/0007_heartbadge_auth.sql` (`orders`, `customers`, `order_events`, `webhook_events`, `catalog_items`, `promo_codes`, `member_passkeys`, `webauthn_challenges`).
 
-### Orders, CRM & Email Templates console
+### HeartBadge Connect, Customer Orders & Admin Console
 
-Visit `/admin` to view the fulfillment queue, orders (including custom Sight optical Rx sheets and Steadwell Access subscriptions), customer CRM records, tracking numbers, timeline events, transactional **Email templates** preview (`/api/admin/emails`), CSV export, and Stripe readiness checks. All `/api/admin/*` routes fail closed until `ADMIN_API_TOKEN` is configured.
+- **Members:** Click **Connect** in the top navigation to pair with HeartBadge (QR scan, HeartDash approval link, 8-character HeartCode, shop passkey, or Proof of Pulse OIDC). Orders placed while signed in appear automatically under **My Orders** (`/#orders`), and earlier guest orders can be linked by order number + checkout email. Members can track packages, upload pending Sight prescriptions, add delivery notes, or request holds before shipment.
+- **Admin console (`/admin`):** Restricted to HeartBadge members listed in `ADMIN_HEARTBADGE_USERS` (currently `tank`), enforced server-side on every `/api/admin/*` route via signed `HttpOnly` HeartBadge cookies (with `ADMIN_API_TOKEN` kept as an optional break-glass/CLI fallback).
 
 ### Required secrets (set in Cloudflare Pages dashboard, never in Git)
 
 - `STRIPE_SECRET_KEY` — supports `sk_test_...` for end-to-end verification (uses dynamic `price_data`) and `sk_live_...` for live checkout (uses confirmed Stripe Price IDs in `functions/_lib/catalog.mjs`).
 - `STRIPE_WEBHOOK_SECRET` — signing secret for `/api/stripe/webhook` (`checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired`, `charge.refunded`).
-- `ADMIN_API_TOKEN` — required to unlock `/admin` and `/api/admin/*` CRM/fulfillment endpoints (fails closed with `503` when unset).
+- `HEARTBADGE_RP_KEY` — HeartBadge Relying Party key for `/api/rp/heartcode/*` (enables QR Pair, 8-character HeartCodes, and WebAuthn passkeys on `shop.steadwell.solutions`).
+- `HEARTBADGE_SESSION_SECRET` — HMAC secret signing `HttpOnly` HeartBadge session cookies (`__Host-steadwell_hb`).
+- `HEARTBADGE_OIDC_CLIENT_ID` & `HEARTBADGE_OIDC_CLIENT_SECRET` — optional; enables one-click **Continue with HeartBadge** OIDC sign-in.
+- `ADMIN_API_TOKEN` — optional break-glass/CLI fallback token for `/api/admin/*`.
 
 ### Non-secret variables (`wrangler.jsonc`)
 
 - `SITE_URL` — fallback canonical origin (`https://shop.steadwell.solutions` in production)
+- `HEARTBADGE_API_BASE` — `https://heartbadge.com`
+- `HEARTBADGE_RP_ID` — `steadwell-shop`
+- `ADMIN_HEARTBADGE_USERS` — comma-separated HeartBadge admin handles or `memberRef`s (default: `tank`)
 - `ALLOWED_SHIPPING_COUNTRIES` — `US`
 - `FLAT_SHIPPING_THRESHOLD_CENTS` — `29900` (orders strictly over `$299.00` pay flat-rate shipping; `$299.00` and under ship free)
 - `FLAT_SHIPPING_AMOUNT_CENTS` — `4900` (`$49.00` flat-rate US shipping using Stripe shipping tax code `txcd_92010001`, `tax_behavior: exclusive`)

@@ -2,7 +2,7 @@ import { adminHeaders, requireAdmin } from '../../../_lib/admin.mjs';
 import { FULFILLMENT_STATUSES, logOrderEvent, sanitizeTrackingUrl } from '../../../_lib/crm.mjs';
 
 export async function onRequestGet({ request, env, params }) {
-  const denied = requireAdmin(request, env);
+  const denied = await requireAdmin(request, env);
   if (denied) return denied;
 
   const id = String(params?.id || '').trim();
@@ -37,7 +37,7 @@ export async function onRequestGet({ request, env, params }) {
 }
 
 export async function onRequestPatch({ request, env, params }) {
-  const denied = requireAdmin(request, env);
+  const denied = await requireAdmin(request, env);
   if (denied) return denied;
 
   const id = String(params?.id || '').trim();

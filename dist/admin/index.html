@@ -6,13 +6,14 @@
   <meta name="robots" content="noindex,nofollow">
   <title>Steadwell Orders &amp; CRM</title>
   <link rel="icon" href="../assets/mark.svg">
-  <link rel="stylesheet" href="./admin.css?v=20261225a">
-  <script type="module" src="./admin.mjs?v=20261225a"></script>
+  <link rel="stylesheet" href="./admin.css?v=20261225b">
+  <script type="module" src="./admin.mjs?v=20261225b"></script>
 </head>
 <body>
   <header class="bar">
     <a class="brand" href="../"><span class="mark"><img src="../assets/mark.svg" alt=""></span><span>Steadwell <span>Orders &amp; CRM</span></span></a>
     <div class="bar-actions" id="bar-actions" hidden>
+      <span id="admin-user-pill" class="pill ok" hidden></span>
       <span id="mode-pill" class="pill"></span>
       <button id="refresh-btn" class="btn ghost">Refresh</button>
       <button id="export-btn" class="btn ghost">Export CSV</button>
@@ -21,14 +22,21 @@
   </header>
 
   <main id="gate" class="gate">
-    <form id="auth-form" class="card auth-card">
-      <h1>Orders &amp; fulfillment console</h1>
-      <p class="muted">Enter your <code>ADMIN_API_TOKEN</code> to view orders, customer CRM records, and update shipping status. Stored only in this browser tab.</p>
-      <label for="token-input">Admin token</label>
-      <input id="token-input" type="password" autocomplete="off" required placeholder="Paste ADMIN_API_TOKEN">
-      <button type="submit" class="btn primary wide">Unlock console</button>
+    <div class="card auth-card">
+      <div id="hb-admin-gate">
+        <h1>Orders &amp; fulfillment console</h1>
+        <p class="muted">Checking HeartBadge session…</p>
+      </div>
       <p id="auth-error" class="error" role="alert"></p>
-    </form>
+      <details class="token-fallback">
+        <summary>Break-glass API token sign-in</summary>
+        <form id="auth-form" class="form-grid" style="margin-top:12px">
+          <label for="token-input">Admin API token</label>
+          <input id="token-input" type="password" autocomplete="off" required placeholder="Paste ADMIN_API_TOKEN">
+          <button type="submit" class="btn ghost wide">Unlock with API token</button>
+        </form>
+      </details>
+    </div>
   </main>
 
   <main id="app" class="shell" hidden>

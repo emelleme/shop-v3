@@ -1,5 +1,6 @@
 import { DEFAULT_TAX_CODE, resolveOrderFromBuild, resolveRoboticsOrderFromBuild } from '../_lib/catalog.mjs';
 import { logOrderEvent } from '../_lib/crm.mjs';
+import { readHeartBadgeSession } from '../_lib/heartbadge.mjs';
 import { resolvePromosForOrder } from '../_lib/promos.mjs';
 import {
   buildCheckoutSessionParams,
@@ -88,6 +89,19 @@ export async function handleCreateCheckout({ request, env, fetchImpl = fetch, no
   const orderNumber = makeOrderNumber();
   const freeShippingApplied = order.hasShippable && shippingQuote.freeShippingApplied ? 1 : 0;
 
+  // Attribute the order to the connected HeartBadge member when signed in
+  const hb = await readHeartBadgeSession(request, env, { liveCheck: false }).catch(() => ({ connected: false, session: null }));
+  const buildToStore = hb.connected && hb.session?.memberRef
+    ? {
+        ...order.build,
+        heartbadge: {
+          memberRef: hb.session.memberRef,
+          handle: hb.session.handle || hb.session.displayId || null,
+          displayId: hb.session.displayId || null,
+        },
+      }
+    : order.build;
+
   await env.DB.prepare(
     `INSERT INTO orders (
       id, order_number, status, stripe_mode, build_json, items_json, later_items_json,
@@ -99,7 +113,7 @@ export async function handleCreateCheckout({ request, env, fetchImpl = fetch, no
       orderId,
       orderNumber,
       stripeMode,
-      JSON.stringify(order.build),
+      JSON.stringify(buildToStore),
       JSON.stringify(orderWithPromos.items.map(({ key, sku, name, category, unitAmountCents, finalUnitAmountCents, discountCents: itemDiscount, promoCode, quantity, shippable }) => ({
         key,
         sku,
@@ -124,6 +138,13 @@ export async function handleCreateCheckout({ request, env, fetchImpl = fetch, no
       freeShippingApplied
     )
     .run();
+
+  if (hb.connected && hb.session?.memberRef) {
+    await env.DB.prepare(`UPDATE orders SET heartbadge_member_ref = ?, heartbadge_handle = ? WHERE id = ?`)
+      .bind(hb.session.memberRef, hb.session.handle || hb.session.displayId || null, orderId)
+      .run()
+      .catch(() => {});
+  }
 
   const sessionParams = buildCheckoutSessionParams({
     order: orderWithPromos,

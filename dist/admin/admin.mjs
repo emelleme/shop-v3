@@ -1,3 +1,5 @@
+import { HeartBadgeShopClient, formatHeartCode, renderHeartBadgeConnectMarkup } from '../heartbadge-client.mjs';
+
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -21,6 +23,7 @@ let state = { overview: null, orders: [], customers: [], promos: [], emails: nul
 let selectedEmailId = 'order_confirmation';
 let emailViewMode = 'html';
 let toastTimer;
+const hb = new HeartBadgeShopClient({ label: 'Steadwell Admin Console' });
 
 function toast(msg) {
   const el = $('#toast');
@@ -31,23 +34,52 @@ function toast(msg) {
 }
 
 async function api(path, opts = {}) {
+  const headers = {
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...(opts.body ? { 'Content-Type': 'application/json' } : {}),
+    ...(opts.headers || {}),
+  };
   const res = await fetch(path, {
     ...opts,
-    headers: {
-      Authorization: `Bearer ${token}`,
-      ...(opts.body ? { 'Content-Type': 'application/json' } : {}),
-      ...(opts.headers || {}),
-    },
+    credentials: 'same-origin',
+    headers,
   });
   const data = await res.json().catch(() => ({}));
-  if (res.status === 401) {
-    sessionStorage.removeItem(TOKEN_KEY);
-    token = '';
-    showGate(data.error || 'Invalid token.');
+  if (res.status === 401 || res.status === 403) {
+    if (res.status === 401) {
+      sessionStorage.removeItem(TOKEN_KEY);
+      token = '';
+    }
+    showGate(data.error || 'Admin access required.');
     throw new Error(data.error || 'Unauthorized');
   }
   if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
   return data;
+}
+
+function renderAdminGate() {
+  const box = $('#hb-admin-gate');
+  if (!box) return;
+  const snap = hb.getSnapshot();
+  if (snap.connected && snap.session && !snap.session.isAdmin) {
+    const who = snap.session.handle || snap.session.displayId || 'member';
+    box.innerHTML = `<div class="hb-denied-box">
+      <h1 style="margin:0;font-size:1.45rem;letter-spacing:-.04em">Admin access restricted</h1>
+      <div class="hb-alert is-err">Signed in via HeartBadge as <strong>@${esc(who.replace(/^@/, ''))}</strong>. Only authorized Steadwell admin accounts can unlock this console.</div>
+      <p class="hb-sub">Looking for your personal orders, tracking numbers, or Sight prescription uploads? Manage them in your HeartBadge Member Hub.</p>
+      <div class="hb-denied-actions">
+        <a class="hb-btn hb-btn-primary" href="/#orders">Manage My Orders →</a>
+        <button type="button" class="hb-btn hb-btn-secondary" data-hb="logout">Switch HeartBadge account</button>
+      </div>
+    </div>`;
+    return;
+  }
+  box.innerHTML = renderHeartBadgeConnectMarkup(snap, {
+    nextPath: '/admin',
+    heading: 'Steadwell Admin · HeartBadge',
+    subtitle: 'Connect an authorized HeartBadge admin account to manage orders, customer CRM, optical Rx sheets, promo codes, and email templates.',
+    esc,
+  });
 }
 
 function showGate(err = '') {
@@ -55,12 +87,26 @@ function showGate(err = '') {
   $('#app').hidden = true;
   $('#bar-actions').hidden = true;
   $('#auth-error').textContent = err;
+  renderAdminGate();
 }
 
 function showApp() {
   $('#gate').hidden = true;
   $('#app').hidden = false;
   $('#bar-actions').hidden = false;
+  const pill = $('#admin-user-pill');
+  if (pill) {
+    if (hb.connected && hb.session) {
+      const who = hb.session.handle || hb.session.displayId || 'admin';
+      pill.textContent = `♥ @${who.replace(/^@/, '')} · Admin`;
+      pill.hidden = false;
+    } else if (token) {
+      pill.textContent = 'API Token · Admin';
+      pill.hidden = false;
+    } else {
+      pill.hidden = true;
+    }
+  }
 }
 
 async function loadAll() {
@@ -170,6 +216,8 @@ function renderReadiness() {
         <div>Tax code: <span class="mono">${esc(r.taxCode)}</span> (automatic tax enabled)</div>
         <div>Shipping countries: <span class="mono">${esc((r.allowedShippingCountries || []).join(', '))}</span></div>
         <div>Shipping policy: <span class="pill ok">${esc(r.shipping?.label || '$49 flat US shipping on orders over $299')}</span></div>
+        <div>HeartBadge Connect: <span class="pill ${r.heartbadge?.heartcodeEnabled || r.heartbadge?.oidcEnabled ? 'ok' : 'test'}">${r.heartbadge?.heartcodeEnabled || r.heartbadge?.oidcEnabled ? `Active (${esc(r.heartbadge.rpId)})` : 'Add HEARTBADGE_RP_KEY'}</span></div>
+        <div>Authorized admins: <span class="mono">${esc((r.heartbadge?.adminUsers || ['tank']).map((u) => '@' + u).join(', '))}</span></div>
         <div>Site URL: <span class="mono">${esc(r.siteUrl)}</span></div>
         <div>Webhook URL: <span class="mono">${esc(r.siteUrl)}/api/stripe/webhook</span></div>
       </div>
@@ -577,10 +625,24 @@ $('#auth-form').addEventListener('submit', async (ev) => {
     showGate(err.message);
   }
 });
-$('#signout-btn').onclick = () => { sessionStorage.removeItem(TOKEN_KEY); token = ''; showGate(); };
+$('#signout-btn').onclick = async () => {
+  sessionStorage.removeItem(TOKEN_KEY);
+  token = '';
+  await hb.logout();
+  showGate();
+};
 $('#refresh-btn').onclick = () => loadAll().then(() => toast('Refreshed.')).catch((e) => toast(e.message));
 $('#export-btn').onclick = exportCsv;
 document.addEventListener('click', (ev) => {
+  const hbBtn = ev.target.closest('button[data-hb]');
+  if (hbBtn) {
+    const act = hbBtn.dataset.hb;
+    if (act === 'start-pair') hb.startPair();
+    else if (act === 'oidc') hb.startOidc('/admin');
+    else if (act === 'passkey-login') hb.loginWithPasskey();
+    else if (act === 'logout') hb.logout().then(() => showGate());
+    return;
+  }
   const t = ev.target.closest('[data-tab]');
   if (t) { tab = t.dataset.tab; render(); return; }
   const orderRow = ev.target.closest('[data-order-id]');
@@ -613,6 +675,12 @@ document.addEventListener('click', (ev) => {
   if (ev.target === $('#drawer')) $('#drawer').close();
 });
 document.addEventListener('submit', (ev) => {
+  if (ev.target.dataset?.hbForm === 'redeem') {
+    ev.preventDefault();
+    const code = new FormData(ev.target).get('code') || '';
+    hb.redeemCode(String(code));
+    return;
+  }
   if (ev.target.id === 'send-test-email-form') {
     ev.preventDefault();
     const fd = new FormData(ev.target);
@@ -630,6 +698,7 @@ document.addEventListener('submit', (ev) => {
     .catch((e) => toast(e.message));
 });
 document.addEventListener('input', (ev) => {
+  if (ev.target.id === 'hb-code-input') { ev.target.value = formatHeartCode(ev.target.value); return; }
   if (ev.target.id === 'q-input') { filters.q = ev.target.value; $('#content').innerHTML = tab === 'customers' ? renderCustomersTable() : renderOrdersTable(filteredOrders()); }
 });
 document.addEventListener('change', (ev) => {
@@ -638,6 +707,35 @@ document.addEventListener('change', (ev) => {
   if (ev.target.id === 'fulfillment-filter') { filters.fulfillment = ev.target.value; render(); }
 });
 
-if (token) {
-  loadAll().then(showApp).catch(() => {});
-}
+hb.onChange = (snap) => {
+  if (snap.connected && snap.session?.isAdmin && $('#app').hidden) {
+    loadAll().then(showApp).catch((e) => showGate(e.message));
+    return;
+  }
+  if ($('#app').hidden) renderAdminGate();
+};
+
+(async () => {
+  const snap = await hb.init();
+  if (snap.connected && snap.session?.isAdmin) {
+    try {
+      await loadAll();
+      showApp();
+      return;
+    } catch (err) {
+      showGate(err.message);
+      return;
+    }
+  }
+  if (token) {
+    try {
+      await loadAll();
+      showApp();
+      return;
+    } catch {}
+  }
+  showGate();
+  if (!snap.connected && snap.capabilities?.heartcodeEnabled && !snap.offlineMode) {
+    hb.startPair();
+  }
+})();

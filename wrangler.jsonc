@@ -15,7 +15,10 @@
     "ALLOWED_SHIPPING_COUNTRIES": "US",
     "FLAT_SHIPPING_THRESHOLD_CENTS": "29900",
     "FLAT_SHIPPING_AMOUNT_CENTS": "4900",
-    "STRIPE_TAX_CODE": "txcd_10000000"
+    "STRIPE_TAX_CODE": "txcd_10000000",
+    "HEARTBADGE_API_BASE": "https://heartbadge.com",
+    "HEARTBADGE_RP_ID": "steadwell-shop",
+    "ADMIN_HEARTBADGE_USERS": "tank"
   },
   "env": {
     "preview": {
@@ -32,7 +35,10 @@
         "ALLOWED_SHIPPING_COUNTRIES": "US",
         "FLAT_SHIPPING_THRESHOLD_CENTS": "29900",
         "FLAT_SHIPPING_AMOUNT_CENTS": "4900",
-        "STRIPE_TAX_CODE": "txcd_10000000"
+        "STRIPE_TAX_CODE": "txcd_10000000",
+        "HEARTBADGE_API_BASE": "https://heartbadge.com",
+        "HEARTBADGE_RP_ID": "steadwell-shop",
+        "ADMIN_HEARTBADGE_USERS": "tank"
       }
     }
   }

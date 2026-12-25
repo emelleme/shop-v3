@@ -1,5 +1,6 @@
 import { resolveRoboticsOrderFromBuild } from '../../_lib/catalog.mjs';
 import { logOrderEvent, upsertCustomerForOrder } from '../../_lib/crm.mjs';
+import { readHeartBadgeSession } from '../../_lib/heartbadge.mjs';
 
 function makeQuoteNumber() {
   const bytes = new Uint8Array(4);
@@ -46,8 +47,18 @@ export async function handleCreateRoboticsInquiry({ request, env }) {
     notes,
   ].filter(Boolean).join(' | ').slice(0, 600);
 
+  const hb = await readHeartBadgeSession(request, env, { liveCheck: false }).catch(() => ({ connected: false, session: null }));
   const buildPayload = {
     ...resolved.build,
+    ...(hb.connected && hb.session?.memberRef
+      ? {
+          heartbadge: {
+            memberRef: hb.session.memberRef,
+            handle: hb.session.handle || hb.session.displayId || null,
+            displayId: hb.session.displayId || null,
+          },
+        }
+      : {}),
     procurement: {
       type: 'po_wire_invoice',
       name,
@@ -94,6 +105,13 @@ export async function handleCreateRoboticsInquiry({ request, env }) {
         resolved.configuredTotalCents
       )
       .run();
+
+    if (hb.connected && hb.session?.memberRef) {
+      await env.DB.prepare(`UPDATE orders SET heartbadge_member_ref = ?, heartbadge_handle = ? WHERE id = ?`)
+        .bind(hb.session.memberRef, hb.session.handle || hb.session.displayId || null, orderId)
+        .run()
+        .catch(() => {});
+    }
 
     await upsertCustomerForOrder(env.DB, {
       orderId,

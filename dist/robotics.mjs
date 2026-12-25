@@ -135,7 +135,7 @@ function fileRequest(file){
  });
 }
 
-export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,systemOn,getCatalogState}){
+export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,systemOn,getCatalogState,openHeartBadge}){
  let active=false,custom=false,member=false,full=false,step=0,groupKey='head',cfgTab='style',libraryData=[],std=start('rp1'),concept=null,draft=phrases[0][1],stageApi=null,instance,serial=0,working=false,receipt=null;
  let paymentPlan='deposit',busyCheckout=false;
  let rPromo=null,rPromoOpen=false,rPromoDraft='',rPromoErr='',rPromoBusy=false;
@@ -160,21 +160,26 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
  }
 
  function membership(){
+  if(openHeartBadge)return;
   $('#connect-label').textContent=member?'Connected':'Connect';
   $('.heartbutton').classList.toggle('connected',member);
-  $('.heartbutton').title=member?'HeartBadge demo member · Manage connection':'HeartBadge Connect';
+  $('.heartbutton').title=member?'HeartBadge member · Manage connection':'HeartBadge Connect';
  }
  function setMember(flag){
-   member=flag;try{if(flag)sessionStorage.setItem(sessionKey,'demo');else sessionStorage.removeItem(sessionKey);}catch{}
-   if(!flag){concept=null;draft=phrases[0][1];if(custom){groupKey='finish';receipt=null;}}
+   member=Boolean(flag);
+   if(!openHeartBadge){
+     try{if(member)sessionStorage.setItem(sessionKey,'demo');else sessionStorage.removeItem(sessionKey);}catch{}
+   }
+   if(!member){concept=null;draft=phrases[0][1];if(custom){groupKey='finish';receipt=null;}}
    membership();counter();
+   if(active&&custom)render(true);
  }
  function connect(){
-   modal(icon('heart',24)+' HeartBadge Connect',`<div class="heart-hero"><span class="tag">${member?'Demo member':'Member access'}</span>
+   if(openHeartBadge){openHeartBadge();return;}
+   modal(icon('heart',24)+' HeartBadge Connect',`<div class="heart-hero"><span class="tag">${member?'Member':'Member access'}</span>
      <h3>${member?'You’re connected':'Prompt-to-3D concept studio'}</h3>
-     <p>${member?'Your session lets you generate and save free-text 3D concept robots on this browser.':'RoboParty RP1 & RP1 Pro are open to configure and order immediately without an account. Connect a demo HeartBadge session to try the free-text concept generator.'}</p></div>
-     <p class="smallrow">${icon('lock',16)}Simulated sign-in for this tab. No credentials needed.</p>
-     ${member?rb('open-custom','','Open concept generator','primary wide'):rb('login','',icon('heart',18)+'Continue as demo member','primary wide')}
+     <p>${member?'Your session lets you generate and save free-text 3D concept robots on this browser.':'RoboParty RP1 & RP1 Pro are open to configure and order immediately without an account. Connect your HeartBadge to unlock Prompt Studio.'}</p></div>
+     ${member?rb('open-custom','','Open concept generator','primary wide'):rb('login','',icon('heart',18)+'Continue','primary wide')}
      ${!active?rb('sponsor-old','','Preview part sponsorship','secondary wide'):''}
      ${member?rb('logout','','Disconnect','secondary wide'):''}`);
  }
@@ -938,6 +943,8 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
   active:()=>active,
   library,
   connect,
+  syncMember:(flag)=>setMember(flag),
+  openCustom:()=>route('custom'),
   goCheckout:()=>{if(!active)route('robotics');step=2;render(true);},
   refresh:()=>{if(active&&step===2)render();},
   escape:()=>{if(full)expand(false);}

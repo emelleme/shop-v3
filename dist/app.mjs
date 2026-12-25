@@ -1,6 +1,7 @@
 import {robotBuilders} from './robotics.mjs';
 import {products as P,interfaces,extras,purposes,usd,seed,restore,changeInterface,estimate,support,required,preset,calculateShipping,SHIPPING_THRESHOLD_CENTS,FLAT_SHIPPING_CENTS,sightLensQuote,ACCESS_PLANS,accessPlanInfo} from './model.mjs';
 import {createSightLensWizard} from './lens-wizard.mjs';
+import {HeartBadgeShopClient,formatHeartCode,renderHeartBadgeConnectMarkup} from './heartbadge-client.mjs';
 import {icon} from './icons.mjs';
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -16,6 +17,8 @@ let build=seed(),step=0,section=0,view='part',part='terminal',expanded=false;
 let method='self',target='all',covered='',shareNote=false,builds=[],toastTimer,highlight=null;
 let returnFocus=null,checkingOut=false;
 let promos={},promoOpen={},promoDraft={},promoError={},promoBusy='';
+let hbHubOpen=false,memberOrders=[],memberOrdersLoading=false,memberOrdersErr='',memberClaimOpen=false,memberClaimErr='',memberEditOrderId='',memberOrderMsg='';
+const hbClient=new HeartBadgeShopClient({label:'Steadwell Shop'});
 let catalogState={
   configured:null,
   stripeMode:null,
@@ -418,7 +421,7 @@ function modal(title,body,dialogClass=''){
     ($('#modal input')||$('#modal .circle')).focus({preventScroll:true});
   }
 }
-function close(){$('#dialog').close();$('#dialog').classList.remove('spec-dialog','lens-dialog');lensWizard?.markClosed();refocus(returnFocus);returnFocus=null;}
+function close(){$('#dialog').close();$('#dialog').classList.remove('spec-dialog','lens-dialog','hb-dialog');hbHubOpen=false;hbClient.stopPolling();lensWizard?.markClosed();refocus(returnFocus);returnFocus=null;}
 function specs(k){
   const p=P[k];
   const galleryHtml=p.gallery?.length?`<div class="spec-gallery">${p.gallery.map(g=>`<figure><img src="${esc(g.src)}" alt="${esc(g.label)}" loading="lazy"><figcaption>${esc(g.label)}</figcaption></figure>`).join('')}</div>`:'';
@@ -463,6 +466,154 @@ function library(){
         ${btn('delete',i,icon('trash',18),'circle',`aria-label="Remove ${esc(b.name)}"`)}</div>`;
     }).join(''):'<div class="empty"><b>No builds saved yet</b><p>Save a setup to compare it with another later.</p></div>'}
     ${btn('save','','Save current build','primary wide')}${btn('new','','Start a fresh build','secondary wide')}`);
+}
+function updateHeartBadgeHeader(snap){
+  const label=$('#connect-label'),btnEl=$('.heartbutton');
+  if(!label||!btnEl)return;
+  if(snap.connected&&snap.session){
+    const rawName=snap.session.handle||snap.session.displayId||'Member';
+    const shown=rawName.length>14?rawName.slice(0,13)+'…':rawName;
+    label.textContent=shown.startsWith('@')||shown.includes('-')?shown:'@'+shown;
+    btnEl.classList.add('connected');
+    btnEl.title=`Connected via HeartBadge (${rawName})${snap.session.isAdmin?' · Admin':''} · Manage orders`;
+  }else{
+    label.textContent='Connect';
+    btnEl.classList.remove('connected');
+    btnEl.title='Connect HeartBadge to manage orders';
+  }
+  robots?.syncMember?.(snap.connected);
+}
+async function refreshMemberOrders(){
+  if(!hbClient.connected){memberOrders=[];return;}
+  memberOrdersLoading=true;memberOrdersErr='';
+  if(hbHubOpen)paintHeartBadgeHub();
+  try{
+    memberOrders=await hbClient.fetchMyOrders();
+    memberOrdersLoading=false;
+  }catch(err){
+    memberOrdersLoading=false;
+    memberOrdersErr=err.message||'Could not load orders.';
+  }
+  if(hbHubOpen)paintHeartBadgeHub();
+}
+function renderMemberOrderCard(o){
+  const editing=memberEditOrderId===o.id;
+  const dateStr=o.createdAt?new Date(o.createdAt.includes('T')?o.createdAt:o.createdAt.replace(' ','T')+'Z').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}):'';
+  const trackHtml=o.trackingNumber
+    ? `<div class="hb-ord-track">${icon('truck',15)}<span><b>${esc(o.trackingCarrier||'Carrier')}</b> · <code>${esc(o.trackingNumber)}</code></span>${o.trackingUrl?`<a href="${esc(o.trackingUrl)}" target="_blank" rel="noopener">Track ↗</a>`:''}</div>`
+    : '';
+  const lensHtml=o.sightLensSummary
+    ? `<div class="hb-ord-banner">${icon('glasses',15)}<span><b>Custom Cut Halo Lenses:</b> ${esc(o.sightLensSummary.summary)} (${esc(o.sightLensSummary.rxBadge)}) · Ships fitted in 1 box</span></div>`
+    : '';
+  const accessHtml=o.accessSummary
+    ? `<div class="hb-ord-banner is-cloud">${icon('cloud',15)}<span><b>Steadwell Access:</b> ${esc(o.accessSummary.label)} · Active private cloud</span></div>`
+    : '';
+  const cancelTag=o.cancelRequested?`<span class="hb-ord-pill is-warn">Change / cancel requested</span>`:'';
+  return `<article class="hb-order-card">
+    <div class="hb-ord-head">
+      <div><strong class="hb-ord-num">${esc(o.orderNumber)}</strong><small>${esc(dateStr)}</small></div>
+      <div class="hb-ord-pills">
+        <span class="hb-ord-pill is-${esc(o.status)}">${esc(o.status.replace('_',' '))}</span>
+        <span class="hb-ord-pill is-${esc(o.fulfillmentStatus)}">${esc(o.fulfillmentStatus)}</span>
+        ${cancelTag}
+      </div>
+    </div>
+    <ul class="hb-ord-items">${(o.items||[]).map(i=>`<li><span>${esc(i.name)}${i.quantity>1?' × '+i.quantity:''}</span><b>${usd((i.finalUnitAmountCents??i.unitAmountCents??0)*(i.quantity||1))}</b></li>`).join('')}</ul>
+    <div class="hb-ord-total"><span>Total (${o.shippingCents?usd(o.shippingCents)+' shipping':'Free shipping'})</span><strong>${usd(o.totalCents)}</strong></div>
+    ${trackHtml}${lensHtml}${accessHtml}
+    ${o.editable?`<div class="hb-ord-actions">
+      <button type="button" class="textlink" data-hb="toggle-edit-order" data-id="${esc(o.id)}">${editing?'Close manager':'Manage order (notes / Rx / cancel)'}</button>
+    </div>`:''}
+    ${editing&&o.editable?`<div class="hb-ord-edit">
+      <form class="hb-note-form" data-hb-form="order-note" data-id="${esc(o.id)}">
+        <label class="hb-label" for="hb-note-${esc(o.id)}">Add delivery, optical, or build note</label>
+        <div class="hb-code-row">
+          <input id="hb-note-${esc(o.id)}" name="note" maxlength="380" required placeholder="Gate code, optical PD, or scheduling request" class="hb-text-input">
+          <button type="submit" class="hb-btn hb-btn-dark">Save note</button>
+        </div>
+      </form>
+      ${o.sightLensSummary?.needsRx?`<div class="hb-rx-attach">
+        <label class="hb-label" for="hb-rx-${esc(o.id)}">Upload your prescription for Sight (JPG, PNG, or PDF)</label>
+        <input type="file" id="hb-rx-${esc(o.id)}" data-hb-rx-order="${esc(o.id)}" accept="image/jpeg,image/png,image/webp,application/pdf">
+      </div>`:''}
+      ${!o.cancelRequested?`<button type="button" class="hb-link-btn is-danger" data-hb="request-cancel" data-id="${esc(o.id)}">Request cancellation / hold before shipment</button>`:''}
+    </div>`:''}
+  </article>`;
+}
+function paintHeartBadgeHub(){
+  const snap=hbClient.getSnapshot();
+  if(!snap.connected||!snap.session){
+    const body=renderHeartBadgeConnectMarkup(snap,{
+      nextPath:'/#orders',
+      heading:'Connect your HeartBadge',
+      subtitle:'Sign in with HeartBadge to view and manage your Steadwell orders, track shipments, upload Sight prescriptions, and unlock Prompt Studio.',
+      esc,
+    });
+    const extra=`<div class="hb-secondary-links">${btn('sponsor-preview','','Preview HeartBadge gift sponsorship','textlink')}</div>`;
+    modal(`${icon('heart',22)} HeartBadge Connect`,body+extra,'hb-dialog');
+    return;
+  }
+  const s=snap.session;
+  const handleLabel=s.handle||s.displayId||'Member';
+  const adminCard=s.isAdmin
+    ? `<div class="hb-admin-callout">
+        <div><b>Steadwell Admin Console</b><small>Signed in as authorized admin <code>${esc(handleLabel)}</code></small></div>
+        <a class="hb-btn hb-btn-primary" href="/admin">Open Admin Console →</a>
+      </div>`
+    : '';
+  const ordersSection=memberOrdersLoading
+    ? '<p class="hb-sub">Loading your Steadwell orders…</p>'
+    : memberOrdersErr
+      ? `<div class="hb-alert is-err">${esc(memberOrdersErr)}</div>`
+      : memberOrders.length
+        ? `<div class="hb-orders-list">${memberOrders.map(renderMemberOrderCard).join('')}</div>`
+        : `<div class="hb-empty-orders"><b>No orders linked yet</b><p>Orders placed while connected appear here automatically. Already ordered as a guest? Link it below with your order number and checkout email.</p></div>`;
+  const claimForm=memberClaimOpen
+    ? `<form class="hb-claim-form" data-hb-form="claim-order">
+        <div class="hb-claim-grid">
+          <input name="orderNumber" required placeholder="Order # (SW-2026-...)" class="hb-text-input">
+          <input name="email" type="email" required placeholder="Checkout email" class="hb-text-input">
+        </div>
+        ${memberClaimErr?`<div class="hb-alert is-err">${esc(memberClaimErr)}</div>`:''}
+        <div class="hb-claim-actions"><button type="submit" class="hb-btn hb-btn-dark">Link order</button><button type="button" class="hb-link-btn" data-hb="toggle-claim">Cancel</button></div>
+      </form>`
+    : `<button type="button" class="textlink" data-hb="toggle-claim">+ Link an earlier order by order # &amp; email</button>`;
+  const passkeyCta=snap.capabilities?.passkeysEnabled&&snap.browserSupportsPasskeys
+    ? `<button type="button" class="hb-link-btn" data-hb="enroll-passkey">Add passkey on this device</button>`
+    : '';
+  const body=`<div class="hb-member-bar">
+      <div class="hb-member-id">
+        <span class="hb-avatar">${icon('heart',18)}</span>
+        <div>
+          <strong>${esc(handleLabel.startsWith('@')||handleLabel.includes('-')?handleLabel:'@'+handleLabel)}</strong>
+          <small>${esc(s.badgeTier||'HeartBadge')}${s.founder?' · ★ Founder':''} · via ${esc(s.method)}</small>
+        </div>
+      </div>
+      <div class="hb-member-btns">${passkeyCta}<button type="button" class="hb-link-btn" data-hb="logout">Sign out</button></div>
+    </div>
+    ${snap.lastNotice?`<div class="hb-alert is-ok">${esc(snap.lastNotice)}</div>`:''}
+    ${snap.lastError?`<div class="hb-alert is-err">${esc(snap.lastError)}</div>`:''}
+    ${memberOrderMsg?`<div class="hb-alert is-ok">${esc(memberOrderMsg)}</div>`:''}
+    ${adminCard}
+    <div class="hb-orders-head"><h3>Your Steadwell orders</h3><button type="button" class="hb-link-btn" data-hb="refresh-orders">Refresh</button></div>
+    ${ordersSection}
+    <div class="hb-claim-wrap">${claimForm}</div>
+    <div class="hb-member-foot">
+      <button type="button" class="textlink" data-hb="open-prompt-studio">Open Robotics Prompt Studio</button>
+      ${btn('sponsor-preview','','Preview part sponsorship','textlink')}
+    </div>`;
+  modal(`${icon('heart',22)} HeartBadge · My Orders`,body,'hb-dialog');
+}
+function openHeartBadgeHub(){
+  hbHubOpen=true;
+  memberOrderMsg='';
+  memberClaimErr='';
+  paintHeartBadgeHub();
+  if(hbClient.connected){
+    refreshMemberOrders();
+  }else if(hbClient.capabilities?.heartcodeEnabled&&!hbClient.pair&&!hbClient.offlineMode){
+    hbClient.startPair();
+  }
 }
 function heart(){
   modal(icon('heart',23)+' HeartBadge',`<div class="heart-hero"><span class="tag">Sponsorship preview</span><h3>Let someone gift a part.</h3>
@@ -695,7 +846,8 @@ function handle(act,v,b){
     case 'load':load(builds[+v].build);toast('Saved setup opened.');break;
     case 'delete':modal('Remove saved build?',`<p>Remove “${esc(builds[+v].name)}” from this browser?</p>${btn('remove',v,'Remove build','primary wide')}${btn('library','','Cancel','secondary wide')}`);break;
     case 'remove':if(storeBuilds(builds.filter((_,i)=>i!==+v)))library();break;
-    case 'heart':robots.connect();break;
+    case 'heart':openHeartBadgeHub();break;
+    case 'sponsor-preview':heart();break;
     case 'sponsor':showFunding();break;
     case 'method':method=v;render();$('#scroll').scrollTop=$('#scroll').scrollHeight;break;
     case 'share':shareNote=!shareNote;render();break;
@@ -709,6 +861,27 @@ function handle(act,v,b){
   }
 }
 document.addEventListener('click',e=>{
+  const hb=e.target.closest('button[data-hb]');
+  if(hb){
+    const act=hb.dataset.hb;
+    if(act==='start-pair')hbClient.startPair();
+    else if(act==='oidc')hbClient.startOidc(hb.dataset.next||'/');
+    else if(act==='passkey-login')hbClient.loginWithPasskey();
+    else if(act==='enroll-passkey')hbClient.enrollPasskey();
+    else if(act==='logout')hbClient.logout().then(()=>{memberOrders=[];memberEditOrderId='';if(hbHubOpen)paintHeartBadgeHub();});
+    else if(act==='refresh-orders')refreshMemberOrders();
+    else if(act==='toggle-claim'){memberClaimOpen=!memberClaimOpen;memberClaimErr='';paintHeartBadgeHub();}
+    else if(act==='toggle-edit-order'){memberEditOrderId=memberEditOrderId===hb.dataset.id?'':hb.dataset.id;memberOrderMsg='';paintHeartBadgeHub();}
+    else if(act==='open-prompt-studio'){close();robots.openCustom();}
+    else if(act==='request-cancel'){
+      const id=hb.dataset.id;
+      hbClient.updateOrder(id,{action:'request_cancel'}).then(res=>{
+        memberOrderMsg=res.message||'Cancellation request submitted.';
+        refreshMemberOrders();
+      }).catch(err=>{memberOrderMsg='';toast(err.message);});
+    }
+    return;
+  }
   const lw=e.target.closest('button[data-lw]');
   if(lw){lensWizard.handleAction(lw.dataset.lw,lw.dataset.val);return;}
   const b=e.target.closest('button[data-act]');
@@ -716,7 +889,7 @@ document.addEventListener('click',e=>{
   if(e.target===$('#dialog')){close();return;}
   if(!robots.active()&&highlight!==null&&!e.target.closest('.bubble')){highlight=null;stage();}
 });
-$('#dialog').addEventListener('close',()=>{$('#dialog').classList.remove('spec-dialog','lens-dialog');lensWizard?.markClosed();});
+$('#dialog').addEventListener('close',()=>{$('#dialog').classList.remove('spec-dialog','lens-dialog','hb-dialog');hbHubOpen=false;hbClient.stopPolling();lensWizard?.markClosed();});
 document.addEventListener('keydown',e=>{
   if(e.key!=='Escape')return;
   if($('#dialog').open){e.preventDefault();close();}
@@ -725,15 +898,54 @@ document.addEventListener('keydown',e=>{
   else if(expanded)setExpanded(false);
 });
 document.addEventListener('input',e=>{
+  if(e.target.id==='hb-code-input'){e.target.value=formatHeartCode(e.target.value);return;}
   if(lensWizard?.handleInput(e.target))return;
   if(e.target.id==='note'){build.note=e.target.value.slice(0,180);shareNote=false;}
   else if(e.target.dataset?.promoInput){const k=e.target.dataset.promoInput;promoDraft[k]=e.target.value;if(promoError[k])promoError[k]='';}
 });
 document.addEventListener('change',e=>{
+  if(e.target.dataset?.hbRxOrder){
+    const orderId=e.target.dataset.hbRxOrder,file=e.target.files?.[0];
+    if(!file)return;
+    const reader=new FileReader();
+    reader.onload=()=>{
+      const dataUrl=typeof reader.result==='string'&&reader.result.length<=355_000?reader.result:null;
+      hbClient.updateOrder(orderId,{rxFile:{name:file.name,type:file.type||'application/octet-stream',size:file.size,dataUrl}})
+        .then(res=>{memberOrderMsg=res.message||'Prescription attached.';refreshMemberOrders();})
+        .catch(err=>toast(err.message));
+    };
+    reader.readAsDataURL(file);
+    return;
+  }
   if(lensWizard?.handleChange(e.target))return;
   if(e.target.id==='sponsor-target'){target=e.target.value;totals();}
 });
 document.addEventListener('submit',e=>{
+  if(e.target.dataset?.hbForm==='redeem'){
+    e.preventDefault();
+    const code=new FormData(e.target).get('code')||'';
+    hbClient.redeemCode(String(code));
+    return;
+  }
+  if(e.target.dataset?.hbForm==='claim-order'){
+    e.preventDefault();
+    const fd=new FormData(e.target);
+    memberClaimErr='';
+    hbClient.claimOrder(String(fd.get('orderNumber')||''),String(fd.get('email')||''))
+      .then(()=>{memberClaimOpen=false;memberOrderMsg='Order linked to your HeartBadge account.';refreshMemberOrders();})
+      .catch(err=>{memberClaimErr=err.message||'Could not link order.';paintHeartBadgeHub();});
+    return;
+  }
+  if(e.target.dataset?.hbForm==='order-note'){
+    e.preventDefault();
+    const id=e.target.dataset.id;
+    const note=String(new FormData(e.target).get('note')||'').trim();
+    if(!note)return;
+    hbClient.updateOrder(id,{note})
+      .then(res=>{memberOrderMsg=res.message||'Order note saved.';refreshMemberOrders();})
+      .catch(err=>toast(err.message));
+    return;
+  }
   if(e.target.dataset?.promoForm){
     e.preventDefault();
     applyPromo(e.target.dataset.promoForm);
@@ -757,6 +969,20 @@ const lensWizard=createSightLensWizard({
 $$('[data-icon]').forEach(el=>el.outerHTML=icon(el.dataset.icon));
 render(true);
 
-const robots=robotBuilders({modal,close,esc,toast,colors,heart,updateCount,getCatalogState:()=>catalogState,systemOn:()=>{if(expanded)setExpanded(false);highlight=null;stage();}});
+const robots=robotBuilders({modal,close,esc,toast,colors,heart,updateCount,openHeartBadge:openHeartBadgeHub,getCatalogState:()=>catalogState,systemOn:()=>{if(expanded)setExpanded(false);highlight=null;stage();}});
+hbClient.onChange=(snap)=>{
+  updateHeartBadgeHeader(snap);
+  if(hbHubOpen){
+    paintHeartBadgeHub();
+    if(snap.connected&&!memberOrders.length&&!memberOrdersLoading)refreshMemberOrders();
+  }
+};
+hbClient.init().then((snap)=>{
+  updateHeartBadgeHeader(snap);
+  if(location.hash==='#orders'){
+    history.replaceState(null,'',location.pathname+location.search);
+    openHeartBadgeHub();
+  }
+});
 loadCatalogState();
 checkCheckoutReturn();

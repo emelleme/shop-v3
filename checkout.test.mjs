@@ -20,6 +20,11 @@ import { handleStripeWebhook } from './functions/api/stripe/webhook.js';
 import { requireAdmin } from './functions/_lib/admin.mjs';
 import { sanitizeTrackingUrl } from './functions/_lib/crm.mjs';
 import { listEmailTemplatePreviews, renderEmailTemplate, sendSteadwellEmail } from './functions/_lib/email-templates.mjs';
+import { isHeartBadgeAdmin, mintHeartCodeSessionCookie, mintTestPassSessionCookie } from './functions/_lib/heartbadge.mjs';
+import { handleHeartBadgeRequest } from './functions/api/heartbadge/[[path]].js';
+import { handleListMemberOrders } from './functions/api/member/orders.js';
+import { handleClaimMemberOrder } from './functions/api/member/orders/claim.js';
+import { handleUpdateMemberOrder } from './functions/api/member/orders/[id].js';
 
 function createMockDb() {
   const orders = new Map();
@@ -65,6 +70,18 @@ function createMockDb() {
       }
       return null;
     }
+    if (query.includes('WHERE UPPER(order_number) = ?')) {
+      for (const row of orders.values()) {
+        if (String(row.order_number || '').toUpperCase() === String(params[0] || '').toUpperCase()) return { ...row };
+      }
+      return null;
+    }
+    if (query.includes('WHERE id = ? OR order_number = ?')) {
+      for (const row of orders.values()) {
+        if (row.id === params[0] || row.order_number === params[1]) return { ...row };
+      }
+      return null;
+    }
     return null;
   }
 
@@ -99,6 +116,21 @@ function createMockDb() {
             return matchOrder(normalized, this.params);
           }
           return null;
+        },
+        async all() {
+          if (normalized.includes('FROM orders WHERE heartbadge_member_ref = ?')) {
+            const [ref, likePat] = this.params;
+            const needle = String(likePat || '').replace(/^%|%$/g, '');
+            const results = [...orders.values()]
+              .filter((r) => r.heartbadge_member_ref === ref || (needle && String(r.build_json || '').includes(needle)))
+              .map((r) => ({ ...r }));
+            return { results };
+          }
+          if (normalized.includes('FROM order_events WHERE order_id = ?')) {
+            const [oid] = this.params;
+            return { results: orderEvents.filter((e) => e.order_id === oid).map((e) => ({ ...e, created_at: '2026-12-25T10:00:00Z' })) };
+          }
+          return { results: [] };
         },
         async run() {
           if (normalized.startsWith('INSERT INTO orders')) {
@@ -138,6 +170,24 @@ function createMockDb() {
               created_at: '2026-12-24T22:00:00Z',
               updated_at: '2026-12-24T22:00:00Z',
             });
+            return { success: true };
+          }
+          if (normalized.startsWith('UPDATE orders SET heartbadge_member_ref = ?')) {
+            const [ref, handle, id] = this.params;
+            const row = orders.get(id);
+            if (row) { row.heartbadge_member_ref = ref; row.heartbadge_handle = handle; }
+            return { success: true };
+          }
+          if (normalized.startsWith('UPDATE orders SET build_json = ?, purpose_note = ?, internal_notes = ?')) {
+            const [bj, pn, notes, id] = this.params;
+            const row = orders.get(id);
+            if (row) { row.build_json = bj; row.purpose_note = pn; row.internal_notes = notes; }
+            return { success: true };
+          }
+          if (normalized.startsWith('UPDATE orders SET build_json = ?')) {
+            const [bj, id] = this.params;
+            const row = orders.get(id);
+            if (row) row.build_json = bj;
             return { success: true };
           }
           if (normalized.startsWith('UPDATE orders SET stripe_session_id = ?')) {
@@ -475,21 +525,57 @@ test('POST /api/checkout uses price_data in test mode and webhook + order endpoi
   assert.equal(order.shippingAddress, undefined);
 });
 
-test('Admin CRM auth fails closed and tracking URL sanitizer rejects unsafe schemes', () => {
+test('Admin CRM auth fails closed, enforces HeartBadge allowlist (tank), and rejects unsafe tracking URLs', async () => {
   const db = createMockDb();
-  assert.equal(requireAdmin(new Request('https://shop.steadwell.solutions/api/admin/overview'), { DB: db }).status, 503);
+  const baseUrl = 'https://shop.steadwell.solutions/api/admin/overview';
+
+  assert.equal((await requireAdmin(new Request(baseUrl), { DB: db })).status, 503);
+  assert.equal((await requireAdmin(new Request(baseUrl), { DB: db, ADMIN_API_TOKEN: 'secret-tok' })).status, 401);
   assert.equal(
-    requireAdmin(new Request('https://shop.steadwell.solutions/api/admin/overview'), { DB: db, ADMIN_API_TOKEN: 'secret-tok' }).status,
+    (await requireAdmin(new Request(baseUrl, { headers: { Authorization: 'Bearer wrong' } }), { DB: db, ADMIN_API_TOKEN: 'secret-tok' })).status,
     401
   );
   assert.equal(
-    requireAdmin(new Request('https://shop.steadwell.solutions/api/admin/overview', { headers: { Authorization: 'Bearer wrong' } }), { DB: db, ADMIN_API_TOKEN: 'secret-tok' }).status,
-    401
-  );
-  assert.equal(
-    requireAdmin(new Request('https://shop.steadwell.solutions/api/admin/overview', { headers: { Authorization: 'Bearer secret-tok' } }), { DB: db, ADMIN_API_TOKEN: 'secret-tok' }),
+    await requireAdmin(new Request(baseUrl, { headers: { Authorization: 'Bearer secret-tok' } }), { DB: db, ADMIN_API_TOKEN: 'secret-tok' }),
     null
   );
+
+  // HeartBadge admin gating: ONLY user 'tank' (default ADMIN_HEARTBADGE_USERS) is allowed
+  const hbEnv = { DB: db, HEARTBADGE_SESSION_SECRET: 'unit-test-hb-secret-32chars-minimum' };
+  const [, tankCookie] = await mintHeartCodeSessionCookie(new Request(baseUrl), hbEnv, {
+    sessionToken: 'hcs_tank',
+    memberRef: 'mr_tank0001',
+    displayId: 'tank',
+    badgeTier: 'founder',
+    founder: true,
+    expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+  });
+  const tankHeader = tankCookie.split(';')[0];
+  assert.equal(await requireAdmin(new Request(baseUrl, { headers: { Cookie: tankHeader } }), hbEnv), null);
+
+  // Non-admin member 'alice' gets 403 Forbidden
+  const [, aliceCookie] = await mintHeartCodeSessionCookie(new Request(baseUrl), hbEnv, {
+    sessionToken: 'hcs_alice',
+    memberRef: 'mr_alice0002',
+    displayId: 'alice',
+    badgeTier: 'full',
+    founder: false,
+    expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+  });
+  const aliceHeader = aliceCookie.split(';')[0];
+  const aliceDenied = await requireAdmin(new Request(baseUrl, { headers: { Cookie: aliceHeader } }), hbEnv);
+  assert.equal(aliceDenied.status, 403);
+
+  // Test pass codes can NEVER escalate to admin
+  const { cookieHeader: [, testCookie] } = await mintTestPassSessionCookie(new Request(baseUrl), { ...hbEnv, HEARTBADGE_TEST_CODES: '23456789' }, '23456789');
+  assert.equal(isHeartBadgeAdmin({ method: 'test_pass', displayId: 'tank', handle: 'tank' }, hbEnv), false);
+  const testDenied = await requireAdmin(new Request(baseUrl, { headers: { Cookie: testCookie.split(';')[0] } }), { ...hbEnv, HEARTBADGE_TEST_CODES: '23456789' });
+  assert.equal(testDenied.status, 403);
+
+  // Tampered cookie is rejected with 401
+  const badCookieRes = await requireAdmin(new Request(baseUrl, { headers: { Cookie: tankHeader + 'tampered' } }), hbEnv);
+  assert.equal(badCookieRes.status, 401);
+
   assert.equal(sanitizeTrackingUrl('https://tools.usps.com/go/TrackConfirmAction?tLabels=123'), 'https://tools.usps.com/go/TrackConfirmAction?tLabels=123');
   assert.equal(sanitizeTrackingUrl('javascript:alert(1)'), null);
 });
@@ -920,4 +1006,170 @@ test('Transactional email templates render HTML & plain text and support Cloudfl
   assert.equal(sentPayload.to, 'member@example.com');
   assert.equal(sentPayload.from.email, 'orders@steadwell.solutions');
   assert.ok(sentPayload.html && sentPayload.text);
+});
+
+test('HeartBadge Connect pairs members, auto-links orders, isolates member data, and supports claiming, notes, Rx upload, and cancel requests', async () => {
+  const db = createMockDb();
+  const env = {
+    DB: db,
+    STRIPE_SECRET_KEY: 'sk_live_mock_key',
+    HEARTBADGE_RP_KEY: 'rp_live_mock_key',
+    HEARTBADGE_SESSION_SECRET: 'test-session-secret-hb-shop-v3',
+    ADMIN_HEARTBADGE_USERS: 'tank',
+    SITE_URL: 'https://shop.steadwell.solutions',
+  };
+
+  // 1) Simulate HeartBadge QR poll approval returning member 'alice'
+  const hbFetch = async (url) => {
+    if (String(url).includes('/api/rp/heartcode/pair/poll')) {
+      return new Response(JSON.stringify({
+        ok: true,
+        state: 'redeemed',
+        session: {
+          sessionToken: 'hcs_live_alice',
+          memberRef: 'mr_alice1234567890abcdef12345678',
+          displayId: 'alice',
+          badgeTier: 'full',
+          founder: false,
+          expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+        },
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    return new Response(JSON.stringify({ ok: true, valid: true }), { status: 200 });
+  };
+
+  const pollRes = await handleHeartBadgeRequest({
+    request: new Request('https://shop.steadwell.solutions/api/heartbadge/pair/poll?claimId=c1&fingerprint=fp1&code=2345-6789'),
+    env,
+    subPath: 'pair/poll',
+    fetchImpl: hbFetch,
+  });
+  assert.equal(pollRes.status, 200);
+  const pollData = await pollRes.json();
+  assert.equal(pollData.session.displayId, 'alice');
+  assert.equal(pollData.session.isAdmin, false);
+  const aliceCookie = pollRes.headers.get('set-cookie').split(';')[0];
+
+  // 2) Checkout as Alice with Sight + Send-later custom lenses -> auto-linked to Alice's HeartBadge!
+  const stripeFetch = async () => new Response(JSON.stringify({ id: 'cs_live_alice1', url: 'https://checkout.stripe.com/pay/alice1' }), { status: 200 });
+  const coRes = await handleCreateCheckout({
+    request: new Request('https://shop.steadwell.solutions/api/checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', origin: 'https://shop.steadwell.solutions', Cookie: aliceCookie },
+      body: JSON.stringify({
+        build: {
+          main: 'sight',
+          brain: 'access',
+          accessPlan: 'monthly',
+          extras: [],
+          sightLens: { usage: 'distance', rxMode: 'send_later', packageId: 'gold', addonId: 'clear' },
+        },
+      }),
+    }),
+    env,
+    fetchImpl: stripeFetch,
+  });
+  assert.equal(coRes.status, 200);
+  const coData = await coRes.json();
+
+  // 3) Alice lists her orders -> sees Sight + Send-later lens status + Steadwell Access
+  const listRes = await handleListMemberOrders({
+    request: new Request('https://shop.steadwell.solutions/api/member/orders', { headers: { Cookie: aliceCookie } }),
+    env,
+  });
+  assert.equal(listRes.status, 200);
+  const listData = await listRes.json();
+  assert.equal(listData.orders.length, 1);
+  assert.equal(listData.orders[0].orderNumber, coData.orderNumber);
+  assert.equal(listData.orders[0].sightLensSummary.needsRx, true);
+  assert.equal(listData.orders[0].accessSummary.planId, 'monthly');
+
+  // 4) Another HeartBadge member (bob) sees ZERO of Alice's orders & cannot edit Alice's order
+  const [, bobCookieRaw] = await mintHeartCodeSessionCookie(new Request('https://shop.steadwell.solutions/'), env, {
+    sessionToken: 'hcs_bob',
+    memberRef: 'mr_bob0000000000000000000000000000',
+    displayId: 'bob',
+    expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+  });
+  const bobCookie = bobCookieRaw.split(';')[0];
+  const bobList = await (await handleListMemberOrders({
+    request: new Request('https://shop.steadwell.solutions/api/member/orders', { headers: { Cookie: bobCookie } }),
+    env,
+  })).json();
+  assert.equal(bobList.orders.length, 0);
+  const bobEdit = await handleUpdateMemberOrder({
+    request: new Request(`https://shop.steadwell.solutions/api/member/orders/${coData.orderId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: bobCookie },
+      body: JSON.stringify({ note: 'hijack attempt' }),
+    }),
+    env,
+    orderId: coData.orderId,
+  });
+  assert.equal(bobEdit.status, 404);
+
+  // 5) Alice adds a delivery note, uploads her Sight prescription, and requests hold/cancel
+  const patchRes = await handleUpdateMemberOrder({
+    request: new Request(`https://shop.steadwell.solutions/api/member/orders/${coData.orderId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: aliceCookie },
+      body: JSON.stringify({
+        note: 'Leave with building concierge',
+        rxFile: { name: 'alice-rx.jpg', type: 'image/jpeg', size: 12000, dataUrl: 'data:image/jpeg;base64,AAAA' },
+        action: 'request_cancel',
+        reason: 'Switching frame size',
+      }),
+    }),
+    env,
+    orderId: coData.orderId,
+  });
+  assert.equal(patchRes.status, 200);
+  const patchData = await patchRes.json();
+  assert.equal(patchData.order.sightLensSummary.needsRx, false);
+  assert.equal(patchData.order.sightLensSummary.rxFileName, 'alice-rx.jpg');
+  assert.equal(patchData.order.cancelRequested, true);
+
+  // 6) Guest order claimed by Alice via orderNumber + email; Bob gets 409 Conflict
+  const guestOrder = db.orders.get(coData.orderId);
+  const guestId = 'guest-ord-1';
+  db.orders.set(guestId, {
+    ...guestOrder,
+    id: guestId,
+    order_number: 'SW-2026-GUEST01',
+    customer_email: 'alice@example.com',
+    heartbadge_member_ref: null,
+    heartbadge_handle: null,
+    build_json: JSON.stringify({ main: 'sound', brain: 'smol', extras: [] }),
+  });
+  const claimRes = await handleClaimMemberOrder({
+    request: new Request('https://shop.steadwell.solutions/api/member/orders/claim', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: aliceCookie },
+      body: JSON.stringify({ orderNumber: 'SW-2026-GUEST01', email: 'alice@example.com' }),
+    }),
+    env,
+  });
+  assert.equal(claimRes.status, 200);
+  const bobClaim = await handleClaimMemberOrder({
+    request: new Request('https://shop.steadwell.solutions/api/member/orders/claim', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: bobCookie },
+      body: JSON.stringify({ orderNumber: 'SW-2026-GUEST01', email: 'alice@example.com' }),
+    }),
+    env,
+  });
+  assert.equal(bobClaim.status, 409);
+
+  // 7) Once shipped, self-service edits return 409 Conflict
+  db.orders.get(coData.orderId).fulfillment_status = 'shipped';
+  const afterShip = await handleUpdateMemberOrder({
+    request: new Request(`https://shop.steadwell.solutions/api/member/orders/${coData.orderId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: aliceCookie },
+      body: JSON.stringify({ note: 'too late' }),
+    }),
+    env,
+    orderId: coData.orderId,
+  });
+  assert.equal(afterShip.status, 409);
 });
