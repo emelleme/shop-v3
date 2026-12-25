@@ -186,6 +186,10 @@ body.robot-mode #message{top:calc(var(--bar) + 14px);bottom:auto;left:50%;transf
  .robot-tile{padding-inline:9px}
  .robot-group .group-title .summary,.robot-group .group-title .line-price{font-size:.92rem}
 }
+@media(max-width:1060px){
+ .about-label{display:none}
+ .about-btn{width:34px;height:34px;padding:0;justify-content:center}
+}
 @media(max-width:905px){
  .long,#saved-count{display:none}
  .saved{width:32px;justify-content:center}
@@ -228,6 +232,8 @@ body.robot-mode #message{top:calc(var(--bar) + 14px);bottom:auto;left:50%;transf
  .po-grid{grid-template-columns:1fr}
 }
 @media(max-width:700px){
+ .brand-wrap{gap:8px}
+ .about-btn{width:32px;height:32px;min-height:32px}
  .mast{height:94px;align-items:flex-start;padding-top:9px}
  .mode-picker{bottom:5px;left:var(--pad);right:var(--pad);transform:none;border-radius:11px;gap:4px;padding:3px}
  .mode-picker button{font-size:.86rem;min-height:32px;border-radius:9px;flex:1}

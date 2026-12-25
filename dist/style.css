@@ -12,7 +12,22 @@ button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-vis
 button:disabled{opacity:.5;cursor:default}
 .ic{vertical-align:middle;flex-shrink:0;display:inline-block}
 b,strong,h1,h2,h3{font-weight:700}
-.mast,.brand,.tools,.saved,.heartbutton,.views,.views button,.circle,.stage-tools,.stage-foot,#colors,nav,.group-title,.under,.guide,.toggle,.primary,.secondary,footer,.twocol,.modal-header,.row-info,.extra-row,.order-row,.bookmark-row,.switch,.switch button,.goal,.smallrow,.label,.hint{display:flex;align-items:center}
+.mast,.brand-wrap,.brand,.about-btn,.tools,.saved,.heartbutton,.views,.views button,.circle,.stage-tools,.stage-foot,#colors,nav,.group-title,.under,.guide,.toggle,.primary,.secondary,footer,.twocol,.modal-header,.row-info,.extra-row,.order-row,.bookmark-row,.switch,.switch button,.goal,.smallrow,.label,.hint{display:flex;align-items:center}
+.brand-wrap{gap:12px;min-width:0}
+.about-btn{gap:6px;min-height:34px;padding:0 12px;border-radius:999px;border:1px solid #d6dcd7;background:#f7f9f7;color:#273b2e;font-size:.82rem;font-weight:700;letter-spacing:-.015em;white-space:nowrap}
+.about-btn:hover{background:#eaf2ec;border-color:#9fb8a5;color:#14281b}
+.about-btn .ic{width:15px;height:15px;color:var(--green)}
+.about-mark{width:24px;height:24px;border-radius:6px;background:#122019;padding:2px;vertical-align:-4px;margin-right:4px}
+.about-pillars{display:grid;gap:10px;margin:16px 0}
+.about-pillars>div{display:flex;align-items:flex-start;gap:12px;padding:12px 14px;border-radius:12px;background:#f4f6f3;border:1px solid #e2e7e1}
+.about-pillars .ic{color:var(--green);margin-top:2px}
+.about-pillars b{display:block;font-size:.95rem;letter-spacing:-.02em}
+.about-pillars small{display:block;font-size:.84rem;color:#525d55;line-height:1.4;margin-top:2px}
+.about-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.about-actions .wide{margin-top:0;min-height:46px;font-size:.93rem;padding:0 12px}
+.about-ext{grid-column:1/-1;display:inline-flex;align-items:center;justify-content:center;gap:5px;margin-top:2px;font-size:.88rem;font-weight:700;color:var(--green);text-decoration:none}
+@media(max-width:440px){.about-actions{grid-template-columns:1fr}}
+.about-ext:hover{text-decoration:underline}
 .mast{height:var(--bar);padding:0 var(--pad);justify-content:space-between;flex:none;border-bottom:1px solid #e9eae7;position:relative;z-index:2}
 .brand{font-size:clamp(1.35rem,1.7vw,1.72rem);font-weight:700;letter-spacing:-.057em;gap:11px}
 .mark{background:#122019;width:40px;height:40px;border-radius:11px;display:grid;place-items:center}

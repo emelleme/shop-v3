@@ -15,10 +15,13 @@
 </head>
 <body>
   <header class="mast">
-    <div class="brand"><span class="mark"><img src="./assets/mark.svg" alt=""></span><span>Steadwell<span class="brandtail"> Solutions</span></span></div>
+    <div class="brand-wrap">
+      <div class="brand"><span class="mark"><img src="./assets/mark.svg" alt=""></span><span>Steadwell<span class="brandtail"> Solutions</span></span></div>
+      <button type="button" class="about-btn" data-act="about" aria-label="What is Steadwell?" title="What is Steadwell?"><span data-icon="info"></span><span class="about-label">What is Steadwell?</span></button>
+    </div>
     <div class="mode-picker" aria-label="Builder" role="group">
       <button data-robot="systems" aria-pressed="false"><span data-icon="tablet"></span>Steadwellian</button>
-      <button data-robot="robotics" aria-pressed="false"><span data-icon="bot"></span>Robotics</button>
+      <button data-robot="robotics" aria-pressed="false"><span data-icon="bot"></span>Robots</button>
     </div>
     <div class="tools">
       <button class="saved" data-act="library" aria-label="Saved builds"><span data-icon="bookmark"></span><span class="long">Saved builds</span><span id="saved-count"></span></button>

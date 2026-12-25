@@ -304,6 +304,22 @@ function specs(k){
     ${btn('close','','Done','primary wide')}`);
   $('#dialog').classList.add('spec-dialog');
 }
+function about(){
+  modal(`<img src="./assets/mark.svg" alt="" class="about-mark"> What is Steadwell?`,`<div class="heart-hero"><span class="tag">Private, local-first intelligence</span>
+    <h3>AI hardware and open robots you actually own.</h3>
+    <p>Steadwell Solutions builds personal AI interfaces, private desktop computers, and turnkey open-source robots — designed to run voice, vision, and memory on hardware in your room with zero mandatory cloud.</p></div>
+    <div class="about-pillars">
+      <div>${icon('tablet',20)}<span><b>Interfaces</b><small>CoRA TH-01 tablet, Steadwell Sight (open-source Brilliant Halo smart glasses), and Steadwell Sound 360 headphones.</small></span></div>
+      <div>${icon('chip',20)}<span><b>Private Brains</b><small>VITA Edge, VITA Studio, and Foundry GX1 run CoRA voice and Trellis memory locally on your own network.</small></span></div>
+      <div>${icon('bot',20)}<span><b>Open Robots</b><small>Turnkey RoboParty Roboto 01 (RP1 &amp; RP1 Pro) humanoids, QUACK, and open-CAD custom builds you can inspect and extend.</small></span></div>
+    </div>
+    <div class="about-actions">
+      ${btn('go-steadwellian','','Build a Steadwellian','primary wide')}
+      ${btn('go-robots','','Explore Robots','secondary wide')}
+      <a class="about-ext" href="https://steadwell.solutions" target="_blank" rel="noopener">Visit steadwell.solutions ${icon('ext',14)}</a>
+    </div>`);
+  $('#dialog').classList.add('spec-dialog');
+}
 function save(){
   const label=purposes[build.purpose]?.name||`${P[build.main].name} + ${P[build.brain].name}`;
   modal('Save this build',`<p>Keep this setup and your purpose on this browser. Simulated gifts stay out of saved builds.</p>
@@ -521,6 +537,9 @@ function handle(act,v,b){
     case 'hot':highlight=highlight===+v?null:+v;stage();refocus(key);break;
     case 'expand':setExpanded(!expanded);break;
     case 'specs':specs(v);break;
+    case 'about':about();break;
+    case 'go-steadwellian':close();if(location.hash)history.pushState(null,'',location.pathname+location.search);window.dispatchEvent(new HashChangeEvent('hashchange'));break;
+    case 'go-robots':close();if(location.hash!=='#robotics')history.pushState(null,'',location.pathname+location.search+'#robotics');window.dispatchEvent(new HashChangeEvent('hashchange'));break;
     case 'close':close();break;
     case 'goal':{
       build.purpose=build.purpose===v?'':v;shareNote=false;render();
