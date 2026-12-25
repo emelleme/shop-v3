@@ -1,5 +1,6 @@
 import {robotBuilders} from './robotics.mjs';
-import {products as P,interfaces,extras,purposes,usd,seed,restore,changeInterface,estimate,support,required,preset,calculateShipping,SHIPPING_THRESHOLD_CENTS,FLAT_SHIPPING_CENTS} from './model.mjs';
+import {products as P,interfaces,extras,purposes,usd,seed,restore,changeInterface,estimate,support,required,preset,calculateShipping,SHIPPING_THRESHOLD_CENTS,FLAT_SHIPPING_CENTS,sightLensQuote} from './model.mjs';
+import {createSightLensWizard} from './lens-wizard.mjs';
 import {icon} from './icons.mjs';
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -26,7 +27,13 @@ try{
 }catch{}
 function storeBuilds(next){
   try{localStorage.setItem(storageKey,JSON.stringify(next));builds=next;updateCount();return true;}
-  catch{toast('This browser could not save changes. Check site storage settings.');return false;}
+  catch{
+    const trimmed=next.map(item=>item?.build?.sightLens?.rxFile?.dataUrl
+      ? {...item,build:{...item.build,sightLens:{...item.build.sightLens,rxFile:{...item.build.sightLens.rxFile,dataUrl:null}}}}
+      : item);
+    try{localStorage.setItem(storageKey,JSON.stringify(trimmed));builds=trimmed;updateCount();return true;}
+    catch{toast('This browser could not save changes. Check site storage settings.');return false;}
+  }
 }
 function updateCount(){$('#saved-count').textContent=builds.length?'('+builds.length+')':'';}
 function toast(t){
@@ -37,6 +44,9 @@ function toast(t){
 function art(k){
   if(k==='rp1'||k==='rp1-pro'){
     return `<span aria-hidden="true" class="art art-robot-thumb"><img src="./models/${k}.png" alt="" style="width:100%;height:100%;object-fit:contain"></span>`;
+  }
+  if(k==='sight-lens'){
+    return `<span aria-hidden="true" class="art art-sight-lens"><span class="shape">${icon('glasses',54)}</span></span>`;
   }
   return `<span aria-hidden="true" class="art art-${k}"><span class="shape">${k==='smol'?icon('chip',60):k==='creator'?icon('wave',60):k==='mic'?icon('mic',60):''}</span></span>`;
 }
@@ -121,6 +131,38 @@ function tile(k,current,name=P[k].name,sub=price(k)){
 function selectFlag(action,selected,label){
   return btn(action,'',`<span class="checkbox">${selected?icon('check',14):''}</span>${label}`,'toggle',pressed(selected));
 }
+function sightLensCard(){
+  const q=sightLensQuote(build.sightLens);
+  if(!q.configured){
+    return `<div class="lens-card">
+      <div class="lens-card-top">
+        <span class="lens-card-icon">${icon('glasses',18)}</span>
+        <div class="lens-card-body">
+          <b>Optical lenses · Standard clear (Included)</b>
+          <small>Need prescription, readers, blue light, or Transitions®? Pick them here — Steadwell’s autonomous agent orders, fits &amp; ships everything in one package.</small>
+        </div>
+      </div>
+      <div class="lens-card-actions">${btn('lens-open','0','Configure custom lenses · from $29','lens-cta')}</div>
+    </div>`;
+  }
+  return `<div class="lens-card is-configured">
+    <div class="lens-card-top">
+      <span class="lens-card-icon">${icon('glasses',18)}</span>
+      <div class="lens-card-body">
+        <div class="lens-card-head"><b>${esc(q.title)}</b><strong>+${usd(q.totalCents)}</strong></div>
+        <small>${esc(q.shortSummary)}</small>
+        <div class="lens-tags">
+          <span class="lens-tag">${esc(q.rxBadge)}</span>
+          <span class="lens-tag">Fitted · 1-box delivery</span>
+        </div>
+      </div>
+    </div>
+    <div class="lens-card-actions">
+      ${btn('lens-open','','Edit lenses','textlink')}
+      ${btn('lens-reset','','Reset to standard ($0)','textlink muted-link')}
+    </div>
+  </div>`;
+}
 function selection(group){
   let k=group===0?build.main:build.brain;
   const tilePrice=v=>v==='terminal'&&build.owned?'Owned':promos[v]?usd(promos[v].finalPriceCents):price(v);
@@ -132,6 +174,7 @@ function selection(group){
     ${vita?`<div class="switch">${['edge','studio'].map(v=>btn('pick',v,`${P[v].name} · ${tilePrice(v)}`,'',pressed(k===v))).join('')}</div>`:''}
     <p class="description">${P[k].copy}</p>
     ${specStrip}
+    ${k==='sight'?sightLensCard():''}
     <div class="under">${btn('specs',k,'View specs','textlink')}
       ${k==='terminal'?selectFlag('owned',build.owned,'I already own this'):''}
     </div>
@@ -150,6 +193,7 @@ function addOns(){
       ${btn('extra',k,icon(chosen?'check':need?'info':'plus',19),'add',`${pressed(chosen)} title="${chosen?'Remove':need?'Requirements for':'Add'} ${P[k].name}" aria-label="${chosen?'Remove':need?'Requirements for':'Add'} ${P[k].name}"`)}
       </div>
       ${need?`<div class="need">${need} ${btn('section',1,'Choose brain','textlink')}</div>`:''}
+      ${chosen&&k==='sight'?sightLensCard():''}
       ${chosen&&k==='duck'?`<div class="switch">${['Kit','Assembled'].map(v=>btn('edition',v,v,'',pressed(build.edition===v))).join('')}</div>`:''}
       ${chosen&&k==='terminal'?selectFlag('owned',build.owned,'I already own this'):''}
       ${chosen?promoBox(k,'+ Coupon code'):''}
@@ -158,11 +202,15 @@ function addOns(){
   }).join('')}</div>`;
 }
 function buildPage(){
-  const {rows}=estimate(build),n=build.extras.length;
+  const {rows,lensRow}=estimate(build),n=build.extras.length;
   const rowNet=r=>r.amount>0&&promos[r.key]?promos[r.key].finalPriceCents:(r.amount||0);
   const rowLabel=r=>r.amount>0&&promos[r.key]?usd(promos[r.key].finalPriceCents):r.label;
-  let rest=rows.slice(2).reduce((sum,r)=>sum+rowNet(r),0);
-  const summary=[[P[build.main].name,rowLabel(rows[0])],[P[build.brain].name,rowLabel(rows[1])],[n?`${n} selected`:'Optional',rest?usd(rest):n?'Planned':'']];
+  const extraRows=rows.filter((r,idx)=>idx>=2&&!r.isLens);
+  const mainNet=rowNet(rows[0])+(build.main==='sight'&&lensRow?lensRow.amount:0);
+  const mainText=build.main==='sight'&&lensRow?`${P[build.main].name} + Lenses`:P[build.main].name;
+  const mainPrice=build.main==='sight'&&lensRow?usd(mainNet):rowLabel(rows[0]);
+  const rest=extraRows.reduce((sum,r)=>sum+rowNet(r),0)+(build.extras.includes('sight')&&lensRow?lensRow.amount:0);
+  const summary=[[mainText,mainPrice],[P[build.brain].name,rowLabel(rows[1])],[n?`${n} selected`:'Optional',rest?usd(rest):n?'Planned':'']];
   return `<h1>Build your Steadwellian</h1>
     <div class="groups">${sections.map(([label,symbol],i)=>{
       const open=section===i;
@@ -192,10 +240,15 @@ function purposePage(){
 const rowMarkup=(r,edit=false,withPromo=false)=>{
   const p=r.amount>0?promos[r.key]:null;
   const amt=p?`<span class="amt amt-wrap"><s class="amt-old">${r.label}</s><span class="amt-new">${usd(p.finalPriceCents)}</span></span>`:`<span class="amt">${r.label}</span>`;
+  if(r.isLens){
+    const inner=`<div class="order-row">${btn('lens-open','',`<span class="mini">${art('sight-lens')}</span><span><small>${r.category}${r.rxBadge?' · '+esc(r.rxBadge):''}</small><b>${esc(r.name)}</b><small class="lens-row-sub">${esc(r.detail)}</small></span>`,'row-info',`aria-label="Edit custom Sight lenses"`)}${amt}${edit?btn('lens-open','','Edit','textlink'):''}</div>`;
+    return withPromo?`<div class="order-item">${inner}</div>`:inner;
+  }
   const inner=`<div class="order-row">${btn('specs',r.key,`<span class="mini">${art(r.key)}</span><span><small>${r.category}</small><b>${r.name}</b></span>`,'row-info',`aria-label="${r.name} specifications"`)}${amt}${edit?btn('edit',r.key,'Edit','textlink'):''}</div>`;
   if(!withPromo)return inner;
   const slot=r.amount>0?promoBox(r.key,'+ Coupon code'):'';
-  return `<div class="order-item">${inner}${slot}</div>`;
+  const lensUpsell=r.key==='sight'&&!build.sightLens?`<div class="promo-slot">${btn('lens-open','0','+ Add prescription, readers, or Transitions® lenses (ships in 1 box)','promo-trigger')}</div>`:'';
+  return `<div class="order-item">${inner}${lensUpsell}${slot}</div>`;
 };
 const purposeText=()=>[purposes[build.purpose]?.name,build.note.trim()].filter(Boolean).join(' · ');
 function shippingForBuild(q,netTotalCents){
@@ -286,15 +339,19 @@ function openGroup(i){
   const potential=group.getBoundingClientRect().top-scroller.getBoundingClientRect().top;
   scroller.scrollTop+=Math.min(potential,Math.max(0,overflow+12));
 }
-function modal(title,body){
+function modal(title,body,dialogClass=''){
   const d=$('#dialog');
   if(!d.open)returnFocus=focusKey();
+  d.classList.remove('spec-dialog','lens-dialog');
+  if(dialogClass)d.classList.add(dialogClass);
   $('#modal').innerHTML=`<div class="modal-header"><h2 id="modal-title">${title}</h2>${btn('close','',icon('close',20),'circle', 'aria-label="Close dialog"')}</div>${body}<div id="modal-alert" aria-live="polite"></div>`;
   if(!d.open)d.showModal();
-  d.scrollTop=0;
-  ($('#modal input')||$('#modal .circle')).focus({preventScroll:true});
+  if(dialogClass!=='lens-dialog'){
+    d.scrollTop=0;
+    ($('#modal input')||$('#modal .circle')).focus({preventScroll:true});
+  }
 }
-function close(){$('#dialog').close();$('#dialog').classList.remove('spec-dialog');refocus(returnFocus);returnFocus=null;}
+function close(){$('#dialog').close();$('#dialog').classList.remove('spec-dialog','lens-dialog');lensWizard?.markClosed();refocus(returnFocus);returnFocus=null;}
 function specs(k){
   const p=P[k];
   const galleryHtml=p.gallery?.length?`<div class="spec-gallery">${p.gallery.map(g=>`<figure><img src="${esc(g.src)}" alt="${esc(g.label)}" loading="lazy"><figcaption>${esc(g.label)}</figcaption></figure>`).join('')}</div>`:'';
@@ -478,6 +535,7 @@ function showOrderReceipt(order){
     <div class="twocol sum-line"><b>Shipping</b><span>${shipLabel}</span></div>
     <div class="twocol sum-line"><b>Sales tax</b><span>${usd(order.taxCents)}</span></div>
     <div class="twocol sum-line"><b>Total</b><strong>${usd(order.totalCents)}</strong></div>
+    ${order.sightLensSummary?`<div class="lw-concierge lw-receipt-note">${icon('glasses',18)}<span><b>Custom Halo lenses queued:</b> ${esc(order.sightLensSummary.summary)} (${esc(order.sightLensSummary.rxBadge)}). Steadwell’s autonomous optical agent handles lens ordering &amp; installation so your Sight arrives ready to wear in one package.</span></div>`:''}
     ${order.laterItems?.length?`<p class="smallrow">Not included in this charge: ${order.laterItems.map(i=>esc(i.name)).join(', ')}.</p>`:''}
     ${btn('close','','Back to builder','primary wide')}`);
 }
@@ -540,6 +598,13 @@ function handle(act,v,b){
     case 'hot':highlight=highlight===+v?null:+v;stage();refocus(key);break;
     case 'expand':setExpanded(!expanded);break;
     case 'specs':specs(v);break;
+    case 'lens-open':lensWizard.open(v==='0'?0:null);break;
+    case 'lens-reset':
+      if(build.sightLens){
+        updateBuild(restore({...build,sightLens:null}),part,view);
+        toast('Steadwell Sight set back to standard clear lenses (Included).');
+      }
+      break;
     case 'about':about();break;
     case 'go-steadwellian':close();if(location.hash)history.pushState(null,'',location.pathname+location.search);window.dispatchEvent(new HashChangeEvent('hashchange'));break;
     case 'go-robots':close();if(location.hash!=='#robotics')history.pushState(null,'',location.pathname+location.search+'#robotics');window.dispatchEvent(new HashChangeEvent('hashchange'));break;
@@ -574,12 +639,14 @@ function handle(act,v,b){
   }
 }
 document.addEventListener('click',e=>{
+  const lw=e.target.closest('button[data-lw]');
+  if(lw){lensWizard.handleAction(lw.dataset.lw,lw.dataset.val);return;}
   const b=e.target.closest('button[data-act]');
   if(b){handle(b.dataset.act,b.dataset.value,b);return;}
   if(e.target===$('#dialog')){close();return;}
   if(!robots.active()&&highlight!==null&&!e.target.closest('.bubble')){highlight=null;stage();}
 });
-$('#dialog').addEventListener('close',()=>$('#dialog').classList.remove('spec-dialog'));
+$('#dialog').addEventListener('close',()=>{$('#dialog').classList.remove('spec-dialog','lens-dialog');lensWizard?.markClosed();});
 document.addEventListener('keydown',e=>{
   if(e.key!=='Escape')return;
   if($('#dialog').open){e.preventDefault();close();}
@@ -588,10 +655,12 @@ document.addEventListener('keydown',e=>{
   else if(expanded)setExpanded(false);
 });
 document.addEventListener('input',e=>{
+  if(lensWizard?.handleInput(e.target))return;
   if(e.target.id==='note'){build.note=e.target.value.slice(0,180);shareNote=false;}
   else if(e.target.dataset?.promoInput){const k=e.target.dataset.promoInput;promoDraft[k]=e.target.value;if(promoError[k])promoError[k]='';}
 });
 document.addEventListener('change',e=>{
+  if(lensWizard?.handleChange(e.target))return;
   if(e.target.id==='sponsor-target'){target=e.target.value;totals();}
 });
 document.addEventListener('submit',e=>{
@@ -605,6 +674,15 @@ document.addEventListener('submit',e=>{
   const name=$('#build-name').value.trim();
   if(!name){toast('Add a name for this build.');return;}
   if(storeBuilds([{name,build:restore(build)},...builds])){close();toast('Build saved on this browser.');}
+});
+const lensWizard=createSightLensWizard({
+  esc,
+  getBuild:()=>build,
+  onSave:(lens)=>{updateBuild(restore({...build,sightLens:lens}),part,view);},
+  onReset:()=>{updateBuild(restore({...build,sightLens:null}),part,view);},
+  onOpenModal:(title,body,cls)=>modal(title,body,cls),
+  onCloseModal:()=>close(),
+  toast,
 });
 $$('[data-icon]').forEach(el=>el.outerHTML=icon(el.dataset.icon));
 render(true);

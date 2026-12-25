@@ -49,7 +49,7 @@ export async function handleStripeWebhook({ request, env, nowSeconds = Math.floo
     const isPaid = event.type === 'checkout.session.async_payment_succeeded' || details.paymentStatus === 'paid';
     const nextStatus = isPaid ? 'paid' : 'pending';
     const row = await env.DB.prepare(
-      `SELECT id, status, promo_codes_json FROM orders WHERE stripe_session_id = ? OR id = ? LIMIT 1`
+      `SELECT id, status, promo_codes_json, build_json FROM orders WHERE stripe_session_id = ? OR id = ? LIMIT 1`
     )
       .bind(obj.id || '', hintedOrderId)
       .first();
@@ -124,6 +124,19 @@ export async function handleStripeWebhook({ request, env, nowSeconds = Math.floo
         summary: isPaid ? 'Payment confirmed via Stripe webhook.' : 'Checkout session completed (payment pending).',
         data: { stripeEventId: event.id, paymentIntentId: details.paymentIntentId, totalCents: details.totalCents, taxCents: details.taxCents },
       });
+      if (isPaid && !wasPaid && row.build_json) {
+        let parsedBuild = null;
+        try { parsedBuild = JSON.parse(row.build_json); } catch {}
+        if (parsedBuild?.opticalAgentOrder) {
+          await logOrderEvent(env.DB, {
+            orderId,
+            actor: 'optical_agent',
+            eventType: 'optical_lens_queued',
+            summary: `Queued Brilliant Labs Cut Lens Halo order (${parsedBuild.opticalAgentOrder.usageLabel} · ${parsedBuild.opticalAgentOrder.lensPackage?.name}) for single-package fulfillment.`,
+            data: parsedBuild.opticalAgentOrder,
+          });
+        }
+      }
     }
   } else if (event.type === 'checkout.session.async_payment_failed') {
     const row = await env.DB.prepare(

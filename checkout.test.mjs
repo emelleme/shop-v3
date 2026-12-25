@@ -670,3 +670,121 @@ test('Robotics RP1 & RP1 Pro support $2,500/unit slot deposits, full turnkey Str
   assert.equal(poData.configuredTotalCents, 9600000);
   assert.ok(poData.orderNumber.startsWith('SW-RP-'));
 });
+
+test('Steadwell Sight custom lenses price server-side, bundle into one package, persist agent JSON, and keep Rx private from Stripe metadata', async () => {
+  const db = createMockDb();
+  let capturedBody = null;
+  const fetchImpl = async (url, init) => {
+    assert.equal(url, 'https://api.stripe.com/v1/checkout/sessions');
+    capturedBody = new URLSearchParams(init.body);
+    return new Response(
+      JSON.stringify({ id: 'cs_live_sight_lens', url: 'https://checkout.stripe.com/c/pay/cs_live_sight_lens' }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } }
+    );
+  };
+  const env = {
+    DB: db,
+    STRIPE_SECRET_KEY: 'sk_live_mock_key',
+    STRIPE_WEBHOOK_SECRET: 'whsec_lens_test',
+    SITE_URL: 'https://shop.steadwell.solutions',
+  };
+
+  const res = await handleCreateCheckout({
+    request: new Request('https://shop.steadwell.solutions/api/checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', origin: 'https://shop.steadwell.solutions' },
+      body: JSON.stringify({
+        build: {
+          main: 'sight',
+          brain: 'smol',
+          extras: [],
+          sightLens: {
+            usage: 'distance',
+            rxMode: 'manual',
+            birthYear: '1988',
+            gender: 'Male',
+            od: { sph: '-0.25', cyl: '+0.75', axis: '2', add: 'None' },
+            os: { sph: '-0.50', cyl: 'None', axis: 'None', add: 'None' },
+            pd: '63',
+            prism: true,
+            prismOd: { v: '0.75', baseV: 'Up', h: '0.75', baseH: 'In' },
+            packageId: 'bronze',
+            addonId: 'clear',
+            totalCents: 100, // tampered client price must be ignored!
+          },
+        },
+      }),
+    }),
+    env,
+    fetchImpl,
+  });
+
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  // Sight $499 + Bronze ($29) + Prism ($19) = $547 subtotal + $49 flat US shipping = $596
+  assert.equal(data.shippingCents, 4900);
+  assert.equal(data.totalCents, 59600);
+  assert.equal(capturedBody.get('line_items[0][price]'), 'price_1UYF1vEXI0uHuSUFAifG5QmY');
+  assert.equal(capturedBody.get('line_items[1][price_data][unit_amount]'), '4800');
+  assert.ok(capturedBody.get('line_items[1][price_data][product_data][name]').includes('Bronze 1.50'));
+  assert.ok(capturedBody.get('metadata[sight_lens]').includes('Distance'));
+  // Privacy: birth year and raw Rx diopters must NOT leak into Stripe metadata
+  const rawStripeForm = capturedBody.toString();
+  assert.ok(!rawStripeForm.includes('1988'));
+  assert.ok(!rawStripeForm.includes('-0.25'));
+
+  // Persisted D1 order contains full structured agent payload
+  const stored = db.orders.get(data.orderId);
+  const persistedBuild = JSON.parse(stored.build_json);
+  assert.equal(persistedBuild.opticalAgentOrder.partner, 'smartbuyglasses.com');
+  assert.equal(persistedBuild.opticalAgentOrder.prescription.od.axis, '2');
+  assert.equal(persistedBuild.opticalAgentOrder.prescription.prism.od.baseH, 'In');
+  assert.equal(persistedBuild.opticalAgentOrder.totalCents, 4800);
+
+  // Webhook logs automatic optical_lens_queued event for autonomous fulfillment agent
+  const webhookPayload = JSON.stringify({
+    id: 'evt_sight_lens_paid',
+    type: 'checkout.session.completed',
+    livemode: true,
+    data: {
+      object: {
+        id: 'cs_live_sight_lens',
+        status: 'complete',
+        payment_status: 'paid',
+        payment_intent: 'pi_lens_1',
+        amount_total: 63200,
+        total_details: { amount_shipping: 4900, amount_tax: 3600, amount_discount: 0 },
+        customer_details: { email: 'member@steadwell.org', name: 'Alex Optical', phone: '+15550001234' },
+        shipping_details: { name: 'Alex Optical', address: { line1: '100 Main St', city: 'Boston', state: 'MA', postal_code: '02108', country: 'US' } },
+        metadata: { order_id: data.orderId },
+      },
+    },
+  });
+  const ts = 1798175000;
+  const sig = await computeStripeSignature(env.STRIPE_WEBHOOK_SECRET, String(ts), webhookPayload);
+  const whRes = await handleStripeWebhook({
+    request: new Request('https://shop.steadwell.solutions/api/stripe/webhook', {
+      method: 'POST',
+      headers: { 'stripe-signature': `t=${ts},v1=${sig}` },
+      body: webhookPayload,
+    }),
+    env,
+    nowSeconds: ts,
+  });
+  assert.equal(whRes.status, 200);
+  const queuedEvent = db.orderEvents.find((e) => e.order_id === data.orderId && e.event_type === 'optical_lens_queued');
+  assert.ok(queuedEvent, 'Expected optical_lens_queued audit event');
+  assert.equal(queuedEvent.actor, 'optical_agent');
+
+  // Public receipt returns non-sensitive sightLensSummary (no raw Rx values)
+  const ordRes = await handleGetOrder({
+    request: new Request('https://shop.steadwell.solutions/api/order?session_id=cs_live_sight_lens'),
+    env,
+    fetchImpl,
+  });
+  assert.equal(ordRes.status, 200);
+  const ordData = await ordRes.json();
+  assert.equal(ordData.order.sightLensSummary.totalCents, 4800);
+  assert.equal(ordData.order.sightLensSummary.singlePackage, true);
+  assert.ok(!JSON.stringify(ordData).includes('1988'));
+});

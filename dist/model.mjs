@@ -1,5 +1,14 @@
 // Integers are USD cents. Null means unavailable for purchase.
 // Stripe prices synced with Emelle Me, LLC live catalog (Dec 2026).
+import { sanitizeSightLens, sightLensQuote } from './sight-lenses.mjs';
+export {
+  LENS_USAGES, READY_READER_POWERS, LENS_PACKAGES, LENS_ADDONS, GENDERS,
+  SPH_VALUES, CYL_VALUES, AXIS_VALUES, ADD_VALUES, PD_SINGLE_VALUES, PD_DUAL_VALUES,
+  PRISM_DIOPTER_VALUES, PRISM_BASE_V, PRISM_BASE_H, BIRTH_YEARS,
+  PRISM_PRICE_CENTS, BRONZE_AR_COATING_CENTS,
+  createDefaultSightLens, sanitizeSightLens, isSightLensConfigured, validateManualRx,
+  sightLensQuote, buildOpticalAgentPayload,
+} from './sight-lenses.mjs';
 export const products = {
   terminal: {
     sku:'cora-th-01', name:'CoRA TH-01', kind:'Terminal tablet', price:49900,
@@ -24,6 +33,7 @@ export const products = {
       ['Camera','640 × 480 (VGA) global-shutter color sensor for AI vision'],
       ['Display','0.2″ full-color OLEDoS micro-display (256 × 256 drawable)'],
       ['Optics','Adjustable mount · +2 to −6 diopter rotatable lens'],
+      ['Custom lenses','Optional Rx, Ready Readers, Blue Light, Transitions® & Sun cut lenses — ordered, fitted & shipped in 1 box'],
       ['Audio & mics','Dual bone-conduction speakers · stereo mics w/ VAD'],
       ['Sensors & input','3-axis accel (tap) + 3-axis e-compass · temple button'],
       ['Battery & charge','300 mAh dual-cell (2× 150 mAh, up to 14 hr) · magnetic'],
@@ -133,7 +143,7 @@ export const purposes = {
   wear:{name:'Work hands-free',icon:'glasses',note:'Pair live heads-free captions (Sight) with screenless all-day audio capture (Sound Pocket).',main:'sight',brain:'smol',extras:['sound']}
 };
 export const usd = n => (n/100).toLocaleString('en-US',{style:'currency',currency:'USD',minimumFractionDigits:n%100?2:0});
-export const seed = () => ({main:'terminal',brain:'smol',extras:[],owned:false,edition:'Kit',purpose:'',note:'',color:0});
+export const seed = () => ({main:'terminal',brain:'smol',extras:[],owned:false,edition:'Kit',purpose:'',note:'',color:0,sightLens:null});
 export const required = (key,brain) => {
   if(key==='pocket' && !['edge','studio'].includes(brain)) return 'Requires VITA Edge or Studio with a translation model.';
   if(key==='creator' && brain==='smol') return 'Requires VITA or Foundry.';
@@ -150,6 +160,8 @@ export function restore(v){
   if(typeof v.purpose==='string'&&Object.hasOwn(purposes,v.purpose))data.purpose=v.purpose;
   if(typeof v.note==='string')data.note=v.note.slice(0,180);
   if(Number.isInteger(v.color)&&v.color>=0&&v.color<5)data.color=v.color;
+  const hasSight=data.main==='sight'||data.extras.includes('sight');
+  data.sightLens=hasSight?sanitizeSightLens(v.sightLens):null;
   return data;
 }
 export function changeInterface(build,key){
@@ -170,14 +182,21 @@ export function estimate(build){
     const category=k===build.main?'Interface':k===build.brain?'Brain':k==='duck'?build.edition:'Accessory';
     return {key:k,name:item.name,amount,label,category,owned};
   });
+  const hasSight=ids.includes('sight');
+  const sightLens=sightLensQuote(hasSight?build.sightLens:null);
+  const lensRow=sightLens.configured&&sightLens.totalCents>0
+    ? {key:'sight-lens',name:sightLens.title,detail:sightLens.shortSummary,rxBadge:sightLens.rxBadge,amount:sightLens.totalCents,label:usd(sightLens.totalCents),category:'Optical lenses',owned:false,isLens:true}
+    : null;
+  if(lensRow)rows.push(lensRow);
   const priced=rows.filter(r=>r.amount>0),later=rows.filter(r=>r.amount===null);
   const total=priced.reduce((sum,r)=>sum+r.amount,0);
   const notes=[];
+  if(sightLens.configured)notes.push('Custom Halo lenses are ordered automatically by Steadwell after checkout, installed in your Sight frame, and shipped together in one package.');
   if(ids.includes('sight')&&!ids.includes('terminal'))notes.push('Sight connects to a compatible Android device or TH-01 with Sight Bridge.');
   if(ids.includes('sound')&&!ids.includes('terminal'))notes.push('Sound Pocket includes the screenless dual-mount puck (magnetic lapel clip + pendant loop), hardware mute slider, offline microSD slot, and USB-C charging.');
   if(build.brain==='smol'&&!ids.includes('terminal'))notes.push('Local Smol needs a compatible host. The wearable alone cannot run it.');
   if(ids.includes('pocket'))notes.push('Confirm a translation model is installed on your VITA before ordering Pocket.');
-  return {ids,visible,rows,priced,later,total,notes};
+  return {ids,visible,rows,priced,later,total,notes,sightLens,lensRow};
 }
 export const SHIPPING_THRESHOLD_CENTS = 29900;
 export const FLAT_SHIPPING_CENTS = 4900;

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {products,seed,estimate,support,changeInterface,purposes,preset,restore,interfaces,brains,extras,required,calculateShipping} from './dist/model.mjs';
+import {products,seed,estimate,support,changeInterface,purposes,preset,restore,interfaces,brains,extras,required,calculateShipping,sightLensQuote,validateManualRx,buildOpticalAgentPayload} from './dist/model.mjs';
 
 test('Start with a single $499 TH-01. Local Smol adds no separate charge.',()=>{
   const q=estimate(seed());
@@ -58,4 +58,65 @@ test('Round trips, eligibility, uniqueness and sponsorship limits across the con
       assert.ok(f.remaining>=0&&f.amount>=0);
     }
   }
+});
+
+test('Steadwell Sight custom lens walkthrough pricing, validation, and build lifecycle work cleanly',()=>{
+  // Matches exact SmartBuyGlasses Halo pricing combinations
+  const bronzePrism=sightLensQuote({
+    usage:'distance',rxMode:'manual',birthYear:'1990',gender:'Male',
+    od:{sph:'-0.25',cyl:'+0.75',axis:'2',add:'None'},
+    os:{sph:'None',cyl:'None',axis:'None',add:'None'},
+    pd:'63',prism:true,
+    prismOd:{v:'0.75',baseV:'Up',h:'0.75',baseH:'In'},
+    packageId:'bronze',addonId:'clear',
+  });
+  assert.equal(bronzePrism.configured,true);
+  assert.equal(bronzePrism.totalCents,4800); // $29 Bronze + $19 Prism
+
+  const goldPrism=sightLensQuote({usage:'distance',rxMode:'manual',prism:true,packageId:'gold',addonId:'clear'});
+  assert.equal(goldPrism.totalCents,8800); // $69 Gold + $19 Prism
+
+  const bronzeArBlue=sightLensQuote({usage:'occupational',rxMode:'send_later',packageId:'bronze',arCoating:true,addonId:'bluelight'});
+  assert.equal(bronzeArBlue.totalCents,6800); // $29 Bronze + $10 AR + $29 Blue Light
+
+  const diamondTrans=sightLensQuote({usage:'progressive',rxMode:'send_later',packageId:'diamond',addonId:'transitions',tintColor:'Graphite Green'});
+  assert.equal(diamondTrans.totalCents,16800); // $99 Diamond + $69 Transitions
+  assert.equal(diamondTrans.lens.tintColor,'Graphite Green');
+
+  const platPolar=sightLensQuote({usage:'non_rx',packageId:'platinum',addonId:'sunglasses',sunVariant:'polarized',tintColor:'G-15 Green'});
+  assert.equal(platPolar.totalCents,19800); // $139 Platinum + $59 Polarized
+  assert.equal(platPolar.lens.rxMode,'none');
+
+  const readers=sightLensQuote({usage:'reading',readingMode:'readers',readerPower:'+2.25',packageId:'polycarbonate',addonId:'clear'});
+  assert.equal(readers.totalCents,4900);
+  assert.equal(readers.rxBadge,'Readers +2.25');
+
+  // Manual Rx validation catches missing required fields
+  assert.equal(validateManualRx(bronzePrism.lens).ok,true);
+  assert.equal(validateManualRx({...bronzePrism.lens,birthYear:''}).ok,false);
+  assert.equal(validateManualRx({...bronzePrism.lens,od:{sph:'-1.00',cyl:'-0.50',axis:'None',add:'None'}}).ok,false);
+  assert.equal(validateManualRx({...bronzePrism.lens,prismOd:{v:'0.75',baseV:'None',h:'None',baseH:'None'}}).ok,false);
+
+  // Integrating into build: Sight ($499) + Gold + Blue Light ($98) = $597
+  const withSight=restore({...seed(),main:'sight',sightLens:{usage:'distance',rxMode:'send_later',packageId:'gold',addonId:'bluelight'}});
+  const q=estimate(withSight);
+  assert.equal(q.total,59700);
+  assert.equal(q.lensRow.amount,9800);
+  assert.ok(q.notes.some(n=>n.includes('one package')));
+
+  // Swapping Sight from extras -> main preserves custom lenses; removing Sight clears them
+  const asExtra=restore({...seed(),extras:['sight'],sightLens:withSight.sightLens});
+  assert.equal(estimate(asExtra).total,109600); // $499 TH-01 + $499 Sight + $98 lenses
+  const swapped=changeInterface(asExtra,'sight');
+  assert.ok(swapped.sightLens);
+  const removedSight=restore({...swapped,main:'terminal',extras:[]});
+  assert.equal(removedSight.sightLens,null);
+  assert.equal(estimate(removedSight).total,49900);
+
+  // Agent payload captures full structured prescription & single-package flag
+  const agentPayload=buildOpticalAgentPayload(bronzePrism.lens);
+  assert.equal(agentPayload.partner,'smartbuyglasses.com');
+  assert.equal(agentPayload.singlePackageBundle,true);
+  assert.equal(agentPayload.prescription.od.axis,'2');
+  assert.equal(agentPayload.prescription.prism.od.baseV,'Up');
 });

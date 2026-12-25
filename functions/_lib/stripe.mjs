@@ -184,6 +184,7 @@ export function buildCheckoutSessionParams({
       purpose: order.purpose.slice(0, 100),
       item_keys: order.items.map((i) => i.key).join(',').slice(0, 400),
       promo_codes: promoCodesSummary.slice(0, 200),
+      ...(order.sightLensSummary ? { sight_lens: order.sightLensSummary.slice(0, 200) } : {}),
     },
     payment_intent_data: {
       metadata: {

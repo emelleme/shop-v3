@@ -1,4 +1,4 @@
-import { products, restore, estimate, purposes } from '../../dist/model.mjs';
+import { products, restore, estimate, purposes, buildOpticalAgentPayload } from '../../dist/model.mjs';
 import {
   catalog as robotCatalog,
   clean as cleanRobot,
@@ -127,6 +127,25 @@ export function resolveOrderFromBuild(rawBuild, stripeMode = 'live', taxCodeOver
   let hasShippable = false;
 
   for (const row of quote.priced) {
+    if (row.key === 'sight-lens') {
+      const lens = quote.sightLens;
+      if (!lens?.configured || lens.totalCents <= 0) continue;
+      hasShippable = true;
+      items.push({
+        key: 'sight-lens',
+        sku: 'steadwell-sight-lens',
+        name: `Steadwell Sight Custom Lenses (${lens.shortSummary})`.slice(0, 240),
+        category: 'Optical lenses',
+        unitAmountCents: lens.totalCents,
+        quantity: 1,
+        shippable: true,
+        forceDynamicPrice: true,
+        stripeProductId: null,
+        stripePriceId: null,
+        taxCode: taxCodeOverride || DEFAULT_TAX_CODE,
+      });
+      continue;
+    }
     const product = products[row.key];
     const meta = stripeCatalog[row.key];
     if (!product || !meta || typeof product.price !== 'number' || product.price <= 0) {
@@ -154,9 +173,11 @@ export function resolveOrderFromBuild(rawBuild, stripeMode = 'live', taxCodeOver
 
   const subtotalCents = items.reduce((sum, item) => sum + item.unitAmountCents * item.quantity, 0);
   const purposeLabel = build.purpose && Object.hasOwn(purposes, build.purpose) ? purposes[build.purpose].name : '';
+  const opticalAgentOrder = buildOpticalAgentPayload(build.sightLens);
+  const persistedBuild = opticalAgentOrder ? { ...build, opticalAgentOrder } : build;
 
   return {
-    build,
+    build: persistedBuild,
     items,
     laterItems,
     hasShippable,
@@ -164,6 +185,7 @@ export function resolveOrderFromBuild(rawBuild, stripeMode = 'live', taxCodeOver
     purpose: build.purpose || '',
     purposeLabel,
     purposeNote: build.note || '',
+    sightLensSummary: quote.sightLens?.configured ? quote.sightLens.shortSummary : '',
   };
 }
 

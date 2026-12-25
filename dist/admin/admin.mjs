@@ -114,15 +114,18 @@ function renderOrdersTable(rows) {
   if (!rows.length) return `<div class="table-wrap empty">${tab === 'queue' ? 'No paid orders waiting for fulfillment yet.' : 'No orders match these filters.'}</div>`;
   return `<div class="table-wrap"><table>
     <thead><tr><th>Order</th><th>Customer</th><th>Items</th><th>Total</th><th>Payment</th><th>Fulfillment</th><th>Created</th></tr></thead>
-    <tbody>${rows.map((o) => `<tr class="clickable" data-order-id="${esc(o.id)}">
-      <td><strong class="mono">${esc(o.order_number)}</strong><br><span class="pill ${o.stripe_mode === 'live' ? 'paid' : 'test'}">${esc(o.stripe_mode)}</span></td>
+    <tbody>${rows.map((o) => {
+      const hasLens = (o.items || []).some((i) => i.key === 'sight-lens' || i.sku === 'steadwell-sight-lens');
+      return `<tr class="clickable" data-order-id="${esc(o.id)}">
+      <td><strong class="mono">${esc(o.order_number)}</strong><br><span class="pill ${o.stripe_mode === 'live' ? 'paid' : 'test'}">${esc(o.stripe_mode)}</span>${hasLens ? ' <span class="pill ok">Rx Lens</span>' : ''}</td>
       <td>${esc(o.customer_name || o.shipping_name || 'Guest')}<br><span class="muted">${esc(o.customer_email || '—')}</span></td>
       <td>${(o.items || []).map((i) => esc(i.name)).join('<br>')}</td>
       <td><strong>${usd(o.total_cents)}</strong><br><span class="muted">tax ${usd(o.tax_cents)}</span></td>
       <td><span class="pill ${esc(o.status)}">${esc(o.status)}</span></td>
       <td><span class="pill ${esc(o.fulfillment_status)}">${esc(o.fulfillment_status)}</span>${o.tracking_number ? `<br><span class="mono muted">${esc(o.tracking_number)}</span>` : ''}</td>
       <td class="muted">${fmtDate(o.created_at)}</td>
-    </tr>`).join('')}</tbody>
+    </tr>`;
+    }).join('')}</tbody>
   </table></div>`;
 }
 
@@ -258,10 +261,78 @@ function render() {
   else $('#content').innerHTML = renderReadiness();
 }
 
+function renderOpticalLensSheet(order) {
+  const lens = order.build?.sightLens;
+  const agent = order.build?.opticalAgentOrder;
+  if (!lens && !agent) return '';
+  const rxMode = lens?.rxMode || agent?.rxMode || 'none';
+  const pkgName = agent?.lensPackage ? `${agent.lensPackage.name} (${agent.lensPackage.index})` : (lens?.packageId || '—');
+  const addonTxt = agent?.addon?.label || lens?.addonId || 'Clear';
+  const rxBody = (() => {
+    if (rxMode === 'none') return '<p class="muted" style="margin:6px 0 0">Non-Prescription (0.00 plano optical cut lenses)</p>';
+    if (rxMode === 'readers') return `<p style="margin:6px 0 0"><strong>Ready Readers:</strong> ${esc(lens?.readerPower || agent?.readerPower || '—')} (equal power both eyes)</p>`;
+    if (rxMode === 'send_later') return '<p style="margin:6px 0 0"><span class="pill test">Awaiting Rx</span> Customer selected “Send later” — follow up by email before ordering lenses.</p>';
+    if (rxMode === 'upload') {
+      const f = lens?.rxFile;
+      return `<div style="margin-top:8px;display:grid;gap:6px">
+        <div><strong>Uploaded Rx file:</strong> ${esc(f?.name || agent?.rxFile?.name || 'Attached')}</div>
+        ${f?.dataUrl && f.type?.startsWith('image/') ? `<img src="${f.dataUrl}" alt="Customer prescription" style="max-width:260px;max-height:180px;object-fit:contain;border:1px solid var(--line);border-radius:8px;background:#fff">` : ''}
+        ${f?.dataUrl ? `<a class="btn ghost" style="width:fit-content" href="${f.dataUrl}" download="${esc(f.name || 'prescription')}">Download Rx file</a>` : ''}
+        ${lens?.birthYear || lens?.pd !== 'None' ? `<div class="muted">Birth Year: ${esc(lens?.birthYear || '—')} · PD: ${esc(lens?.pd || '—')}</div>` : ''}
+      </div>`;
+    }
+    const od = lens?.od || agent?.prescription?.od || {};
+    const os = lens?.os || agent?.prescription?.os || {};
+    const pdTxt = lens?.dualPd
+      ? `Dual PD: OD ${esc(lens.pdRight)} / OS ${esc(lens.pdLeft)}`
+      : `Single PD: ${esc(lens?.pd || agent?.prescription?.pd?.single || '—')}`;
+    const prism = lens?.prism || agent?.prescription?.prism?.enabled;
+    const pOd = lens?.prismOd || agent?.prescription?.prism?.od || {};
+    const pOs = lens?.prismOs || agent?.prescription?.prism?.os || {};
+    return `<div style="margin-top:8px;display:grid;gap:8px">
+      <div class="muted">Birth Year: <strong>${esc(lens?.birthYear || agent?.patient?.birthYear || '—')}</strong> · Gender: <strong>${esc(lens?.gender || agent?.patient?.gender || '—')}</strong> · ${pdTxt}</div>
+      <table style="font-size:.82rem">
+        <thead><tr><th>Eye</th><th>SPH</th><th>CYL</th><th>Axis</th><th>ADD</th></tr></thead>
+        <tbody>
+          <tr><td><strong>OD (Right)</strong></td><td>${esc(od.sph || 'None')}</td><td>${esc(od.cyl || 'None')}</td><td>${od.axis && od.axis !== 'None' ? esc(od.axis) + '°' : 'None'}</td><td>${esc(od.add || 'None')}</td></tr>
+          <tr><td><strong>OS (Left)</strong></td><td>${esc(os.sph || 'None')}</td><td>${esc(os.cyl || 'None')}</td><td>${os.axis && os.axis !== 'None' ? esc(os.axis) + '°' : 'None'}</td><td>${esc(os.add || 'None')}</td></tr>
+        </tbody>
+      </table>
+      ${prism ? `<table style="font-size:.82rem">
+        <thead><tr><th>Prism (+$19)</th><th>Vertical</th><th>Base V</th><th>Horizontal</th><th>Base H</th></tr></thead>
+        <tbody>
+          <tr><td><strong>OD (Right)</strong></td><td>${esc(pOd.v || 'None')}</td><td>${esc(pOd.baseV || 'None')}</td><td>${esc(pOd.h || 'None')}</td><td>${esc(pOd.baseH || 'None')}</td></tr>
+          <tr><td><strong>OS (Left)</strong></td><td>${esc(pOs.v || 'None')}</td><td>${esc(pOs.baseV || 'None')}</td><td>${esc(pOs.h || 'None')}</td><td>${esc(pOs.baseH || 'None')}</td></tr>
+        </tbody>
+      </table>` : ''}
+    </div>`;
+  })();
+
+  return `<div class="card" style="margin:14px 0;background:#f5faf6;border-color:#c9decb">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+      <div>
+        <strong>Optical Fulfillment · Brilliant Labs Cut Lens Halo</strong>
+        <div class="muted" style="font-size:.82rem">Autonomous partner: smartbuyglasses.com · Single-package bundle</div>
+      </div>
+      <button type="button" class="btn ghost" id="copy-lens-json">Copy Agent JSON</button>
+    </div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px;font-size:.86rem">
+      <span class="pill ok">${esc(agent?.usageLabel || lens?.usage || 'Custom')}</span>
+      <span class="pill">${esc(pkgName)}</span>
+      <span class="pill">${esc(addonTxt)}</span>
+      ${lens?.arCoating ? '<span class="pill">AR + Scratch (+$10)</span>' : ''}
+      ${lens?.prism ? '<span class="pill">Prism (+$19)</span>' : ''}
+    </div>
+    ${rxBody}
+    ${lens?.notes ? `<p class="muted" style="margin:8px 0 0;font-size:.84rem"><strong>Customer notes:</strong> ${esc(lens.notes)}</p>` : ''}
+  </div>`;
+}
+
 async function openOrder(id) {
   const data = await api(`/api/admin/orders/${encodeURIComponent(id)}`);
   const { order, events } = data;
   const addrText = formatAddress(order.shippingAddress, order.shipping_name || order.customer_name);
+  const opticalSheetHtml = renderOpticalLensSheet(order);
   $('#drawer-body').innerHTML = `<div class="drawer-inner">
     <div class="drawer-head">
       <div>
@@ -296,6 +367,7 @@ async function openOrder(id) {
         ${order.purpose || order.purpose_note ? `<p class="muted" style="margin-top:10px"><strong>Purpose:</strong> ${esc([order.purpose, order.purpose_note].filter(Boolean).join(' · '))}</p>` : ''}
       </div>
     </div>
+    ${opticalSheetHtml}
     <form id="fulfill-form" class="form-grid" data-id="${esc(order.id)}">
       <div class="form-row">
         <label>Fulfillment status
@@ -328,6 +400,17 @@ async function openOrder(id) {
   $('#drawer').showModal();
   $('#close-drawer').onclick = () => $('#drawer').close();
   $('#copy-addr').onclick = () => navigator.clipboard?.writeText(addrText).then(() => toast('Shipping address copied.'));
+  const copyLensBtn = $('#copy-lens-json');
+  if (copyLensBtn) {
+    copyLensBtn.onclick = () => {
+      const payload = {
+        orderNumber: order.order_number,
+        customer: { name: order.customer_name || order.shipping_name || null, email: order.customer_email || null },
+        ...(order.build?.opticalAgentOrder || { sightLens: order.build?.sightLens }),
+      };
+      navigator.clipboard?.writeText(JSON.stringify(payload, null, 2)).then(() => toast('Optical agent JSON copied.'));
+    };
+  }
   $('#fulfill-form').onsubmit = async (ev) => {
     ev.preventDefault();
     try {

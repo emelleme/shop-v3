@@ -1,19 +1,27 @@
 import { logOrderEvent, upsertCustomerForOrder } from '../_lib/crm.mjs';
 import { extractSessionDetails, stripeModeFromKey, stripeRequest } from '../_lib/stripe.mjs';
+import { sightLensQuote } from '../../dist/sight-lenses.mjs';
 
 function formatOrder(row) {
   let items = [];
   let laterItems = [];
   let promoCodes = [];
+  let build = null;
   try { items = JSON.parse(row.items_json || '[]'); } catch {}
   try { laterItems = JSON.parse(row.later_items_json || '[]'); } catch {}
   try { promoCodes = JSON.parse(row.promo_codes_json || '[]'); } catch {}
+  try { build = row.build_json ? JSON.parse(row.build_json) : null; } catch {}
+  const lensQ = build?.sightLens ? sightLensQuote(build.sightLens) : null;
+  const sightLensSummary = lensQ?.configured
+    ? { summary: lensQ.shortSummary, rxBadge: lensQ.rxBadge, totalCents: lensQ.totalCents, singlePackage: true }
+    : null;
   return {
     orderNumber: row.order_number,
     status: row.status,
     stripeMode: row.stripe_mode,
     items,
     laterItems,
+    sightLensSummary,
     promoCode: row.promo_code || null,
     promoCodes,
     currency: row.currency,
@@ -40,7 +48,7 @@ export async function handleGetOrder({ request, env, fetchImpl = fetch }) {
   }
 
   let row = await env.DB.prepare(
-    `SELECT id, order_number, status, stripe_mode, items_json, later_items_json, promo_code, promo_codes_json, currency,
+    `SELECT id, order_number, status, stripe_mode, build_json, items_json, later_items_json, promo_code, promo_codes_json, currency,
             subtotal_cents, discount_cents, shipping_cents, tax_cents, total_cents, free_shipping_applied,
             shipping_country, paid_at, created_at
      FROM orders WHERE stripe_session_id = ? LIMIT 1`
