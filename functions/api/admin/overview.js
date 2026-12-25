@@ -1,6 +1,6 @@
 import { adminHeaders, requireAdmin } from '../../_lib/admin.mjs';
 import { DEFAULT_TAX_CODE } from '../../_lib/catalog.mjs';
-import { isFreeShippingActive, parseAllowedCountries, stripeModeFromKey } from '../../_lib/stripe.mjs';
+import { parseAllowedCountries, resolveShippingPolicy, stripeModeFromKey } from '../../_lib/stripe.mjs';
 
 export async function onRequestGet({ request, env }) {
   const denied = requireAdmin(request, env);
@@ -56,7 +56,7 @@ export async function onRequestGet({ request, env }) {
   ).all();
 
   const stripeMode = stripeModeFromKey(env?.STRIPE_SECRET_KEY);
-  const freeShipping = isFreeShippingActive(env);
+  const shipping = resolveShippingPolicy(env);
 
   return Response.json(
     {
@@ -72,7 +72,7 @@ export async function onRequestGet({ request, env }) {
         adminTokenConfigured: true,
         taxCode: env?.STRIPE_TAX_CODE || DEFAULT_TAX_CODE,
         allowedShippingCountries: parseAllowedCountries(env),
-        freeShipping,
+        shipping,
         siteUrl: env?.SITE_URL || 'https://shop.steadwell.solutions',
       },
       catalog: catalogRes.results || [],

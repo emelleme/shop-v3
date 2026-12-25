@@ -1,5 +1,7 @@
+import { calculateShipping, FLAT_SHIPPING_CENTS, SHIPPING_THRESHOLD_CENTS } from '../../dist/model.mjs';
 import { DEFAULT_FREE_SHIPPING_UNTIL, DEFAULT_TAX_CODE } from './catalog.mjs';
 
+export const DEFAULT_SHIPPING_TAX_CODE = 'txcd_92010001';
 const STRIPE_API_BASE = 'https://api.stripe.com/v1';
 
 export function stripeModeFromKey(secretKey) {
@@ -26,6 +28,39 @@ export function isFreeShippingActive(env, nowMs = Date.now()) {
   const untilMs = Date.parse(untilRaw);
   if (!Number.isFinite(untilMs)) return { active: false, until: untilRaw };
   return { active: nowMs <= untilMs, until: untilRaw };
+}
+
+function parseNonNegInt(raw, fallback) {
+  if (raw === undefined || raw === null || raw === '') return fallback;
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= 0 ? n : fallback;
+}
+
+export function resolveShippingPolicy(env) {
+  const thresholdCents = parseNonNegInt(env?.FLAT_SHIPPING_THRESHOLD_CENTS, SHIPPING_THRESHOLD_CENTS);
+  const flatRateCents = parseNonNegInt(env?.FLAT_SHIPPING_AMOUNT_CENTS, FLAT_SHIPPING_CENTS);
+  return {
+    mode: 'flat_over_threshold',
+    thresholdCents,
+    flatRateCents,
+    currency: 'usd',
+    taxCode: DEFAULT_SHIPPING_TAX_CODE,
+    taxBehavior: 'exclusive',
+    label: `$${(flatRateCents / 100).toFixed(flatRateCents % 100 ? 2 : 0)} flat US shipping on orders over $${(thresholdCents / 100).toFixed(thresholdCents % 100 ? 2 : 0)}`,
+  };
+}
+
+export function computeShippingQuote({ netSubtotalCents, hasShippable, env }) {
+  const policy = resolveShippingPolicy(env);
+  const calc = calculateShipping(netSubtotalCents, hasShippable, policy.thresholdCents, policy.flatRateCents);
+  return {
+    ...calc,
+    displayName: calc.amountCents > 0 ? 'Flat-Rate US Shipping' : 'Free US Shipping',
+    taxCode: policy.taxCode,
+    taxBehavior: policy.taxBehavior,
+    minBusinessDays: 5,
+    maxBusinessDays: 10,
+  };
 }
 
 export function resolveAllowedOrigin(request, env) {
@@ -86,7 +121,8 @@ export function buildCheckoutSessionParams({
   stripeMode,
   origin,
   allowedCountries,
-  freeShipping,
+  shippingQuote = null,
+  freeShipping = null,
   taxCode,
   appliedPromos = [],
 }) {
@@ -183,13 +219,31 @@ export function buildCheckoutSessionParams({
           },
         },
       ];
+    } else if (shippingQuote) {
+      params.shipping_options = [
+        {
+          shipping_rate_data: {
+            type: 'fixed_amount',
+            fixed_amount: { amount: shippingQuote.amountCents, currency: 'usd' },
+            display_name: shippingQuote.displayName,
+            tax_behavior: shippingQuote.taxBehavior || 'exclusive',
+            tax_code: shippingQuote.taxCode || DEFAULT_SHIPPING_TAX_CODE,
+            delivery_estimate: {
+              minimum: { unit: 'business_day', value: shippingQuote.minBusinessDays || 5 },
+              maximum: { unit: 'business_day', value: shippingQuote.maxBusinessDays || 10 },
+            },
+          },
+        },
+      ];
     } else if (freeShipping?.active) {
       params.shipping_options = [
         {
           shipping_rate_data: {
             type: 'fixed_amount',
             fixed_amount: { amount: 0, currency: 'usd' },
-            display_name: 'Free Holiday Shipping (US)',
+            display_name: 'Free US Shipping',
+            tax_behavior: 'exclusive',
+            tax_code: DEFAULT_SHIPPING_TAX_CODE,
             delivery_estimate: {
               minimum: { unit: 'business_day', value: 5 },
               maximum: { unit: 'business_day', value: 10 },

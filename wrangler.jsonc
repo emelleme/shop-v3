@@ -13,7 +13,8 @@
   "vars": {
     "SITE_URL": "https://shop.steadwell.solutions",
     "ALLOWED_SHIPPING_COUNTRIES": "US",
-    "FREE_SHIPPING_UNTIL": "2026-12-31T23:59:59-05:00",
+    "FLAT_SHIPPING_THRESHOLD_CENTS": "29900",
+    "FLAT_SHIPPING_AMOUNT_CENTS": "4900",
     "STRIPE_TAX_CODE": "txcd_10000000"
   },
   "env": {
@@ -29,7 +30,8 @@
       "vars": {
         "SITE_URL": "https://steadwell-shop-v3.pages.dev",
         "ALLOWED_SHIPPING_COUNTRIES": "US",
-        "FREE_SHIPPING_UNTIL": "2026-12-31T23:59:59-05:00",
+        "FLAT_SHIPPING_THRESHOLD_CENTS": "29900",
+        "FLAT_SHIPPING_AMOUNT_CENTS": "4900",
         "STRIPE_TAX_CODE": "txcd_10000000"
       }
     }

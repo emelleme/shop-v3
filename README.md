@@ -58,7 +58,8 @@ Visit `/admin` to view the fulfillment queue, orders, customer CRM records, trac
 
 - `SITE_URL` — fallback canonical origin (`https://shop.steadwell.solutions` in production)
 - `ALLOWED_SHIPPING_COUNTRIES` — `US`
-- `FREE_SHIPPING_UNTIL` — `2026-12-31T23:59:59-05:00` (after this timestamp, physical checkout returns `503` until a paid shipping rate is configured)
+- `FLAT_SHIPPING_THRESHOLD_CENTS` — `29900` (orders strictly over `$299.00` pay flat-rate shipping; `$299.00` and under ship free)
+- `FLAT_SHIPPING_AMOUNT_CENTS` — `4900` (`$49.00` flat-rate US shipping using Stripe shipping tax code `txcd_92010001`, `tax_behavior: exclusive`)
 - `STRIPE_TAX_CODE` — `txcd_10000000` (Stripe Tax `automatic_tax: { enabled: true }`, default `exclusive`)
 
 ## Commerce status

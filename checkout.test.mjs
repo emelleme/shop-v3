@@ -3,10 +3,12 @@ import assert from 'node:assert/strict';
 import { products, seed } from './dist/model.mjs';
 import { resolveOrderFromBuild, resolveRoboticsOrderFromBuild, stripeCatalog } from './functions/_lib/catalog.mjs';
 import {
+  computeShippingQuote,
   computeStripeSignature,
   encodeStripeForm,
   isFreeShippingActive,
   resolveAllowedOrigin,
+  resolveShippingPolicy,
   stripeModeFromKey,
   verifyStripeSignature,
 } from './functions/_lib/stripe.mjs';
@@ -102,7 +104,7 @@ function createMockDb() {
             const [
               id, order_number, stripe_mode, build_json, items_json, later_items_json,
               purpose, purpose_note, subtotal_cents, discount_cents, promo_code, promo_codes_json,
-              total_cents, free_shipping_applied,
+              shipping_cents, total_cents, free_shipping_applied,
             ] = this.params;
             orders.set(id, {
               id,
@@ -127,7 +129,7 @@ function createMockDb() {
               discount_cents,
               promo_code,
               promo_codes_json,
-              shipping_cents: 0,
+              shipping_cents,
               tax_cents: 0,
               total_cents,
               free_shipping_applied,
@@ -290,7 +292,7 @@ test('Stripe webhook signature verification checks HMAC, rotation, tampering, an
   assert.equal((await verifyStripeSignature(body, null, secret, { nowSeconds: now })).ok, false);
 });
 
-test('POST /api/checkout ignores client prices, enforces US holiday free shipping, and persists order', async () => {
+test('POST /api/checkout ignores client prices, applies $49 flat US shipping over $299, and persists order', async () => {
   const db = createMockDb();
   let capturedBody = null;
   const fetchImpl = async (url, init) => {
@@ -305,7 +307,8 @@ test('POST /api/checkout ignores client prices, enforces US holiday free shippin
     DB: db,
     STRIPE_SECRET_KEY: 'sk_live_fake_for_unit_test',
     ALLOWED_SHIPPING_COUNTRIES: 'US',
-    FREE_SHIPPING_UNTIL: '2026-12-31T23:59:59-05:00',
+    FLAT_SHIPPING_THRESHOLD_CENTS: '29900',
+    FLAT_SHIPPING_AMOUNT_CENTS: '4900',
     SITE_URL: 'https://shop.steadwell.solutions',
   };
   const req = new Request('https://shop.steadwell.solutions/api/checkout', {
@@ -319,23 +322,36 @@ test('POST /api/checkout ignores client prices, enforces US holiday free shippin
     request: req,
     env,
     fetchImpl,
-    nowMs: Date.parse('2026-12-24T17:00:00-05:00'),
+    nowMs: Date.parse('2027-02-01T12:00:00-05:00'),
   });
   assert.equal(res.status, 200);
   const data = await res.json();
   assert.equal(data.sessionId, 'cs_live_123456');
   assert.equal(data.stripeMode, 'live');
-  assert.equal(data.freeShippingApplied, true);
+  assert.equal(data.shippingCents, 4900);
+  assert.equal(data.totalCents, 134600);
+  assert.equal(data.freeShippingApplied, false);
   assert.equal(capturedBody.get('automatic_tax[enabled]'), 'true');
   assert.equal(capturedBody.get('shipping_address_collection[allowed_countries][0]'), 'US');
-  assert.equal(capturedBody.get('shipping_options[0][shipping_rate_data][fixed_amount][amount]'), '0');
+  assert.equal(capturedBody.get('shipping_options[0][shipping_rate_data][fixed_amount][amount]'), '4900');
+  assert.equal(capturedBody.get('shipping_options[0][shipping_rate_data][display_name]'), 'Flat-Rate US Shipping');
+  assert.equal(capturedBody.get('shipping_options[0][shipping_rate_data][tax_behavior]'), 'exclusive');
+  assert.equal(capturedBody.get('shipping_options[0][shipping_rate_data][tax_code]'), 'txcd_92010001');
   assert.equal(capturedBody.get('line_items[0][price]'), 'price_1UYF1vEXI0uHuSUFAifG5QmY');
   assert.equal(capturedBody.get('line_items[1][price]'), 'price_1UXPLiEXI0uHuSUFTXGXNtsz');
   assert.equal(capturedBody.get('line_items[2][price]'), 'price_1UqL3kEXI0uHuSUFxiXJnMDp');
 
   const stored = db.orders.get(data.orderId);
   assert.equal(stored.subtotal_cents, 129700);
+  assert.equal(stored.shipping_cents, 4900);
+  assert.equal(stored.total_cents, 134600);
   assert.equal(stored.status, 'pending');
+
+  // Verify shipping policy helper for boundary values ($299 free, $299.01+ $49)
+  assert.equal(resolveShippingPolicy(env).flatRateCents, 4900);
+  assert.equal(computeShippingQuote({ netSubtotalCents: 29900, hasShippable: true, env }).amountCents, 0);
+  assert.equal(computeShippingQuote({ netSubtotalCents: 29901, hasShippable: true, env }).amountCents, 4900);
+  assert.equal(computeShippingQuote({ netSubtotalCents: 49900, hasShippable: false, env }).amountCents, 0);
 });
 
 test('POST /api/checkout uses price_data in test mode and webhook + order endpoints handle full lifecycle', async () => {
@@ -537,8 +553,30 @@ test('Per-product promo FOUNDER37 reduces CoRA TH-01 from $499 to $299 and rejec
   const orderRow = db.orders.get(created.orderId);
   assert.equal(orderRow.subtotal_cents, 53400);
   assert.equal(orderRow.discount_cents, 20000);
-  assert.equal(orderRow.total_cents, 33400);
+  assert.equal(orderRow.shipping_cents, 4900); // $334 net > $299 threshold -> $49 flat shipping
+  assert.equal(orderRow.total_cents, 38300);
   assert.equal(orderRow.promo_code, 'FOUNDER37');
+
+  // TH-01 ($499) + FOUNDER37 -> $299 net (not over $299) -> Free shipping
+  const freeRes = await handleCreateCheckout({
+    request: new Request('https://shop.steadwell.solutions/api/checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        build: { main: 'terminal', brain: 'smol', extras: [] },
+        promos: { terminal: 'FOUNDER37' },
+      }),
+    }),
+    env,
+    fetchImpl,
+    nowMs: Date.parse('2026-12-24T18:00:00-05:00'),
+  });
+  assert.equal(freeRes.status, 200);
+  const freeData = await freeRes.json();
+  assert.equal(freeData.shippingCents, 0);
+  assert.equal(freeData.freeShippingApplied, true);
+  assert.equal(capturedBody.get('shipping_options[0][shipping_rate_data][fixed_amount][amount]'), '0');
+  assert.equal(capturedBody.get('shipping_options[0][shipping_rate_data][display_name]'), 'Free US Shipping');
 });
 
 test('Robotics RP1 & RP1 Pro support $2,500/unit slot deposits, full turnkey Stripe Checkout (even post-holiday), and PO inquiries', async () => {

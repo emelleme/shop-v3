@@ -1,9 +1,9 @@
 import { DEFAULT_TAX_CODE, publicCatalogSnapshot, roboticsCatalogSnapshot } from '../_lib/catalog.mjs';
-import { isFreeShippingActive, parseAllowedCountries, stripeModeFromKey } from '../_lib/stripe.mjs';
+import { parseAllowedCountries, resolveShippingPolicy, stripeModeFromKey } from '../_lib/stripe.mjs';
 
 export function onRequestGet({ env }) {
   const stripeMode = stripeModeFromKey(env?.STRIPE_SECRET_KEY);
-  const freeShipping = isFreeShippingActive(env);
+  const shipping = resolveShippingPolicy(env);
   const allowedShippingCountries = parseAllowedCountries(env);
 
   return Response.json(
@@ -13,10 +13,11 @@ export function onRequestGet({ env }) {
       taxBehavior: 'exclusive',
       taxCode: env?.STRIPE_TAX_CODE || DEFAULT_TAX_CODE,
       allowedShippingCountries,
+      shipping,
       freeShipping: {
-        active: freeShipping.active,
-        until: freeShipping.until,
-        label: freeShipping.active ? 'Free holiday shipping (US) through Dec 31, 2026' : null,
+        active: false,
+        until: null,
+        label: null,
       },
       checkoutConfigured: Boolean(stripeMode && env?.DB),
       stripeMode,

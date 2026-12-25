@@ -86,7 +86,7 @@ export const products = {
     points:[[50,36,'Noise cancellation','Built-in environmental noise cancellation keeps voice clear on the move.'],[50,72,'Universal pairing','Pairs with every Steadwell interface and compute package.']]
   },
   creator:{
-    sku:'model-pack-creator',name:'Creator Pack',kind:'Creative software',price:29900,
+    sku:'model-pack-creator',name:'Creator Pack',kind:'Creative software',price:29900,shippable:false,
     copy:'Add local models for images, video, audio and voice to a VITA or Foundry system.',
     specs:[['Includes','Image, video and audio models'],['Delivery','Software installation'],['Requires','VITA or Foundry']]
   }
@@ -147,6 +147,31 @@ export function estimate(build){
   if(build.brain==='smol'&&!ids.includes('terminal'))notes.push('Local Smol needs a compatible host. The wearable alone cannot run it.');
   if(ids.includes('pocket'))notes.push('Confirm a translation model is installed on your VITA before ordering Pocket.');
   return {ids,visible,rows,priced,later,total,notes};
+}
+export const SHIPPING_THRESHOLD_CENTS = 29900;
+export const FLAT_SHIPPING_CENTS = 4900;
+export function calculateShipping(subtotalCents, hasShippable = true, thresholdCents = SHIPPING_THRESHOLD_CENTS, flatRateCents = FLAT_SHIPPING_CENTS) {
+  if (!hasShippable || subtotalCents <= 0) {
+    return { amountCents: 0, thresholdCents, flatRateCents, rule: 'none', freeShippingApplied: false, label: 'No shipping required' };
+  }
+  if (subtotalCents > thresholdCents) {
+    return {
+      amountCents: flatRateCents,
+      thresholdCents,
+      flatRateCents,
+      rule: 'flat_over_threshold',
+      freeShippingApplied: false,
+      label: `Flat-rate US shipping (${usd(flatRateCents)} on orders over ${usd(thresholdCents)})`,
+    };
+  }
+  return {
+    amountCents: 0,
+    thresholdCents,
+    flatRateCents,
+    rule: 'free_under_threshold',
+    freeShippingApplied: true,
+    label: `Free US shipping (orders ${usd(thresholdCents)} or less)`,
+  };
 }
 export function support(build,target){
   const {total,priced}=estimate(build);

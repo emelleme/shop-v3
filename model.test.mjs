@@ -1,12 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {products,seed,estimate,support,changeInterface,purposes,preset,restore,interfaces,brains,extras,required} from './dist/model.mjs';
+import {products,seed,estimate,support,changeInterface,purposes,preset,restore,interfaces,brains,extras,required,calculateShipping} from './dist/model.mjs';
 
 test('Start with a single $499 TH-01. Local Smol adds no separate charge.',()=>{
   const q=estimate(seed());
   assert.equal(q.total,49900);
   assert.equal(q.priced.length,1);
   assert.equal(q.later.length,0);
+});
+test('Flat-rate US shipping is $49 on physical orders strictly over $299 and free at $299 or less',()=>{
+  assert.equal(calculateShipping(3500,true).amountCents,0);
+  assert.equal(calculateShipping(29900,true).amountCents,0);
+  assert.equal(calculateShipping(29901,true).amountCents,4900);
+  assert.equal(calculateShipping(49900,true).amountCents,4900);
+  assert.equal(calculateShipping(249900,true).amountCents,4900);
+  assert.equal(calculateShipping(50000,false).amountCents,0);
 });
 test('Switching an extra to the main interface preserves the existing terminal and excludes unpriced gear',()=>{
   const kit={...seed(),brain:'edge',extras:['sight','sound','duck']};

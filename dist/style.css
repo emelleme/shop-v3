@@ -212,6 +212,7 @@ textarea::placeholder{color:#707770}
 .order-row .textlink,.purpose-line .textlink{font-size:.85rem;color:var(--muted);font-weight:400}
 h3{font-size:1.23rem;letter-spacing:-.035em;margin:25px 0 8px}
 .purpose-line{padding:15px 0;border-bottom:1px solid var(--line)}
+.shipping-line .ship-note{display:block;font-size:.81rem;color:var(--muted);font-weight:400;margin-top:2px}
 .methods{margin-top:13px}
 .methods button{font-size:.97rem;min-height:44px}
 .methods .ic{color:#b53d4b}

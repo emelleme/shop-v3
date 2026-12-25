@@ -1,5 +1,5 @@
 import {robotBuilders} from './robotics.mjs';
-import {products as P,interfaces,extras,purposes,usd,seed,restore,changeInterface,estimate,support,required,preset} from './model.mjs';
+import {products as P,interfaces,extras,purposes,usd,seed,restore,changeInterface,estimate,support,required,preset,calculateShipping,SHIPPING_THRESHOLD_CENTS,FLAT_SHIPPING_CENTS} from './model.mjs';
 import {icon} from './icons.mjs';
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -15,7 +15,11 @@ let build=seed(),step=0,section=0,view='part',part='terminal',expanded=false;
 let method='self',target='all',covered='',shareNote=false,builds=[],toastTimer,highlight=null;
 let returnFocus=null,checkingOut=false;
 let promos={},promoOpen={},promoDraft={},promoError={},promoBusy='';
-let catalogState={configured:null,stripeMode:null,freeShippingActive:true,freeShippingLabel:'Free holiday shipping (US) through Dec 31, 2026'};
+let catalogState={
+  configured:null,
+  stripeMode:null,
+  shipping:{thresholdCents:SHIPPING_THRESHOLD_CENTS,flatRateCents:FLAT_SHIPPING_CENTS,label:'$49 flat US shipping on orders over $299'}
+};
 try{
   const stored=JSON.parse(localStorage.getItem(storageKey));
   if(Array.isArray(stored)) builds=stored.filter(v=>v&&typeof v.name==='string').map(v=>({name:v.name.slice(0,55),build:restore(v.build)}));
@@ -194,18 +198,27 @@ const rowMarkup=(r,edit=false,withPromo=false)=>{
   return `<div class="order-item">${inner}${slot}</div>`;
 };
 const purposeText=()=>[purposes[build.purpose]?.name,build.note.trim()].filter(Boolean).join(' · ');
+function shippingForBuild(q,netTotalCents){
+  const hasShippable=q.priced.some(r=>P[r.key]?.shippable!==false);
+  const thr=catalogState.shipping?.thresholdCents??SHIPPING_THRESHOLD_CENTS;
+  const flat=catalogState.shipping?.flatRateCents??FLAT_SHIPPING_CENTS;
+  return calculateShipping(netTotalCents,hasShippable,thr,flat);
+}
 function checkoutPage(){
   const q=estimate(build),included=q.rows.filter(r=>r.amount!==null);
   const ps=promoSummary(q);
+  const ship=shippingForBuild(q,ps.netTotal);
   const funded=covered?support(build,covered):null;
   const opts=q.priced.length===1?q.priced:[{key:'all',name:'All priced parts',amount:q.total},...q.priced];
   if(!opts.some(r=>r.key===target))target=opts[0]?.key||'all';
   const isSponsor=method==='sponsor';
   const tagLabel=isSponsor?'Preview':catalogState.stripeMode==='test'?'Test mode':catalogState.configured===false?'Setup pending':'US checkout';
-  const shippingLine=catalogState.freeShippingActive&&catalogState.freeShippingLabel?catalogState.freeShippingLabel:'US shipping calculated at checkout';
+  const shipRow=q.total?`<div class="twocol purpose-line shipping-line"><span><b>Shipping</b><small class="ship-note">${esc(ship.label)}</small></span><strong>${ship.amountCents?usd(ship.amountCents):ship.rule==='none'?'—':'Free'}</strong></div>`:'';
+  const shippingSummary=ship.amountCents?`${usd(ship.amountCents)} flat-rate US shipping (${usd(ship.flatRateCents)} on orders over ${usd(ship.thresholdCents)})`:ship.label;
   return `<div class="twocol heading"><h1>Review your build</h1><span class="tag">${tagLabel}</span></div>
     <div class="receipt">${included.map(r=>rowMarkup(r,true,true)).join('')}</div>
     ${ps.discountCents?`<div class="twocol purpose-line"><b>Coupon savings</b><strong class="amt-new">−${usd(ps.discountCents)}</strong></div>`:''}
+    ${shipRow}
     ${q.later.length?`<h3>For later</h3><p class="lede">These parts have no confirmed price yet. They’re saved with your build and excluded from checkout.</p>${q.later.map(r=>rowMarkup(r,true)).join('')}`:''}
     ${q.notes.length?noteBox(q.notes.join(' ')):''}
     ${build.purpose?`<div class="twocol purpose-line"><b>${purposes[build.purpose].name}</b>${btn('step',1,'Edit purpose','textlink')}</div>`:''}
@@ -214,7 +227,7 @@ function checkoutPage(){
     <p>${funded.title} · No money has moved.</p>${btn('reset-gift','','Clear simulated gift','textlink')}</div>`:
     `<h3>How would you like to pay?</h3><div class="switch methods">${btn('method','self','Pay myself','',pressed(method==='self'))}
       ${btn('method','sponsor',icon('heart',17)+'Invite a sponsor','',pressed(method==='sponsor'))}</div>
-      ${method==='self'?`<p class="lede subtle">Secure Stripe Checkout · US shipping only. No HeartBadge membership required.</p><p class="smallrow">${icon('check',15)}${esc(shippingLine)} · Sales tax calculated at checkout.</p>`:
+      ${method==='self'?`<p class="lede subtle">Secure Stripe Checkout · US shipping only. No HeartBadge membership required.</p><p class="smallrow">${icon('check',15)}${esc(shippingSummary)} · Sales tax calculated at checkout.</p>`:
       `<div class="sponsorship"><p class="lede">Ask someone through HeartBadge to pay Steadwell directly for a part or your whole order.</p>
         <label for="sponsor-target" class="label">What should they cover?</label>
         <div class="select-wrap"><select id="sponsor-target">${opts.map(r=>`<option value="${r.key}" ${target===r.key?'selected':''}>${r.name} · ${usd(r.amount)}</option>`).join('')}</select>${icon('down',17)}</div>
@@ -224,15 +237,19 @@ function checkoutPage(){
     ${isSponsor?`<p class="smallrow disclaimer">Preview only for sponsorship requests.</p>`:`<p class="smallrow disclaimer">Payments are processed by Stripe. Order confirmation appears when you return from checkout.</p>`}`;
 }
 function totals(){
-  const q=estimate(build),ps=promoSummary(q),funded=covered?support(build,covered):null;
-  let value=q.total?usd(ps.netTotal):q.later.length?'Pending':usd(0);
+  const q=estimate(build),ps=promoSummary(q),ship=shippingForBuild(q,ps.netTotal),funded=covered?support(build,covered):null;
+  const grandTotal=ps.netTotal+ship.amountCents;
+  const showGrand=step===2&&method==='self'&&!covered&&q.total;
+  let value=q.total?usd(showGrand?grandTotal:ps.netTotal):q.later.length?'Pending':usd(0);
   const sponsor=step===2&&method==='sponsor'&&!covered&&q.total;
-  let label=q.later.length?'Priced parts':'Subtotal';
+  let label=q.later.length?'Priced parts':showGrand?'Total':'Subtotal';
   if(funded){label='Your share';value=usd(funded.remaining);}
   if(sponsor){label='Request amount';value=usd(support(build,target).amount);}
   let action=step===0?['Choose brain','Add accessories','Choose purpose'][section]||'Choose purpose':step===1?'Review build':!q.total?'Save build':sponsor?'Preview request':funded?'Preview checkout':checkingOut?'Redirecting…':'Proceed to checkout';
-  const baseHint=catalogState.freeShippingActive?'Free US shipping · Tax at checkout':'Before tax and shipping';
-  const hint=step===2&&sponsor?`You cover ${usd(support(build,target).remaining)}`:q.later.length?`${q.later.length} for later`:ps.discountCents?`Saves ${usd(ps.discountCents)} · ${baseHint}`:baseHint;
+  const shipHint=ship.amountCents
+    ?(showGrand?`Includes ${usd(ship.amountCents)} shipping · Tax at checkout`:`+${usd(ship.amountCents)} shipping · Tax at checkout`)
+    :`Free US shipping · Tax at checkout`;
+  const hint=step===2&&sponsor?`You cover ${usd(support(build,target).remaining)}`:q.later.length?`${q.later.length} for later`:ps.discountCents?`Saves ${usd(ps.discountCents)} · ${shipHint}`:shipHint;
   $('#total').innerHTML=`<div class="sum" aria-live="polite"><small>${label}</small><strong>${value}</strong><span>${hint}</span></div>${btn('next','',action,'primary',checkingOut?'disabled':'')}`;
 }
 function focusKey(){
@@ -422,8 +439,7 @@ async function loadCatalogState(){
     catalogState={
       configured:Boolean(data.checkoutConfigured),
       stripeMode:data.stripeMode||null,
-      freeShippingActive:Boolean(data.freeShipping?.active),
-      freeShippingLabel:data.freeShipping?.label||null
+      shipping:data.shipping||{thresholdCents:SHIPPING_THRESHOLD_CENTS,flatRateCents:FLAT_SHIPPING_CENTS,label:'$49 flat US shipping on orders over $299'}
     };
     if(step===2)render();
     robots?.refresh?.();
@@ -433,7 +449,7 @@ function showOrderReceipt(order){
   const labels={paid:'Order confirmed',pending:'Payment processing',payment_failed:'Payment failed',expired:'Checkout expired',refunded:'Refunded'};
   const title=labels[order.status]||'Order status';
   const badge=order.stripeMode==='test'?'Test mode':order.status==='paid'?'Paid':'Status';
-  const shipLabel=order.shippingCents===0?(order.freeShippingApplied?'Free (Holiday promo)':'$0'):usd(order.shippingCents);
+  const shipLabel=order.shippingCents===0?'Free':usd(order.shippingCents);
   const itemRows=(order.items||[]).map(item=>`<div class="order-row"><span class="mini">${art(item.key)}</span><span><small>${esc(item.category||'Item')}</small><b>${esc(item.name)}</b></span><span class="amt">${usd(item.unitAmountCents*item.quantity)}</span></div>`).join('');
   modal(title,`<div class="heart-hero"><div class="twocol"><b>${esc(order.orderNumber)}</b><span class="tag">${badge}</span></div>
     <p>${order.status==='paid'?'Thank you! Your order has been recorded and Stripe will email your receipt.':'Your order record is saved. Refresh in a moment if payment just completed.'}</p></div>

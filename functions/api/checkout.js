@@ -3,7 +3,7 @@ import { logOrderEvent } from '../_lib/crm.mjs';
 import { resolvePromosForOrder } from '../_lib/promos.mjs';
 import {
   buildCheckoutSessionParams,
-  isFreeShippingActive,
+  computeShippingQuote,
   parseAllowedCountries,
   resolveAllowedOrigin,
   stripeModeFromKey,
@@ -67,26 +67,29 @@ export async function handleCreateCheckout({ request, env, fetchImpl = fetch, no
     code, itemKey, label, discountCents: dc, finalPriceCents,
   }));
 
-  const freeShipping = isFreeShippingActive(env, nowMs);
-  if (order.hasShippable && !order.customShippingOption && !freeShipping.active) {
-    return Response.json(
-      { error: 'The holiday free-shipping window has ended. Configure a shipping rate before accepting new physical orders.' },
-      { status: 503 }
-    );
-  }
+  const shippingQuote = order.customShippingOption
+    ? {
+        amountCents: order.customShippingOption.amountCents || 0,
+        displayName: order.customShippingOption.displayName,
+        freeShippingApplied: (order.customShippingOption.amountCents || 0) === 0,
+        rule: 'custom_freight',
+      }
+    : computeShippingQuote({ netSubtotalCents, hasShippable: order.hasShippable, env });
+  const shippingCents = shippingQuote.amountCents;
+  const orderTotalCents = netSubtotalCents + shippingCents;
 
   const allowedCountries = parseAllowedCountries(env);
   const origin = resolveAllowedOrigin(request, env);
   const orderId = crypto.randomUUID();
   const orderNumber = makeOrderNumber();
-  const freeShippingApplied = order.hasShippable && (order.customShippingOption || freeShipping.active) ? 1 : 0;
+  const freeShippingApplied = order.hasShippable && shippingQuote.freeShippingApplied ? 1 : 0;
 
   await env.DB.prepare(
     `INSERT INTO orders (
       id, order_number, status, stripe_mode, build_json, items_json, later_items_json,
       purpose, purpose_note, currency, subtotal_cents, discount_cents, promo_code, promo_codes_json,
       shipping_cents, tax_cents, total_cents, free_shipping_applied
-    ) VALUES (?, ?, 'pending', ?, ?, ?, ?, ?, ?, 'usd', ?, ?, ?, ?, 0, 0, ?, ?)`
+    ) VALUES (?, ?, 'pending', ?, ?, ?, ?, ?, ?, 'usd', ?, ?, ?, ?, ?, 0, ?, ?)`
   )
     .bind(
       orderId,
@@ -112,7 +115,8 @@ export async function handleCreateCheckout({ request, env, fetchImpl = fetch, no
       discountCents,
       promoCodePrimary,
       JSON.stringify(promoCodesPublic),
-      netSubtotalCents,
+      shippingCents,
+      orderTotalCents,
       freeShippingApplied
     )
     .run();
@@ -124,7 +128,7 @@ export async function handleCreateCheckout({ request, env, fetchImpl = fetch, no
     stripeMode,
     origin,
     allowedCountries,
-    freeShipping,
+    shippingQuote,
     taxCode,
     appliedPromos: promoResult.applied,
   });
@@ -148,7 +152,7 @@ export async function handleCreateCheckout({ request, env, fetchImpl = fetch, no
       actor: 'customer',
       eventType: 'checkout_session_created',
       summary: `Stripe ${stripeMode} checkout session created (${order.items.map((i) => i.name).join(', ')})`,
-      data: { sessionId: session.id, stripeMode, subtotalCents: order.subtotalCents, freeShippingApplied: Boolean(freeShippingApplied) },
+      data: { sessionId: session.id, stripeMode, subtotalCents: order.subtotalCents, shippingCents, freeShippingApplied: Boolean(freeShippingApplied) },
     });
 
     console.log(JSON.stringify({
@@ -158,6 +162,7 @@ export async function handleCreateCheckout({ request, env, fetchImpl = fetch, no
       stripeMode,
       sessionId: session.id,
       subtotalCents: order.subtotalCents,
+      shippingCents,
       freeShippingApplied: Boolean(freeShippingApplied),
     }));
 
@@ -168,6 +173,8 @@ export async function handleCreateCheckout({ request, env, fetchImpl = fetch, no
         orderNumber,
         sessionId: session.id,
         stripeMode,
+        shippingCents,
+        totalCents: orderTotalCents,
         freeShippingApplied: Boolean(freeShippingApplied),
       },
       { headers: { 'Cache-Control': 'no-store' } }

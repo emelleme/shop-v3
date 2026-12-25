@@ -156,7 +156,7 @@ function renderReadiness() {
         <div>Webhook secret: <span class="pill ${r.webhookSecretConfigured ? 'ok' : 'bad'}">${r.webhookSecretConfigured ? 'Configured' : 'Missing'}</span></div>
         <div>Tax code: <span class="mono">${esc(r.taxCode)}</span> (automatic tax enabled)</div>
         <div>Shipping countries: <span class="mono">${esc((r.allowedShippingCountries || []).join(', '))}</span></div>
-        <div>Holiday free shipping: <span class="pill ${r.freeShipping?.active ? 'ok' : 'bad'}">${r.freeShipping?.active ? `Active until ${r.freeShipping.until}` : 'Expired'}</span></div>
+        <div>Shipping policy: <span class="pill ok">${esc(r.shipping?.label || '$49 flat US shipping on orders over $299')}</span></div>
         <div>Site URL: <span class="mono">${esc(r.siteUrl)}</span></div>
         <div>Webhook URL: <span class="mono">${esc(r.siteUrl)}/api/stripe/webhook</span></div>
       </div>
