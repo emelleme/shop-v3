@@ -1,4 +1,5 @@
 import { DEFAULT_TAX_CODE, resolveOrderFromBuild, resolveRoboticsOrderFromBuild } from '../_lib/catalog.mjs';
+import { ambassadorPolicy, resolveAmbassadorAttribution, recordAmbassadorAttribution } from '../_lib/ambassadors.mjs';
 import { logOrderEvent } from '../_lib/crm.mjs';
 import { readHeartBadgeSession } from '../_lib/heartbadge.mjs';
 import { resolvePromosForOrder } from '../_lib/promos.mjs';
@@ -91,6 +92,17 @@ export async function handleCreateCheckout({ request, env, fetchImpl = fetch, no
 
   // Attribute the order to the connected HeartBadge member when signed in
   const hb = await readHeartBadgeSession(request, env, { liveCheck: false }).catch(() => ({ connected: false, session: null }));
+  const policy = ambassadorPolicy(env, nowMs);
+  let attribution = null;
+  if (stripeMode === 'live' && body?.referralCode && policy.enabled && !body?.robotBuild) {
+    try {
+      attribution = await resolveAmbassadorAttribution(env.DB, {
+        code: body.referralCode, buyerRef: hb.session?.memberRef, order: orderWithPromos, policy,
+      });
+    } catch {
+      return Response.json({ error: 'Referral verification is temporarily unavailable. Please try again later.' }, { status: 503 });
+    }
+  }
   const buildToStore = hb.connected && hb.session?.memberRef
     ? {
         ...order.build,
@@ -144,6 +156,15 @@ export async function handleCreateCheckout({ request, env, fetchImpl = fetch, no
       .bind(hb.session.memberRef, hb.session.handle || hb.session.displayId || null, orderId)
       .run()
       .catch(() => {});
+  }
+
+  // Attribute before creating the Stripe session; never issue an untracked referral checkout.
+  if (attribution) {
+    try { await recordAmbassadorAttribution(env.DB, orderId, attribution); }
+    catch {
+      await env.DB.prepare(`UPDATE orders SET status = 'payment_failed' WHERE id = ?`).bind(orderId).run().catch(() => {});
+      return Response.json({ error: 'Referral tracking is temporarily unavailable. Please try again later.' }, { status: 503 });
+    }
   }
 
   const sessionParams = buildCheckoutSessionParams({

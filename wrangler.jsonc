@@ -18,6 +18,11 @@
     "STRIPE_TAX_CODE": "txcd_10000000",
     "HEARTBADGE_API_BASE": "https://heartbadge.com",
     "HEARTBADGE_RP_ID": "steadwell-shop",
+    "AMBASSADOR_PROGRAM_ENABLED": "false",
+    "AMBASSADOR_APPROVED_SKUS": "cora-th-01,steadwell-sight,steadwell-sound,steadwell-access",
+    "AMBASSADOR_PROMO_RATE_BPS": "2500",
+    "AMBASSADOR_SIGHT_RATE_BPS": "1000",
+    "AMBASSADOR_STANDARD_RATE_BPS": "0",
     "ADMIN_HEARTBADGE_USERS": "tank,mr_a287936f9ccf0ca5f36f87875c564b13"
   },
   "env": {
@@ -38,6 +43,11 @@
         "STRIPE_TAX_CODE": "txcd_10000000",
         "HEARTBADGE_API_BASE": "https://heartbadge.com",
         "HEARTBADGE_RP_ID": "steadwell-shop",
+        "AMBASSADOR_PROGRAM_ENABLED": "false",
+        "AMBASSADOR_APPROVED_SKUS": "cora-th-01,steadwell-sight,steadwell-sound,steadwell-access",
+        "AMBASSADOR_PROMO_RATE_BPS": "2500",
+        "AMBASSADOR_SIGHT_RATE_BPS": "1000",
+        "AMBASSADOR_STANDARD_RATE_BPS": "0",
         "ADMIN_HEARTBADGE_USERS": "tank,mr_a287936f9ccf0ca5f36f87875c564b13"
       }
     }

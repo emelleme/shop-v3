@@ -1,7 +1,8 @@
+import { reconcileInitialAccess, recordAccessRenewal, applyAmbassadorPaymentReview } from '../../_lib/ambassador-access.mjs';
 import { logOrderEvent, upsertCustomerForOrder } from '../../_lib/crm.mjs';
 import { extractSessionDetails, verifyStripeSignature } from '../../_lib/stripe.mjs';
 
-export async function handleStripeWebhook({ request, env, nowSeconds = Math.floor(Date.now() / 1000) }) {
+export async function handleStripeWebhook({ request, env, nowSeconds = Math.floor(Date.now() / 1000), fetchImpl = fetch }) {
   if (!env?.DB) {
     return Response.json({ error: 'Order database is not configured.' }, { status: 503 });
   }
@@ -99,6 +100,10 @@ export async function handleStripeWebhook({ request, env, nowSeconds = Math.floo
           orderId
         )
         .run();
+      if(isPaid && stripeMode==='live' && details.sessionMode==='subscription'){
+        try{await reconcileInitialAccess({env,orderId,session:obj,fetchImpl});}
+        catch(err){console.warn('ambassador_initial_invoice_verification_pending',err.message);}
+      }
       if (isPaid && !wasPaid && row.promo_codes_json) {
         let applied = [];
         try { applied = JSON.parse(row.promo_codes_json || '[]'); } catch {}
@@ -180,11 +185,36 @@ export async function handleStripeWebhook({ request, env, nowSeconds = Math.floo
         .bind(orderId)
         .run();
     }
+  } else if (event.type === 'invoice.payment_succeeded' && stripeMode==='live') {
+    try{orderId=await recordAccessRenewal({env,invoice:obj,fetchImpl});}
+    catch(err){
+      // Stripe retries verification failures instead of silently losing a renewal.
+      console.error('ambassador_renewal_verification_pending',err.message);
+      return Response.json({error:'Renewal verification pending.'},{status:503});
+    }
+  } else if (event.type === 'charge.dispute.created' && stripeMode==='live') {
+    const paymentIntentId=typeof obj.payment_intent==='string'?obj.payment_intent:obj.payment_intent?.id||null;
+    try{orderId=await applyAmbassadorPaymentReview(env.DB,{paymentIntentId,disputed:true});}
+    catch(err){console.error('ambassador_dispute_review_pending',err.message);return Response.json({error:'Dispute review pending.'},{status:503});}
   } else if (event.type === 'charge.refunded') {
     const paymentIntentId = typeof obj.payment_intent === 'string'
       ? obj.payment_intent
       : obj.payment_intent?.id || null;
     if (paymentIntentId) {
+      if(stripeMode==='live'){
+        try{
+          const parentOrder=await applyAmbassadorPaymentReview(env.DB,{
+            paymentIntentId,amountRefunded:Number.isInteger(obj.amount_refunded)?obj.amount_refunded:0,
+          });
+          if(parentOrder)orderId=parentOrder;
+        }catch(err){
+          // Old development databases before the migration have no renewal table.
+          if(!/no such table|unhandled|unsupported|not implemented/i.test(String(err.message))){
+            console.error('ambassador_refund_review_pending',err.message);
+            return Response.json({error:'Renewal refund review pending.'},{status:503});
+          }
+        }
+      }
       const row = await env.DB.prepare(
         `SELECT id FROM orders WHERE stripe_payment_intent_id = ? LIMIT 1`
       )

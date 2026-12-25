@@ -144,13 +144,14 @@ function showApp() {
 }
 
 async function loadAll() {
-  const [overview, ordersData, customersData, promosData, emailsData, messagesData, hbHealth] = await Promise.all([
+  const [overview, ordersData, customersData, promosData, emailsData, messagesData, ambassadorsData, hbHealth] = await Promise.all([
     api('/api/admin/overview'),
     api('/api/admin/orders'),
     api('/api/admin/customers'),
     api('/api/admin/promos'),
     api('/api/admin/emails').catch(() => null),
     api('/api/admin/messages').catch(() => null),
+    api('/api/admin/ambassadors').catch(() => null),
     fetch('/api/heartbadge/health', { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
   ]);
   state = {
@@ -159,6 +160,7 @@ async function loadAll() {
     customers: customersData.customers || [],
     promos: promosData.promos || [],
     emails: emailsData,
+    ambassadors: ambassadorsData,
     messagesInbox: messagesData?.threads || [],
     messagesCounts: messagesData?.counts || { total: 0, awaitingSteadwell: 0, awaitingMember: 0, resolved: 0 },
     hbHealth,
@@ -589,8 +591,16 @@ function renderEmailsTab() {
   </div>`;
 }
 
+const ambassadorLabels={awaiting_payment:'Awaiting payment',on_hold:'On hold',payment_verification:'Verify invoice payment',pending_review:'Pending review',approved:'Approved',paid:'Paid',ineligible:'Ineligible',settlement_review:'Settlement needs review'};
+function renderAmbassadors(){
+  const data=state.ambassadors;
+  if(!data)return '<div class="card empty-card"><strong>Ambassadors unavailable</strong><span class="muted">Apply the ambassador D1 migration and refresh.</span></div>';
+  const p=data.policy;
+  return `<div class="card"><h2>Steadwell Ambassadors</h2><p><span class="pill ${p.enabled?'ok':'test'}">${p.enabled?'Enrollment open':'Enrollment paused'}</span> ${p.enabled?`${esc(p.eligibleProducts.map(x=>x.name+' · '+x.rateBps/100+'%').join(' / '))}`:'Enable after margin and program review.'}</p><p class="muted">Review each sale in Stripe for refunds, disputes and self-referral before approval. Physical delivery and 14 days from payment are required; Access billing invoices are individually verified. “Record paid” only logs an external USD settlement; it does not transfer money.</p></div>
+    ${data.sales.length?`<div class="table-wrap"><table><thead><tr><th>Order</th><th>Ambassador</th><th>Eligible sale</th><th>Commission</th><th>Status</th><th>Review</th></tr></thead><tbody>${data.sales.map(s=>`<tr><td><button type="button" class="btn ghost sm" data-order-id="${esc(s.orderId)}">${esc(s.orderNumber)}</button>${s.kind==='access_renewal'?`<small class="muted" style="display:block">Access renewal · ${esc(new Date(s.periodStart).toLocaleDateString('en-US',{month:'short',year:'numeric',timeZone:'UTC'}))}</small>`:''}</td><td>${esc(formatIdentity(s.handle||s.memberRef))}</td><td>${usd(s.eligibleCents)}</td><td>${usd(s.commissionCents)}${s.lines?.length?s.lines.map(l=>`<small class="muted" style="display:block">${esc(l.name)} · ${l.rateBps/100}% · ${usd(l.commissionCents)}</small>`).join(''):` · ${s.rateBps/100}%`}</td><td>${esc(ambassadorLabels[s.status]||s.status)}${s.settlementRef?`<small class="muted" style="display:block">${esc(s.settlementRef)}</small>`:''}</td><td>${s.status==='payment_verification'?`<button class="btn sm primary" data-ambassador-action="verify_payment" data-sale-id="${esc(s.entryId)}" data-sale-kind="${esc(s.kind)}">Verify payment</button>`:''}${s.status==='pending_review'?`<button class="btn sm primary" data-ambassador-action="approve" data-sale-id="${esc(s.entryId)}" data-sale-kind="${esc(s.kind)}">Approve</button>`:''}${s.status==='approved'?`<button class="btn sm primary" data-ambassador-action="record_paid" data-sale-id="${esc(s.entryId)}" data-sale-kind="${esc(s.kind)}">Record paid</button>`:''}${['pending','approved'].includes(s.reviewState)?` <button class="btn sm ghost" data-ambassador-action="reject" data-sale-id="${esc(s.entryId)}" data-sale-kind="${esc(s.kind)}">Reject</button>`:''}</td></tr>`).join('')}</tbody></table></div>`:'<div class="card empty-card"><strong>No referred orders yet</strong><span class="muted">Live qualifying referral activity will appear here.</span></div>'}`;
+}
 function renderControls() {
-  if (tab === 'readiness' || tab === 'promos' || tab === 'emails') { $('#controls').innerHTML = ''; return; }
+  if (tab === 'readiness' || tab === 'promos' || tab === 'emails' || tab === 'ambassadors') { $('#controls').innerHTML = ''; return; }
   if (tab === 'messages') {
     $('#controls').innerHTML = `<input id="q-input" value="${esc(filters.q)}" placeholder="Search threads by order #, customer, topic, or preview">`;
     return;
@@ -629,6 +639,7 @@ function render() {
   else if (tab === 'messages') $('#content').innerHTML = renderMessagesInbox();
   else if (tab === 'customers') $('#content').innerHTML = renderCustomersTable();
   else if (tab === 'promos') $('#content').innerHTML = renderPromos();
+  else if (tab === 'ambassadors') $('#content').innerHTML = renderAmbassadors();
   else if (tab === 'emails') $('#content').innerHTML = renderEmailsTab();
   else $('#content').innerHTML = renderReadiness();
 }
@@ -1368,6 +1379,22 @@ document.addEventListener('click', (ev) => {
   if (mseg) { messageSegment = mseg.dataset.mseg; render(); return; }
   const t = ev.target.closest('[data-tab]');
   if (t) { tab = t.dataset.tab; render(); return; }
+  const ambAction=ev.target.closest('[data-ambassador-action]');
+  if(ambAction){
+    const action=ambAction.dataset.ambassadorAction;
+    const entryId=ambAction.dataset.saleId,kind=ambAction.dataset.saleKind;
+    let settlementRef='';
+    if(action==='record_paid'){
+      settlementRef=window.prompt('External USD settlement reference (enter only after payment has been sent):')?.trim();
+      if(!settlementRef)return;
+    }
+    const msg=action==='verify_payment'?'Recheck this invoice payment with Stripe?':action==='reject'?'Reject this referral commission?':action==='approve'?'Confirm you checked payment, delivery, refunds, disputes and self-referral. Approve commission?':'Confirm the payout was already completed outside the shop and all checks still pass. Record settlement?';
+    if(!window.confirm(msg))return;
+    ambAction.disabled=true;
+    api('/api/admin/ambassadors',{method:'PATCH',body:JSON.stringify({action,entryId,kind,settlementRef,confirmReviewed:true})})
+      .then(()=>loadAll()).then(()=>toast('Commission review saved.')).catch(e=>{toast(e.message);ambAction.disabled=false;});
+    return;
+  }
   const orderRow = ev.target.closest('[data-order-id]');
   if (orderRow) { openOrder(orderRow.dataset.orderId, { focusThread: orderRow.dataset.focusThread === '1' }).catch((e) => toast(e.message)); return; }
   const custRow = ev.target.closest('[data-customer-id]');

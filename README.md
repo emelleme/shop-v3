@@ -52,7 +52,7 @@ Schema migrations live in `migrations/0001_init.sql`, `migrations/0002_fulfillme
 ### Required secrets (set in Cloudflare Pages dashboard, never in Git)
 
 - `STRIPE_SECRET_KEY` — supports `sk_test_...` for end-to-end verification (uses dynamic `price_data`) and `sk_live_...` for live checkout (uses confirmed Stripe Price IDs in `functions/_lib/catalog.mjs`).
-- `STRIPE_WEBHOOK_SECRET` — signing secret for `/api/stripe/webhook` (`checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired`, `charge.refunded`).
+- `STRIPE_WEBHOOK_SECRET` — signing secret for `/api/stripe/webhook` (`checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired`, `charge.refunded`, `invoice.payment_succeeded`, `charge.dispute.created`).
 - `HEARTBADGE_RP_KEY` — HeartBadge Relying Party key for `/api/rp/heartcode/*` (enables QR Pair, 8-character HeartCodes, and WebAuthn passkeys on `shop.steadwell.solutions`).
 - `HEARTBADGE_SESSION_SECRET` — HMAC secret signing `HttpOnly` HeartBadge session cookies (`__Host-steadwell_hb`).
 - `HEARTBADGE_OIDC_CLIENT_ID` & `HEARTBADGE_OIDC_CLIENT_SECRET` — optional; enables one-click **Continue with HeartBadge** OIDC sign-in.
@@ -76,3 +76,77 @@ Schema migrations live in `migrations/0001_init.sql`, `migrations/0002_fulfillme
 - **HeartBadge sponsorship:** Remains a client-side preview in this release; self-pay Stripe Checkout is live on `steadwell-shop-v3` with `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` configured.
 - **Steadwell Academy:** Free self-guided Open Campus (HeartBadge Wallet Academy, MIT 6.186 MASLab robotics, Starter Playbooks) and live **Workshop ($500)** / **Studio ($1,000)** cohorts are hosted at [`https://steadwell.solutions/start`](https://steadwell.solutions/start) with live Stripe Tax (`txcd_20060045`) and webhook receipts.
 - **Robotics (For Sale Now):** Open-source **RoboParty Roboto 01 (`RP1` starting at $45,000 · `RP1 Pro` starting at $55,000)** with real-time 3D customization (two-tone armor & ROMOMO joint livery, Simple 0-DoF / OLED Screen 2-DoF / VLA Perception 2-DoF heads, 5-finger RP Hands & parallel grippers, Party OS + CoRA/Keystone stacks, 1–5 unit mixed fleet discounts) and three live checkout paths: $2,500/unit Stripe build-slot reservation deposit, full turnkey Stripe Checkout, and D1-backed institutional PO/wire quotations (`/api/robotics/inquiry`).
+
+## Steadwell Ambassadors (staged)
+
+The private HeartBadge member hub (`/#orders`) provides a free referral link and
+commission history; the admin console's **Ambassadors** tab reviews individual
+checkout and renewal entries. These are single-level product-sale commissions,
+not HeartBadge membership commissions. Payouts are manually reviewed and externally
+settled in USD; this store only records completed settlements.
+
+### Confirmed product rates
+
+| Product | Founding rate |
+| --- | ---: |
+| Full-price CoRA TH-01 | 25% |
+| Steadwell Sound Pocket | 25% |
+| Steadwell Sight | 10% |
+| Steadwell Access | 25% for the first 12 billing months |
+| Other explicitly margin-approved retail SKUs | 25% |
+| Robotics | Excluded |
+
+All rates are applied per eligible line item (integer cents, nearest cent), so
+Sight retains its own rate in a mixed cart. Sales tax, shipping, discounted orders,
+test payments, refunded orders, self-referrals, and unapproved products are excluded.
+Access is eligible on a mixed physical/digital cart as well as a standalone
+subscription. Monthly Access pays $1.75 per qualifying $6.99 invoice, up to 12
+payments ($21.00 total); annual Access pays $17.50 on the first eligible $69.99
+invoice only. Twelve months begin at the initial recurring line's billing period;
+no commissions on the second year, prorations, changed subscription items or prices,
+discounted/zero-dollar invoices, or off-platform payments. Rate and eligibility
+are snapshotted on the initial checkout; renewals continue through that customer's
+first year even if new enrollment is paused. Each renewal is keyed by invoice
+and billing period; an additional cap of eleven monthly renewals prevents over-credit.
+
+### Launch and migration
+
+Apply D1 migrations `0009_ambassadors.sql` and
+`0010_ambassador_product_rates_access.sql` in preview and production before
+enabling. Keep enrollment paused until preview testing, terms and external
+payout procedures are verified.
+
+| Variable | Setting |
+| --- | --- |
+| `AMBASSADOR_PROGRAM_ENABLED` | `true` opens enrollment; false/unset by default |
+| `AMBASSADOR_APPROVED_SKUS` | Defaults to four confirmed SKUs: `cora-th-01,steadwell-sight,steadwell-sound,steadwell-access`. Add other margin-approved retail SKUs explicitly; empty disables all |
+| `AMBASSADOR_PROMO_RATE_BPS` | `2500` (25%) |
+| `AMBASSADOR_SIGHT_RATE_BPS` | `1000` (10%) |
+| `AMBASSADOR_STANDARD_RATE_BPS` | Default 0 pauses new attribution after the founding window; configure future approved rate separately |
+
+Founding window: checkout started Dec 25–31, 2026, America/New_York (ends
+2027-01-01 05:00 UTC). A qualifying Access subscription retains its snapshotted
+rate for its first twelve billing months, regardless of later campaign settings.
+Referral codes are opaque; the last valid link in the current tab session applies.
+
+### Stripe and review setup
+
+In the existing Stripe webhook destination add **`invoice.payment_succeeded`**
+and **`charge.dispute.created`**, retaining Checkout and `charge.refunded` events.
+Subscription Checkout uses the signed session's subscription and first invoice
+IDs. Invoice payment reconciliation reads Stripe invoice/payment intent objects
+(and the invoice payments list on newer API versions), verifies a live USD cash
+payment and links the first PaymentIntent for refund handling. Renewals are issued
+only on `subscription_cycle` invoices belonging to the original Access subscription.
+If an initial invoice cannot be verified, its commission stays on hold; use
+**Verify payment** in the admin tab to retry. Failed renewal lookups return 503
+so Stripe can retry; monitor delivery failures in Stripe.
+
+Physical or mixed orders require delivery; Access-only and renewal entries require
+a verified payment, not shipping. All entries require a 14-day payment hold and
+admin review. Refunds and disputes invalidate unpaid commissions; a completed
+settlement is flagged for manual adjustment. Access invoices are rechecked via
+Stripe before approval and recording settlement. Guest buyer identity, chargebacks
+and other unusual payment cases require manual review; no automatic payout is made.
+Test with Stripe test data/preview before enabling live enrollment; the program
+itself only accrues for live-mode orders.
