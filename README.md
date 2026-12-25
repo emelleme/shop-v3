@@ -76,3 +76,41 @@ Schema migrations live in `migrations/0001_init.sql`, `migrations/0002_fulfillme
 - **HeartBadge sponsorship:** Remains a client-side preview in this release; self-pay Stripe Checkout is live on `steadwell-shop-v3` with `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` configured.
 - **Steadwell Academy:** Free self-guided Open Campus (HeartBadge Wallet Academy, MIT 6.186 MASLab robotics, Starter Playbooks) and live **Workshop ($500)** / **Studio ($1,000)** cohorts are hosted at [`https://steadwell.solutions/start`](https://steadwell.solutions/start) with live Stripe Tax (`txcd_20060045`) and webhook receipts.
 - **Robotics (For Sale Now):** Open-source **RoboParty Roboto 01 (`RP1` starting at $45,000 · `RP1 Pro` starting at $55,000)** with real-time 3D customization (two-tone armor & ROMOMO joint livery, Simple 0-DoF / OLED Screen 2-DoF / VLA Perception 2-DoF heads, 5-finger RP Hands & parallel grippers, Party OS + CoRA/Keystone stacks, 1–5 unit mixed fleet discounts) and three live checkout paths: $2,500/unit Stripe build-slot reservation deposit, full turnkey Stripe Checkout, and D1-backed institutional PO/wire quotations (`/api/robotics/inquiry`).
+
+## Steadwell Ambassadors (staged)
+
+The private HeartBadge member hub (`/#orders`) has a referral panel; the admin
+console's **Ambassadors** tab reviews attributed orders. This release records
+commission estimates and manual USD settlement references only. It does not move
+funds, enable automated withdrawals, or change the HeartBadge membership referral
+program.
+
+**Launch gate:** Apply migration `0009_ambassadors.sql` in preview and production.
+Leave enrollment disabled until approved terms, payout procedures and SKU margins
+have been reviewed. Set the following Pages variables only after sign-off:
+
+| Variable | Proposed value / behavior |
+| --- | --- |
+| `AMBASSADOR_PROGRAM_ENABLED` | `true` to open enrollment (unset/off by default) |
+| `AMBASSADOR_APPROVED_SKUS` | Explicit margin-approved subset of `cora-th-01,steadwell-sight,steadwell-sound`; empty means no enrollment |
+| `AMBASSADOR_PROMO_RATE_BPS` | `3500` (35%) proposed, or `2500` (25%); maximum 3500 |
+| `AMBASSADOR_STANDARD_RATE_BPS` | Set `2500` only if approved for January; default 0 pauses new attribution |
+
+Founding rate: checkout created Dec 25–31, 2026 (America/New_York, ends
+2027-01-01 05:00 UTC); payment may complete later. The rate is snapshotted when
+checkout starts. Referral codes are opaque, use last valid link in the current
+browser's tab session, and never expose a HeartBadge identifier. One member per
+order; no commissions on recruitment. Test payments, subscriptions (including
+mixed subscription carts), robot deposits/turnkey sales, discounted orders
+(including discounts applied in Stripe), shipping, taxes, custom lenses and
+accessories are excluded. Any full/partial refund or known self-referral
+invalidates an unpaid commission. If already settled, such an order is flagged
+for manual adjustment. Guest buyer identity and payment disputes must be
+reviewed against Stripe and customer details by an administrator.
+
+To approve, the existing Stripe webhook must confirm live payment, fulfillment
+must show delivered, and at least 14 days must have elapsed since payment. The
+admin must review refunds, disputes and self-referrals before approving and before
+recording an already-completed external payment with an external settlement
+reference. Approval is not a payout. No customer PII is exposed to ambassadors.
+Disable enrollment to stop new attribution while preserving prior activity.
