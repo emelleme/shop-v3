@@ -1,6 +1,7 @@
 import { resolveRoboticsOrderFromBuild } from '../../_lib/catalog.mjs';
 import { logOrderEvent, upsertCustomerForOrder } from '../../_lib/crm.mjs';
 import { readHeartBadgeSession } from '../../_lib/heartbadge.mjs';
+import { sanitizeShippingAddress } from '../../_lib/trellis-thread.mjs';
 
 function makeQuoteNumber() {
   const bytes = new Uint8Array(4);
@@ -30,6 +31,10 @@ export async function handleCreateRoboticsInquiry({ request, env }) {
   const phone = typeof body?.phone === 'string' ? body.phone.trim().slice(0, 40) : '';
   const targetDate = typeof body?.targetDate === 'string' ? body.targetDate.trim().slice(0, 80) : '';
   const notes = typeof body?.notes === 'string' ? body.notes.trim().slice(0, 500) : '';
+  const shippingAddr = body?.shippingAddress ? sanitizeShippingAddress(body.shippingAddress) : null;
+  const shippingName = typeof body?.shippingName === 'string' && body.shippingName.trim()
+    ? body.shippingName.trim().slice(0, 120)
+    : name;
 
   let resolved;
   try {
@@ -75,10 +80,11 @@ export async function handleCreateRoboticsInquiry({ request, env }) {
     await env.DB.prepare(
       `INSERT INTO orders (
         id, order_number, status, stripe_mode, customer_email, customer_name, customer_phone,
+        shipping_name, shipping_address_json, shipping_country,
         build_json, items_json, later_items_json, purpose, purpose_note, currency,
         subtotal_cents, discount_cents, promo_code, promo_codes_json,
         shipping_cents, tax_cents, total_cents, free_shipping_applied
-      ) VALUES (?, ?, 'po_requested', 'invoice', ?, ?, ?, ?, ?, '[]', ?, ?, 'usd', ?, ?, NULL, '[]', 0, 0, ?, 1)`
+      ) VALUES (?, ?, 'po_requested', 'invoice', ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?, 'usd', ?, ?, NULL, '[]', 0, 0, ?, 1)`
     )
       .bind(
         orderId,
@@ -86,6 +92,9 @@ export async function handleCreateRoboticsInquiry({ request, env }) {
         email,
         contactDisplay,
         phone || null,
+        shippingName || null,
+        shippingAddr ? JSON.stringify(shippingAddr) : null,
+        shippingAddr?.country || 'US',
         JSON.stringify(buildPayload),
         JSON.stringify(resolved.items.map(({ key, sku, name: itemName, category, unitAmountCents, quantity }) => ({
           key,

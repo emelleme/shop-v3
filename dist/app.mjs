@@ -605,10 +605,15 @@ function renderMemberOrderCard(o){
     </form>
   </div>`;
 
+  const addrLine=o.hasShippable!==false
+    ? (o.addressComplete
+        ? `<div class="hb-ord-dest">${icon('truck',14)}<span>Ship to: <b>${esc(o.shippingName||'')}</b> · ${esc([addr.city,addr.state,addr.postal_code].filter(Boolean).join(', '))}</span>${o.editable?`<button type="button" class="hb-link-btn" data-hb="open-order-tab" data-id="${esc(o.id)}" data-otab="shipping">Edit</button>`:''}</div>`
+        : `<div class="hb-ord-dest is-missing">${icon('info',14)}<span><b>Shipping address needed</b> before we can print your label</span>${o.editable?`<button type="button" class="hb-link-btn" data-hb="open-order-tab" data-id="${esc(o.id)}" data-otab="shipping">Add address</button>`:''}</div>`)
+    : '';
   const overviewPane=`<div class="hb-pane">
     <ul class="hb-ord-items">${(o.items||[]).map(i=>`<li><span>${esc(i.name)}${i.quantity>1?' × '+i.quantity:''}</span><b>${usd((i.finalUnitAmountCents??i.unitAmountCents??0)*(i.quantity||1))}</b></li>`).join('')}</ul>
     <div class="hb-ord-total"><span>Total (${o.shippingCents?usd(o.shippingCents)+' shipping':'Free shipping'})</span><strong>${usd(o.totalCents)}</strong></div>
-    ${trackHtml}${lensHtml}${accessHtml}${robotHtml}
+    ${addrLine}${trackHtml}${lensHtml}${accessHtml}${robotHtml}
     ${o.editable&&!cancelTag?`<div class="hb-ord-foot-actions"><button type="button" class="hb-link-btn is-danger" data-hb="request-cancel" data-id="${esc(o.id)}">Request hold / cancellation</button></div>`:''}
   </div>`;
 
@@ -625,7 +630,7 @@ function renderMemberOrderCard(o){
     ${editing?tabsHtml+`<div class="hb-ord-edit">${activeTab==='shipping'?shippingPane:activeTab==='messages'?messagesPane:overviewPane}</div>`:overviewPane}
     <div class="hb-ord-actions">
       <button type="button" class="textlink" data-hb="open-order-tab" data-id="${esc(o.id)}" data-otab="overview">${editing&&activeTab==='overview'?'Collapse':'Details'}</button>
-      <button type="button" class="textlink" data-hb="open-order-tab" data-id="${esc(o.id)}" data-otab="shipping">${o.editable?'Edit shipping':'Shipping address'}</button>
+      <button type="button" class="textlink" data-hb="open-order-tab" data-id="${esc(o.id)}" data-otab="shipping">${o.editable?(o.addressComplete?'Edit shipping':'Add shipping address'):'Shipping address'}</button>
       <button type="button" class="textlink" data-hb="open-order-tab" data-id="${esc(o.id)}" data-otab="messages">Messages${msgs.length?` (${msgs.length})`:''}</button>
     </div>
   </article>`;

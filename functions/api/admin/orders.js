@@ -1,4 +1,5 @@
 import { adminHeaders, requireAdmin } from '../../_lib/admin.mjs';
+import { inspectShippingAddress } from '../../_lib/trellis-thread.mjs';
 
 export async function onRequestGet({ request, env }) {
   const denied = await requireAdmin(request, env);
@@ -55,6 +56,10 @@ export async function onRequestGet({ request, env }) {
     try { shippingAddress = row.shipping_address_json ? JSON.parse(row.shipping_address_json) : null; } catch {}
     try { build = row.build_json ? JSON.parse(row.build_json) : null; } catch {}
 
+    const hasShippable = items.some((i) => i.shippable !== false);
+    const shipCheck = inspectShippingAddress(shippingAddress, row.shipping_name || row.customer_name, row.customer_phone);
+    const shippingEditable = !['shipped', 'delivered', 'canceled'].includes(row.fulfillment_status || 'unfulfilled');
+
     const meta = {
       hasSightLens: items.some((i) => i.key === 'sight-lens' || i.sku === 'steadwell-sight-lens'),
       rxMode: build?.sightLens?.rxMode || build?.opticalAgentOrder?.rxMode || null,
@@ -65,6 +70,10 @@ export async function onRequestGet({ request, env }) {
       balanceDueCents: build?.balanceDueCents ?? null,
       hasAccess: Boolean(build?.accessSubscription) || items.some((i) => i.key === 'access' || String(i.sku || '').startsWith('steadwell-access')),
       accessPlan: build?.accessSubscription?.planId || null,
+      hasShippable,
+      addressComplete: shipCheck.complete,
+      missingAddressFields: shipCheck.missingFields,
+      shippingEditable,
       heartbadgeHandle: row.heartbadge_handle || build?.heartbadge?.handle || null,
       heartbadgeMemberRef: row.heartbadge_member_ref || build?.heartbadge?.memberRef || null,
     };

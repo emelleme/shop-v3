@@ -364,7 +364,7 @@ export async function verifyStripeSignature(rawBody, header, secret, { tolerance
 export function extractSessionDetails(session) {
   const shipping = session?.collected_information?.shipping_details || session?.shipping_details || null;
   const customer = session?.customer_details || null;
-  const shippingAddress = shipping?.address || null;
+  const shippingAddress = shipping?.address || customer?.address || null;
   return {
     paymentIntentId: typeof session?.payment_intent === 'string'
       ? session.payment_intent
@@ -375,8 +375,8 @@ export function extractSessionDetails(session) {
     sessionMode: session?.mode || 'payment',
     customerEmail: customer?.email || session?.customer_email || null,
     customerName: customer?.name || null,
-    customerPhone: customer?.phone || null,
-    shippingName: shipping?.name || null,
+    customerPhone: shipping?.phone || customer?.phone || null,
+    shippingName: shipping?.name || customer?.name || null,
     shippingAddressJson: shippingAddress ? JSON.stringify(shippingAddress) : null,
     shippingCountry: shippingAddress?.country || null,
     subtotalCents: Number.isInteger(session?.amount_subtotal) ? session.amount_subtotal : null,

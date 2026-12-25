@@ -1,5 +1,5 @@
 import { readHeartBadgeSession } from '../../_lib/heartbadge.mjs';
-import { listOrderMessages, summarizeOpenLoopState } from '../../_lib/trellis-thread.mjs';
+import { inspectShippingAddress, listOrderMessages, summarizeOpenLoopState } from '../../_lib/trellis-thread.mjs';
 import { sightLensQuote } from '../../../dist/sight-lenses.mjs';
 
 const MEMBER_HEADERS = {
@@ -56,6 +56,8 @@ export function formatMemberOrder(row, events = [], messages = []) {
 
   const fulfillmentStatus = row.fulfillment_status || 'unfulfilled';
   const editable = !['shipped', 'delivered', 'canceled'].includes(fulfillmentStatus);
+  const hasShippable = items.some((i) => i.shippable !== false);
+  const shippingCheck = inspectShippingAddress(shippingAddress, row.shipping_name || row.customer_name, row.customer_phone);
   const customerUpdates = Array.isArray(build?.customerUpdates) ? build.customerUpdates : [];
   const sharedMessages = (messages || []).filter((m) => m.visibility !== 'internal');
   const openLoop = summarizeOpenLoopState(sharedMessages);
@@ -95,6 +97,9 @@ export function formatMemberOrder(row, events = [], messages = []) {
     shippingName: row.shipping_name || row.customer_name || null,
     shippingPhone: row.customer_phone || null,
     shippingAddress,
+    hasShippable,
+    addressComplete: shippingCheck.complete,
+    missingAddressFields: shippingCheck.missingFields,
     trackingCarrier: row.tracking_carrier || null,
     trackingNumber: row.tracking_number || null,
     trackingUrl: row.tracking_url || null,

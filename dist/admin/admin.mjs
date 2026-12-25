@@ -186,6 +186,7 @@ function queueCounts() {
   return {
     all: active.length,
     shipping: active.filter((o) => o.status === 'paid' && !o.meta?.isRobotics && ['unfulfilled', 'processing'].includes(o.fulfillment_status)).length,
+    missing_addr: active.filter((o) => o.meta?.hasShippable !== false && !o.meta?.addressComplete).length,
     optical: active.filter((o) => o.meta?.hasSightLens).length,
     robotics: active.filter((o) => o.meta?.isRobotics || o.status === 'po_requested').length,
     subscriptions: state.orders.filter((o) => o.status === 'paid' && o.meta?.hasAccess).length,
@@ -212,7 +213,7 @@ function renderKpis() {
   const actionParts = [
     `${s.unfulfilledPaid || 0} to ship`,
     `${s.processingOrders || 0} processing`,
-    s.rxAwaitingOrders ? `${s.rxAwaitingOrders} awaiting Rx` : `${s.shippedOrders || 0} shipped`,
+    s.missingAddressOrders ? `${s.missingAddressOrders} missing addr` : s.rxAwaitingOrders ? `${s.rxAwaitingOrders} awaiting Rx` : `${s.shippedOrders || 0} shipped`,
   ];
 
   $('#kpis').innerHTML = `
@@ -253,6 +254,7 @@ function filteredOrders() {
       } else {
         if (!isQueueOrder(o)) return false;
         if (queueSegment === 'shipping' && !(o.status === 'paid' && !o.meta?.isRobotics)) return false;
+        if (queueSegment === 'missing_addr' && !(o.meta?.hasShippable !== false && !o.meta?.addressComplete)) return false;
         if (queueSegment === 'optical' && !o.meta?.hasSightLens) return false;
         if (queueSegment === 'robotics' && !(o.meta?.isRobotics || o.status === 'po_requested')) return false;
       }
@@ -294,6 +296,7 @@ function renderSegments() {
   const defs = [
     ['all', 'All active', qc.all],
     ['shipping', 'Needs shipping', qc.shipping],
+    ['missing_addr', 'Missing address', qc.missing_addr],
     ['optical', 'Optical Rx', qc.optical],
     ['robotics', 'Robotics / PO', qc.robotics],
     ['subscriptions', 'Subscriptions', qc.subscriptions],
@@ -353,9 +356,18 @@ function renderOrdersTable(rows) {
     </div>`;
   }
   return `<div class="table-wrap"><table>
-    <thead><tr><th>Order</th><th>Customer</th><th>Items</th><th>Total</th><th>Payment</th><th>Fulfillment</th><th>Created</th></tr></thead>
+    <thead><tr><th>Order</th><th>Customer</th><th>Ship to</th><th>Items</th><th>Total</th><th>Status</th><th>Created</th></tr></thead>
     <tbody>${rows.map((o) => {
       const m = o.meta || {};
+      const addr = o.shippingAddress;
+      const destLine = addr
+        ? `${esc(o.shipping_name || o.customer_name || '')}<br><span class="muted">${esc([addr.city, addr.state, addr.postal_code].filter(Boolean).join(', '))}</span>`
+        : '';
+      const shipCell = m.hasShippable === false
+        ? '<span class="muted">Digital</span>'
+        : m.addressComplete
+          ? `${destLine}<div class="pill-row"><span class="pill ok">Label ready</span></div>`
+          : `<span class="pill test">Missing address</span>${m.missingAddressFields?.length ? `<br><span class="muted" style="font-size:.73rem">${esc(m.missingAddressFields.join(', '))}</span>` : ''}`;
       const badges = [
         `<span class="pill ${o.stripe_mode === 'live' ? 'paid' : 'test'}">${esc(o.stripe_mode)}</span>`,
         m.hasSightLens ? (m.rxMode === 'send_later' ? '<span class="pill test">Rx awaiting</span>' : '<span class="pill ok">Rx lens</span>') : '',
@@ -366,10 +378,10 @@ function renderOrdersTable(rows) {
       return `<tr class="clickable" data-order-id="${esc(o.id)}">
         <td><strong class="mono">${esc(o.order_number)}</strong><div class="pill-row">${badges}</div></td>
         <td><strong>${esc(o.customer_name || o.shipping_name || 'Guest')}</strong><br><span class="muted">${esc(o.customer_email || '—')}</span>${hbLine}</td>
+        <td>${shipCell}</td>
         <td>${(o.items || []).map((i) => `${esc(i.name)}${(i.quantity || 1) > 1 ? ` <strong>× ${i.quantity}</strong>` : ''}`).join('<br>')}</td>
         <td><strong>${usd(o.total_cents)}</strong>${m.balanceDueCents > 0 ? `<br><span class="muted">bal ${usd(m.balanceDueCents)}</span>` : `<br><span class="muted">tax ${usd(o.tax_cents)}</span>`}${o.promo_code ? `<br><span class="pill ok" style="margin-top:2px">${esc(o.promo_code)}</span>` : ''}</td>
-        <td><span class="pill ${esc(o.status)}">${esc(o.status.replace('_', ' '))}</span></td>
-        <td><span class="pill ${esc(o.fulfillment_status)}">${esc(o.fulfillment_status)}</span>${o.tracking_number ? `<br><span class="mono muted">${esc(o.tracking_number)}</span>` : ''}</td>
+        <td><div class="pill-row" style="margin-top:0"><span class="pill ${esc(o.status)}">${esc(o.status.replace('_', ' '))}</span><span class="pill ${esc(o.fulfillment_status)}">${esc(o.fulfillment_status)}</span></div>${o.tracking_number ? `<span class="mono muted" style="font-size:.75rem">${esc(o.tracking_number)}</span>` : ''}</td>
         <td class="muted">${fmtDate(o.created_at)}</td>
       </tr>`;
     }).join('')}</tbody>
@@ -840,9 +852,15 @@ async function openOrder(id, { focusThread = false } = {}) {
         <strong>Customer</strong>
         <p class="muted" style="margin:0">${esc(order.customer_name || 'Guest')}<br>${order.customer_email ? `<a href="mailto:${esc(order.customer_email)}" style="color:var(--green)">${esc(order.customer_email)}</a>` : '—'}<br>${esc(order.customer_phone || 'No phone')}</p>
         ${order.customer_id ? `<button type="button" class="btn ghost sm" style="width:fit-content" id="jump-customer">Open customer CRM →</button>` : ''}
-        <strong style="margin-top:6px">Shipping address</strong>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px">
+          <strong>Shipping address</strong>
+          <span class="pill ${order.shippingCheck?.complete ? 'ok' : 'test'}">${order.shippingCheck?.complete ? 'Label ready' : 'Missing details'}</span>
+        </div>
         <div class="addr" id="ship-addr">${esc(addrText)}</div>
-        <button type="button" class="btn ghost sm" style="width:fit-content" id="copy-addr">Copy address</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button type="button" class="btn ghost sm" id="copy-addr">Copy address</button>
+          <button type="button" class="btn ghost sm" id="copy-label-json">Copy Label JSON</button>
+        </div>
       </div>
       <div style="display:grid;gap:8px;align-content:start">
         <strong>Order items</strong>
@@ -898,8 +916,9 @@ async function openOrder(id, { focusThread = false } = {}) {
       <label>Internal notes
         <textarea name="internalNotes" rows="2" placeholder="Serial numbers, packing notes, follow-ups">${esc(order.internal_notes || '')}</textarea>
       </label>
-      <details class="ship-editor">
-        <summary>Edit shipping recipient &amp; address</summary>
+      ${order.shippingEditable !== false
+        ? `<details class="ship-editor" ${order.shippingCheck?.complete ? '' : 'open'}>
+        <summary>Edit shipping recipient &amp; address (unlocked until shipped)</summary>
         <div class="form-row">
           <label>Recipient name
             <input name="shippingName" value="${esc(order.shipping_name || order.customer_name || '')}" placeholder="Full name">
@@ -930,7 +949,8 @@ async function openOrder(id, { focusThread = false } = {}) {
             <input name="shipCountry" maxlength="2" value="${esc(addr.country || order.shipping_country || 'US')}" placeholder="US" style="text-transform:uppercase">
           </label>
         </div>
-      </details>
+      </details>`
+        : `<div class="hb-notice"><strong>Shipping address locked</strong> — order is already marked <span class="mono">${esc(order.fulfillment_status)}</span>. Tracking and internal notes can still be updated above.</div>`}
       ${order.customer_email ? `<label class="check-row"><input type="checkbox" name="sendTrackingEmail" id="f-send-email">Send tracking email from ${esc(fromEmail)} when status is “shipped”${emailConfigured ? '' : ' (preview mode)'}</label>` : ''}
       <button type="submit" class="btn primary wide">Save shipping &amp; fulfillment update</button>
     </form>
@@ -946,6 +966,26 @@ async function openOrder(id, { focusThread = false } = {}) {
   $('#drawer').showModal();
   $('#close-drawer').onclick = () => $('#drawer').close();
   $('#copy-addr').onclick = () => navigator.clipboard?.writeText(addrText).then(() => toast('Shipping address copied.'));
+  const copyLabelBtn = $('#copy-label-json');
+  if (copyLabelBtn) {
+    copyLabelBtn.onclick = () => {
+      const payload = order.shippingLabel || {
+        orderNumber: order.order_number,
+        to_address: {
+          name: order.shipping_name || order.customer_name || '',
+          street1: addr.line1 || '',
+          street2: addr.line2 || '',
+          city: addr.city || '',
+          state: addr.state || '',
+          zip: addr.postal_code || '',
+          country: addr.country || order.shipping_country || 'US',
+          phone: order.customer_phone || '',
+          email: order.customer_email || '',
+        },
+      };
+      navigator.clipboard?.writeText(JSON.stringify(payload, null, 2)).then(() => toast('Label-ready shipping JSON copied.'));
+    };
+  }
   const jumpBtn = $('#jump-customer');
   if (jumpBtn) jumpBtn.onclick = () => openCustomer(order.customer_id);
   const copyLensBtn = $('#copy-lens-json');
@@ -1000,19 +1040,22 @@ async function openOrder(id, { focusThread = false } = {}) {
         trackingNumber: raw.trackingNumber,
         trackingUrl: raw.trackingUrl,
         internalNotes: raw.internalNotes,
-        shippingName: raw.shippingName,
-        customerPhone: raw.customerPhone,
         sendTrackingEmail: Boolean($('#f-send-email')?.checked),
       };
-      if (raw.shipLine1 && raw.shipCity && raw.shipPostal) {
-        body.shippingAddress = {
-          line1: raw.shipLine1,
-          line2: raw.shipLine2 || '',
-          city: raw.shipCity,
-          state: raw.shipState || '',
-          postal_code: raw.shipPostal,
-          country: (raw.shipCountry || 'US').toUpperCase(),
-        };
+      if (order.shippingEditable !== false) {
+        body.shippingName = raw.shippingName;
+        body.customerPhone = raw.customerPhone;
+        const anyAddr = Boolean((raw.shipLine1 || '').trim() || (raw.shipCity || '').trim() || (raw.shipPostal || '').trim());
+        if (anyAddr) {
+          body.shippingAddress = {
+            line1: raw.shipLine1 || '',
+            line2: raw.shipLine2 || '',
+            city: raw.shipCity || '',
+            state: raw.shipState || '',
+            postal_code: raw.shipPostal || '',
+            country: (raw.shipCountry || 'US').toUpperCase(),
+          };
+        }
       }
       const updated = await api(`/api/admin/orders/${encodeURIComponent(order.id)}`, {
         method: 'PATCH',
@@ -1145,12 +1188,15 @@ function exportCsv() {
   const cols = [
     'order_number', 'stripe_mode', 'status', 'fulfillment_status', 'payment_plan',
     'customer_name', 'customer_email', 'customer_phone', 'heartbadge_handle',
-    'items', 'has_optical_rx', 'purpose', 'promo_code',
+    'shipping_name', 'shipping_phone', 'shipping_line1', 'shipping_line2',
+    'shipping_city', 'shipping_state', 'shipping_postal_code', 'shipping_country', 'address_complete',
+    'package_contents', 'has_optical_rx', 'purpose', 'promo_code',
     'subtotal_usd', 'discount_usd', 'shipping_usd', 'tax_usd', 'total_usd',
     'tracking_carrier', 'tracking_number', 'tracking_url', 'created_at',
   ];
   const lines = [cols.join(',')];
   for (const o of rows) {
+    const a = o.shippingAddress || {};
     lines.push([
       o.order_number,
       o.stripe_mode,
@@ -1161,6 +1207,15 @@ function exportCsv() {
       o.customer_email || '',
       o.customer_phone || '',
       o.meta?.heartbadgeHandle || '',
+      o.shipping_name || o.customer_name || '',
+      o.customer_phone || '',
+      a.line1 || '',
+      a.line2 || '',
+      a.city || '',
+      a.state || '',
+      a.postal_code || '',
+      a.country || o.shipping_country || '',
+      o.meta?.hasShippable === false ? 'digital' : (o.meta?.addressComplete ? 'yes' : 'missing'),
       (o.items || []).map((i) => `${i.name} x${i.quantity || 1}`).join('; '),
       o.meta?.hasSightLens ? (o.meta?.rxMode || 'yes') : 'no',
       o.purpose || '',

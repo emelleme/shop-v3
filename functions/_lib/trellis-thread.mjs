@@ -42,14 +42,57 @@ export function sanitizeLoopStatus(raw, fallback = 'none') {
 
 export function sanitizeShippingAddress(raw) {
   if (!raw || typeof raw !== 'object') return null;
-  const line1 = String(raw.line1 || '').trim().slice(0, 140);
-  const line2 = String(raw.line2 || '').trim().slice(0, 140);
-  const city = String(raw.city || '').trim().slice(0, 80);
-  const state = String(raw.state || '').trim().slice(0, 40);
-  const postal_code = String(raw.postal_code || raw.postalCode || '').trim().slice(0, 24);
-  const country = String(raw.country || 'US').trim().toUpperCase().slice(0, 2) || 'US';
+  const clean = (v, max) => String(v || '').replace(/\s+/g, ' ').trim().slice(0, max);
+  const line1 = clean(raw.line1, 140);
+  const line2 = clean(raw.line2, 140);
+  const city = clean(raw.city, 80);
+  const country = clean(raw.country || 'US', 2).toUpperCase() || 'US';
+  const rawState = clean(raw.state, 40);
+  const state = country === 'US' && rawState.length === 2 ? rawState.toUpperCase() : rawState;
+  const postal_code = clean(raw.postal_code || raw.postalCode, 24).toUpperCase();
   if (!line1 || !city || !postal_code) return null;
   return { line1, ...(line2 ? { line2 } : {}), city, state, postal_code, country };
+}
+
+export function inspectShippingAddress(addr, name = '', phone = '') {
+  const missing = [];
+  if (!String(name || '').trim()) missing.push('name');
+  if (!String(addr?.line1 || '').trim()) missing.push('street');
+  if (!String(addr?.city || '').trim()) missing.push('city');
+  const country = String(addr?.country || 'US').trim().toUpperCase() || 'US';
+  if (country === 'US' && !String(addr?.state || '').trim()) missing.push('state');
+  if (!String(addr?.postal_code || '').trim()) missing.push('postal_code');
+  return {
+    complete: missing.length === 0,
+    missingFields: missing,
+    formatted: formatShippingAddressLines(addr, name),
+    country,
+    hasPhone: Boolean(String(phone || '').trim()),
+  };
+}
+
+export function buildShippingLabelPayload(order, addr) {
+  return {
+    orderNumber: order.order_number,
+    to_address: {
+      name: order.shipping_name || order.customer_name || '',
+      street1: addr?.line1 || '',
+      street2: addr?.line2 || '',
+      city: addr?.city || '',
+      state: addr?.state || '',
+      zip: addr?.postal_code || '',
+      country: addr?.country || order.shipping_country || 'US',
+      phone: order.customer_phone || '',
+      email: order.customer_email || '',
+    },
+    items: (order.items || []).map((i) => ({
+      sku: i.sku || i.key || '',
+      name: i.name || '',
+      quantity: i.quantity || 1,
+    })),
+    carrier: order.tracking_carrier || null,
+    trackingNumber: order.tracking_number || null,
+  };
 }
 
 export function formatShippingAddressLines(addr, name = '') {

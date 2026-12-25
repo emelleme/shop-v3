@@ -6,6 +6,7 @@ import {
   computeShippingQuote,
   computeStripeSignature,
   encodeStripeForm,
+  extractSessionDetails,
   isFreeShippingActive,
   resolveAllowedOrigin,
   resolveShippingPolicy,
@@ -27,6 +28,7 @@ import { handleClaimMemberOrder } from './functions/api/member/orders/claim.js';
 import { handleUpdateMemberOrder } from './functions/api/member/orders/[id].js';
 import { handleMemberOrderMessagesGet, handleMemberOrderMessagesPost } from './functions/api/member/orders/[id]/messages.js';
 import { handleGetCoraMemberContext } from './functions/api/member/cora-context.js';
+import { buildShippingLabelPayload, inspectShippingAddress, sanitizeShippingAddress } from './functions/_lib/trellis-thread.mjs';
 import { onRequestGet as handleAdminOverview } from './functions/api/admin/overview.js';
 import { onRequestGet as handleAdminOrders } from './functions/api/admin/orders.js';
 import { onRequestPatch as handleAdminOrderPatch } from './functions/api/admin/orders/[id].js';
@@ -265,10 +267,10 @@ function createMockDb() {
               row.stripe_payment_intent_id = piId || row.stripe_payment_intent_id;
               row.customer_email = email || row.customer_email;
               row.customer_name = name || row.customer_name;
-              row.customer_phone = phone || row.customer_phone;
-              row.shipping_name = shipName || row.shipping_name;
-              row.shipping_address_json = shipAddr || row.shipping_address_json;
-              row.shipping_country = shipCountry || row.shipping_country;
+              row.customer_phone = row.customer_phone || phone;
+              row.shipping_name = row.shipping_name || shipName;
+              row.shipping_address_json = row.shipping_address_json || shipAddr;
+              row.shipping_country = row.shipping_country || shipCountry;
               if (discountCheck > 0) row.discount_cents = discountVal;
               row.shipping_cents = shipCents;
               row.tax_cents = taxCents;
@@ -1554,4 +1556,146 @@ test('Trellis order threads, shipping edits, no-reply emails, visibility boundar
   });
   const bobCora = (await bobCoraRes.json()).context;
   assert.equal(bobCora.metrics.matterCount, 0);
+});
+
+test('Shipping address capture, normalization, webhook preservation, and shipped lock work for both admin and member', async () => {
+  // 1) extractSessionDetails falls back to customer_details.address and captures shipping.phone
+  const details = extractSessionDetails({
+    mode: 'subscription',
+    customer_details: {
+      email: 'wallet@example.com',
+      name: 'Sam Wallet',
+      address: { line1: '500 Oak St', city: 'Denver', state: 'CO', postal_code: '80202', country: 'US' },
+    },
+    shipping_details: { phone: '303-555-0144' },
+  });
+  assert.equal(details.shippingName, 'Sam Wallet');
+  assert.equal(details.customerPhone, '303-555-0144');
+  assert.equal(JSON.parse(details.shippingAddressJson).city, 'Denver');
+
+  // 2) sanitizeShippingAddress uppercases US state/postal & inspectShippingAddress / label JSON
+  const cleanAddr = sanitizeShippingAddress({ line1: ' 12  Elm Rd ', city: 'Austin', state: 'tx', postal_code: '78701 ', country: 'us' });
+  assert.deepEqual(cleanAddr, { line1: '12 Elm Rd', city: 'Austin', state: 'TX', postal_code: '78701', country: 'US' });
+  assert.equal(inspectShippingAddress(cleanAddr, 'Sam', '512-555-0100').complete, true);
+  assert.equal(inspectShippingAddress({ line1: '12 Elm Rd' }, '', '').complete, false);
+  const label = buildShippingLabelPayload({ order_number: 'SW-2026-LBL1', shipping_name: 'Sam', customer_phone: '512-555-0100', customer_email: 'sam@example.com', items: [{ sku: 'steadwell-sight', name: 'Sight', quantity: 1 }] }, cleanAddr);
+  assert.equal(label.to_address.zip, '78701');
+  assert.equal(label.to_address.state, 'TX');
+
+  // 3) Admin can edit shipping address before shipped, gets 409 after shipped (tracking still editable)
+  const db = createMockDb();
+  const env = { DB: db, HEARTBADGE_SESSION_SECRET: 'ship-lock-test-secret-32chars-ok', ADMIN_HEARTBADGE_USERS: 'tank,mr_admin_tank' };
+  const origin = 'https://shop.steadwell.solutions';
+  const [, rawCookie] = await mintHeartCodeSessionCookie(new Request(origin), env, {
+    sessionToken: 'hcs_admin_ship',
+    memberRef: 'mr_admin_tank',
+    displayId: 'HB-F-000000016-IND-ST-I',
+    badgeTier: 'full',
+    founder: false,
+    expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+  });
+  const adminCookie = rawCookie.split(';')[0];
+
+  db.orders.set('ord-ship', {
+    id: 'ord-ship',
+    order_number: 'SW-2026-SHIP1',
+    status: 'paid',
+    fulfillment_status: 'unfulfilled',
+    stripe_mode: 'live',
+    stripe_session_id: 'cs_live_ship_1',
+    customer_email: 'sam@example.com',
+    customer_name: 'Sam',
+    shipping_name: 'Sam',
+    customer_phone: '512-555-0100',
+    shipping_address_json: JSON.stringify(cleanAddr),
+    shipping_country: 'US',
+    items_json: JSON.stringify([{ key: 'sound', name: 'Sound Pocket', quantity: 1, unitAmountCents: 29900, shippable: true }]),
+    later_items_json: '[]',
+    build_json: '{}',
+    subtotal_cents: 29900,
+    discount_cents: 0,
+    shipping_cents: 0,
+    tax_cents: 2000,
+    total_cents: 31900,
+    amount_refunded_cents: 0,
+    created_at: '2026-12-25T14:00:00Z',
+  });
+
+  // Update address while unfulfilled + mark shipped in same request -> succeeds
+  const preShip = await handleAdminOrderPatch({
+    request: new Request(`${origin}/api/admin/orders/ord-ship`, {
+      method: 'PATCH',
+      headers: { Cookie: adminCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fulfillmentStatus: 'shipped',
+        shippingAddress: { line1: '77 Final Ave', city: 'Austin', state: 'TX', postal_code: '78702', country: 'US' },
+        trackingCarrier: 'UPS',
+        trackingNumber: '1Z001',
+      }),
+    }),
+    env,
+    params: { id: 'ord-ship' },
+  });
+  assert.equal(preShip.status, 200);
+  const preShipJson = await preShip.json();
+  assert.equal(preShipJson.order.shippingAddress.line1, '77 Final Ave');
+  assert.equal(preShipJson.order.shippingEditable, false);
+
+  // Attempting to edit address AFTER marked shipped -> 409 Conflict
+  const postShipAddr = await handleAdminOrderPatch({
+    request: new Request(`${origin}/api/admin/orders/ord-ship`, {
+      method: 'PATCH',
+      headers: { Cookie: adminCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        shippingAddress: { line1: '99 Wrong Ave', city: 'Austin', state: 'TX', postal_code: '78703', country: 'US' },
+      }),
+    }),
+    env,
+    params: { id: 'ord-ship' },
+  });
+  assert.equal(postShipAddr.status, 409);
+
+  // Tracking number can still be updated post-shipment
+  const postShipTrack = await handleAdminOrderPatch({
+    request: new Request(`${origin}/api/admin/orders/ord-ship`, {
+      method: 'PATCH',
+      headers: { Cookie: adminCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ trackingNumber: '1Z002-CORRECTED' }),
+    }),
+    env,
+    params: { id: 'ord-ship' },
+  });
+  assert.equal(postShipTrack.status, 200);
+  assert.equal((await postShipTrack.json()).order.tracking_number, '1Z002-CORRECTED');
+
+  // Webhook retry does NOT overwrite the edited address
+  const whPayload = JSON.stringify({
+    id: 'evt_retry_ship_1',
+    type: 'checkout.session.async_payment_succeeded',
+    livemode: true,
+    data: {
+      object: {
+        id: 'cs_live_ship_1',
+        payment_status: 'paid',
+        mode: 'payment',
+        customer_details: { email: 'sam@example.com', name: 'Sam' },
+        shipping_details: { name: 'Sam Old', address: { line1: '12 Old St', city: 'Austin', state: 'TX', postal_code: '78701', country: 'US' } },
+        total_details: { amount_shipping: 0, amount_tax: 2000, amount_discount: 0 },
+        amount_total: 31900,
+      },
+    },
+  });
+  const ts = Math.floor(Date.now() / 1000);
+  const sig = await computeStripeSignature('whsec_test_ship', ts, whPayload);
+  const whRes = await handleStripeWebhook({
+    request: new Request(`${origin}/api/stripe/webhook`, {
+      method: 'POST',
+      headers: { 'stripe-signature': `t=${ts},v1=${sig}` },
+      body: whPayload,
+    }),
+    env: { ...env, STRIPE_WEBHOOK_SECRET: 'whsec_test_ship' },
+    nowSeconds: ts,
+  });
+  assert.equal(whRes.status, 200);
+  assert.equal(JSON.parse(db.orders.get('ord-ship').shipping_address_json).line1, '77 Final Ave');
 });

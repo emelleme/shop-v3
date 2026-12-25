@@ -2,7 +2,9 @@ import { adminHeaders, getAdminActor, requireAdmin } from '../../../_lib/admin.m
 import { FULFILLMENT_STATUSES, logOrderEvent, sanitizeTrackingUrl } from '../../../_lib/crm.mjs';
 import { sendSteadwellEmail } from '../../../_lib/email-templates.mjs';
 import {
+  buildShippingLabelPayload,
   formatShippingAddressLines,
+  inspectShippingAddress,
   listOrderMessages,
   sanitizeShippingAddress,
   summarizeOpenLoopState,
@@ -40,10 +42,13 @@ export async function onRequestGet({ request, env, params }) {
 
   const messages = await listOrderMessages(env.DB, row.id, { includeInternal: true });
   const openLoop = summarizeOpenLoopState(messages);
+  const shippingEditable = !['shipped', 'delivered', 'canceled'].includes(row.fulfillment_status || 'unfulfilled');
+  const shippingCheck = inspectShippingAddress(shippingAddress, row.shipping_name || row.customer_name, row.customer_phone);
+  const shippingLabel = buildShippingLabelPayload({ ...row, items }, shippingAddress);
 
   return Response.json(
     {
-      order: { ...row, items, laterItems, shippingAddress, build },
+      order: { ...row, items, laterItems, shippingAddress, build, shippingEditable, shippingCheck, shippingLabel },
       events: eventsRes.results || [],
       messages,
       openLoop,
@@ -122,6 +127,14 @@ export async function onRequestPatch({ request, env, params }) {
       nextShippingCountry = cleanAddr ? cleanAddr.country : row.shipping_country;
       shippingDetailsChanged = true;
     }
+  }
+
+  const wasShippedOrClosed = ['shipped', 'delivered', 'canceled'].includes(row.fulfillment_status || 'unfulfilled');
+  if (shippingDetailsChanged && wasShippedOrClosed) {
+    return Response.json(
+      { error: `Shipping address is locked because this order is already ${row.fulfillment_status}.` },
+      { status: 409, headers: adminHeaders() }
+    );
   }
 
   await env.DB.prepare(

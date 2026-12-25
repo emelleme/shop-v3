@@ -3,14 +3,14 @@ import { DEFAULT_TAX_CODE } from '../../_lib/catalog.mjs';
 import { resolveEmailProviderStatus } from '../../_lib/email-templates.mjs';
 import { deriveCookieSecret, getHeartBadgeConfig } from '../../_lib/heartbadge.mjs';
 import { parseAllowedCountries, resolveShippingPolicy, stripeModeFromKey } from '../../_lib/stripe.mjs';
-import { listOpenMessageThreads } from '../../_lib/trellis-thread.mjs';
+import { listOpenMessageThreads, inspectShippingAddress } from '../../_lib/trellis-thread.mjs';
 
 export async function onRequestGet({ request, env }) {
   const denied = await requireAdmin(request, env);
   if (denied) return denied;
 
   const ordersRes = await env.DB.prepare(
-    `SELECT status, fulfillment_status, stripe_mode, total_cents, tax_cents, shipping_cents, amount_refunded_cents, items_json, build_json
+    `SELECT status, fulfillment_status, stripe_mode, shipping_name, customer_name, customer_phone, shipping_address_json, total_cents, tax_cents, shipping_cents, amount_refunded_cents, items_json, build_json
      FROM orders`
   ).all();
   const rows = ordersRes.results || [];
@@ -27,6 +27,7 @@ export async function onRequestGet({ request, env }) {
     deliveredOrders: 0,
     refundedOrders: 0,
     rxAwaitingOrders: 0,
+    missingAddressOrders: 0,
     opticalOrders: 0,
     roboticsOrders: 0,
     accessOrders: 0,
@@ -47,12 +48,20 @@ export async function onRequestGet({ request, env }) {
     const hasAccess = Boolean(build?.accessSubscription) || items.some((i) => i.key === 'access' || String(i.sku || '').startsWith('steadwell-access'));
     const rxMode = build?.sightLens?.rxMode || build?.opticalAgentOrder?.rxMode || '';
 
+    const hasShippable = items.some((i) => i.shippable !== false);
+    let shippingAddress = null;
+    try { shippingAddress = r.shipping_address_json ? JSON.parse(r.shipping_address_json) : null; } catch {}
+    const shipCheck = inspectShippingAddress(shippingAddress, r.shipping_name || r.customer_name, r.customer_phone);
+
     if (r.status === 'paid') {
       summary.paidOrders += 1;
       summary.revenueCents += Math.max(0, (r.total_cents || 0) - (r.amount_refunded_cents || 0));
       summary.taxCents += r.tax_cents || 0;
       summary.shippingCents += r.shipping_cents || 0;
       if (r.fulfillment_status === 'unfulfilled') summary.unfulfilledPaid += 1;
+      if (hasShippable && ['unfulfilled', 'processing'].includes(r.fulfillment_status) && !shipCheck.complete) {
+        summary.missingAddressOrders += 1;
+      }
       if (hasLens) {
         summary.opticalOrders += 1;
         if (rxMode === 'send_later' && ['unfulfilled', 'processing'].includes(r.fulfillment_status)) {
