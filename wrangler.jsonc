@@ -18,7 +18,7 @@
     "STRIPE_TAX_CODE": "txcd_10000000",
     "HEARTBADGE_API_BASE": "https://heartbadge.com",
     "HEARTBADGE_RP_ID": "steadwell-shop",
-    "ADMIN_HEARTBADGE_USERS": "tank"
+    "ADMIN_HEARTBADGE_USERS": "tank,mr_a287936f9ccf0ca5f36f87875c564b13"
   },
   "env": {
     "preview": {
@@ -38,7 +38,7 @@
         "STRIPE_TAX_CODE": "txcd_10000000",
         "HEARTBADGE_API_BASE": "https://heartbadge.com",
         "HEARTBADGE_RP_ID": "steadwell-shop",
-        "ADMIN_HEARTBADGE_USERS": "tank"
+        "ADMIN_HEARTBADGE_USERS": "tank,mr_a287936f9ccf0ca5f36f87875c564b13"
       }
     }
   }
