@@ -557,7 +557,11 @@ function renderMemberOrderCard(o){
             <label class="hb-label">Postal code<input name="postal_code" class="hb-text-input" value="${esc(addr.postal_code||'')}" required placeholder="78701"></label>
             <label class="hb-label">Country<input name="country" class="hb-text-input" maxlength="2" value="${esc(addr.country||'US')}" placeholder="US" style="text-transform:uppercase"></label>
           </div>
-          <button type="submit" class="hb-btn hb-btn-dark">Save shipping details</button>
+          <div class="hb-verify-row">
+            <button type="button" class="hb-btn hb-btn-secondary" data-hb="verify-shipping" data-id="${esc(o.id)}">Verify address</button>
+            <button type="submit" class="hb-btn hb-btn-dark">Save shipping details</button>
+          </div>
+          <div class="hb-verify-out" id="hb-verify-${esc(o.id)}" hidden></div>
         </form>`
       : `<div class="hb-ship-locked"><strong>Shipping locked (${esc(o.fulfillmentStatus)})</strong><pre>${esc(addrFormatted||'No shipping address on file')}</pre><p class="hb-hint">This shipment has left our bench. Send a message in the Messages tab if you need carrier help.</p></div>`}
     ${o.sightLensSummary?.needsRx&&o.editable?`<div class="hb-rx-attach">
@@ -967,6 +971,8 @@ function handle(act,v,b){
   }
 }
 document.addEventListener('click',e=>{
+  const sugBtn=e.target.closest('[data-hb-suggest-city]');
+  if(sugBtn){const f=sugBtn.closest('form');if(f){f.city.value=sugBtn.dataset.hbSuggestCity;f.state.value=sugBtn.dataset.hbSuggestState;sugBtn.closest('.hb-verify-out').hidden=true;}return;}
   const copyBtn=e.target.closest('[data-hb-copy]');
   if(copyBtn){navigator.clipboard?.writeText(copyBtn.dataset.hbCopy).then(()=>toast('Tracking number copied.'));return;}
   const hb=e.target.closest('button[data-hb]');
@@ -985,6 +991,24 @@ document.addEventListener('click',e=>{
       const id=hb.dataset.id,ot=hb.dataset.otab||'overview';
       if(memberEditOrderId===id&&memberOrderTab===ot){memberEditOrderId='';}else{memberEditOrderId=id;memberOrderTab=ot;}
       memberOrderMsg='';paintHeartBadgeHub();
+    }
+    else if(act==='verify-shipping'){
+      const form=hb.closest('form');
+      const out=$(`#hb-verify-${hb.dataset.id}`);
+      if(!form||!out)return;
+      const fd=new FormData(form);
+      hb.disabled=true;hb.textContent='Checking…';
+      fetch('/api/shipping/verify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+        shippingName:String(fd.get('shippingName')||'').trim(),
+        shippingAddress:{line1:String(fd.get('line1')||'').trim(),line2:String(fd.get('line2')||'').trim(),city:String(fd.get('city')||'').trim(),state:String(fd.get('state')||'').trim(),postal_code:String(fd.get('postal_code')||'').trim(),country:String(fd.get('country')||'US').trim().toUpperCase()},
+      })}).then(r=>r.json()).then(v=>{
+        if(v.normalized){form.line1.value=v.normalized.line1;form.line2.value=v.normalized.line2||'';form.city.value=v.normalized.city;form.state.value=v.normalized.state;form.postal_code.value=v.normalized.postal_code;form.country.value=v.normalized.country;}
+        const notes=[...(v.errors||[]),...(v.warnings||[])];
+        out.className=`hb-verify-out ${!v.ok?'hb-alert is-err':v.verified&&!notes.length?'hb-alert is-ok':'hb-notice'}`;
+        out.innerHTML=(!v.ok||notes.length?notes.map(n=>`<div>• ${esc(n)}</div>`).join(''):`Verified: ${esc(v.normalized?.city||'')}, ${esc(v.normalized?.state||'')} ${esc(v.normalized?.postal_code||'')}`)
+          +(v.suggested?`<button type="button" class="hb-link-btn" style="margin-top:4px" data-hb-suggest-city="${esc(v.suggested.city)}" data-hb-suggest-state="${esc(v.suggested.state)}">Use ${esc(v.suggested.city)}, ${esc(v.suggested.state)}</button>`:'');
+        out.hidden=false;
+      }).catch(()=>{out.className='hb-verify-out hb-notice';out.textContent='Could not verify right now — you can still save.';out.hidden=false;}).finally(()=>{hb.disabled=false;hb.textContent='Verify address';});
     }
     else if(act==='open-prompt-studio'){close();robots.openCustom();}
     else if(act==='request-cancel'){

@@ -8,6 +8,7 @@ import {
   listOrderMessages,
   sanitizeShippingAddress,
   summarizeOpenLoopState,
+  validateShippingAddressFormat,
 } from '../../../_lib/trellis-thread.mjs';
 
 function formatAddrText(addr, name) {
@@ -120,6 +121,12 @@ export async function onRequestPatch({ request, env, params }) {
     const cleanAddr = sanitizeShippingAddress(body.shippingAddress);
     if (body.shippingAddress && !cleanAddr) {
       return Response.json({ error: 'Shipping address requires street line 1, city, and postal code.' }, { status: 400, headers: adminHeaders() });
+    }
+    if (cleanAddr) {
+      const fmtCheck = validateShippingAddressFormat(cleanAddr, body.shippingName ?? row.shipping_name ?? row.customer_name);
+      if (!fmtCheck.ok) {
+        return Response.json({ error: fmtCheck.errors[0] }, { status: 400, headers: adminHeaders() });
+      }
     }
     const serialized = cleanAddr ? JSON.stringify(cleanAddr) : null;
     if (serialized !== row.shipping_address_json) {

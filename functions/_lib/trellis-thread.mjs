@@ -71,6 +71,52 @@ export function inspectShippingAddress(addr, name = '', phone = '') {
   };
 }
 
+export const US_STATES = new Set([
+  'AL', 'AK', 'AZ', 'AR', 'CA', 'CO', 'CT', 'DE', 'DC', 'FL', 'GA', 'HI', 'ID', 'IL', 'IN', 'IA', 'KS', 'KY', 'LA', 'ME',
+  'MD', 'MA', 'MI', 'MN', 'MS', 'MO', 'MT', 'NE', 'NV', 'NH', 'NJ', 'NM', 'NY', 'NC', 'ND', 'OH', 'OK', 'OR', 'PA', 'RI',
+  'SC', 'SD', 'TN', 'TX', 'UT', 'VT', 'VA', 'WA', 'WV', 'WI', 'WY', 'PR', 'VI', 'GU', 'AS', 'MP', 'AA', 'AE', 'AP',
+]);
+
+export function validateShippingAddressFormat(raw, name = '') {
+  const errors = [];
+  const warnings = [];
+  const normalized = sanitizeShippingAddress(raw);
+  const recipient = String(name || '').replace(/\s+/g, ' ').trim();
+  const country = String(raw?.country || 'US').trim().toUpperCase() || 'US';
+
+  if (!recipient) warnings.push('Recipient name is blank.');
+  if (!String(raw?.line1 || '').trim()) errors.push('Street address (line 1) is required.');
+  if (!String(raw?.city || '').trim()) errors.push('City is required.');
+  if (!String(raw?.postal_code || raw?.postalCode || '').trim()) errors.push('Postal / ZIP code is required.');
+
+  if (country === 'US') {
+    const st = String(raw?.state || '').trim().toUpperCase();
+    const zip = String(raw?.postal_code || raw?.postalCode || '').trim();
+    if (!st) errors.push('US state code is required (e.g. NV, TX, MA).');
+    else if (!US_STATES.has(st)) errors.push(`"${st}" is not a valid 2-letter US state or territory code.`);
+    if (zip && !/^\d{5}(-\d{4})?$/.test(zip)) errors.push(`US ZIP code "${zip}" must be 5 digits (or 12345-6789).`);
+  }
+
+  const line1 = String(raw?.line1 || '').trim();
+  if (line1) {
+    if (/^\s*p\.?\s*o\.?\s*box\b/i.test(line1)) {
+      warnings.push('PO Box detected — UPS/FedEx cannot deliver to PO Boxes (use USPS).');
+    } else if (!/\d/.test(line1)) {
+      warnings.push('Street address has no building/house number — double-check before printing label.');
+    }
+    if (!String(raw?.line2 || '').trim() && /\b(apt|apartment|unit|suite|ste|#)\b/i.test(line1) === false && line1.length > 42) {
+      warnings.push('Long street line — verify apartment/suite # is separated into Line 2.');
+    }
+  }
+
+  return {
+    ok: errors.length === 0,
+    errors,
+    warnings,
+    normalized,
+  };
+}
+
 export function buildShippingLabelPayload(order, addr) {
   return {
     orderNumber: order.order_number,

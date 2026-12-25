@@ -952,6 +952,11 @@ async function openOrder(id, { focusThread = false } = {}) {
             <input name="shipCountry" maxlength="2" value="${esc(addr.country || order.shipping_country || 'US')}" placeholder="US" style="text-transform:uppercase">
           </label>
         </div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <button type="button" class="btn ghost sm" id="admin-verify-addr">Verify address</button>
+          <span id="admin-verify-status" class="muted" style="font-size:.81rem">Format + US ZIP/city/state check (no street sent externally)</span>
+        </div>
+        <div id="admin-verify-box" hidden></div>
       </details>`
         : `<div class="hb-notice"><strong>Shipping address locked</strong> — order is already marked <span class="mono">${esc(order.fulfillment_status)}</span>. Tracking and internal notes can still be updated above.</div>`}
       ${order.customer_email ? `<label class="check-row"><input type="checkbox" name="sendTrackingEmail" id="f-send-email">Send tracking email from ${esc(fromEmail)} when status is “shipped”${emailConfigured ? '' : ' (preview mode)'}</label>` : ''}
@@ -1031,6 +1036,74 @@ async function openOrder(id, { focusThread = false } = {}) {
       }
     };
   });
+  const verifyBtn = $('#admin-verify-addr');
+  if (verifyBtn) {
+    verifyBtn.onclick = async () => {
+      const form = $('#fulfill-form');
+      const fd = new FormData(form);
+      const box = $('#admin-verify-box');
+      const status = $('#admin-verify-status');
+      verifyBtn.disabled = true;
+      verifyBtn.textContent = 'Checking…';
+      try {
+        const res = await fetch('/api/shipping/verify', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            shippingName: fd.get('shippingName') || '',
+            shippingAddress: {
+              line1: fd.get('shipLine1') || '',
+              line2: fd.get('shipLine2') || '',
+              city: fd.get('shipCity') || '',
+              state: fd.get('shipState') || '',
+              postal_code: fd.get('shipPostal') || '',
+              country: fd.get('shipCountry') || 'US',
+            },
+          }),
+        });
+        const v = await res.json();
+        if (v.normalized) {
+          form.shipLine1.value = v.normalized.line1;
+          if (form.shipLine2) form.shipLine2.value = v.normalized.line2 || '';
+          form.shipCity.value = v.normalized.city;
+          form.shipState.value = v.normalized.state;
+          form.shipPostal.value = v.normalized.postal_code;
+          form.shipCountry.value = v.normalized.country;
+        }
+        const notes = [...(v.errors || []), ...(v.warnings || [])];
+        if (v.ok && v.verified && !notes.length) {
+          status.textContent = 'Verified';
+          box.className = 'hb-alert is-ok';
+          box.innerHTML = `Address format &amp; ZIP match verified (${esc(v.normalized.city)}, ${esc(v.normalized.state)} ${esc(v.normalized.postal_code)}).`;
+          box.hidden = false;
+        } else if (v.ok) {
+          status.textContent = v.zipMatched ? 'Format & ZIP OK' : 'Format OK';
+          box.className = 'hb-notice';
+          box.innerHTML = `${notes.length ? notes.map((n) => `<div>• ${esc(n)}</div>`).join('') : 'Format looks valid.'}${v.suggested ? ` <button type="button" class="btn ghost sm" style="margin-top:6px" id="admin-apply-suggested">Use ${esc(v.suggested.city)}, ${esc(v.suggested.state)}</button>` : ''}`;
+          box.hidden = false;
+        } else {
+          status.textContent = 'Needs fix';
+          box.className = 'hb-alert is-err';
+          box.innerHTML = `${notes.map((n) => `<div>• ${esc(n)}</div>`).join('')}${v.suggested ? ` <button type="button" class="btn ghost sm" style="margin-top:6px" id="admin-apply-suggested">Use ${esc(v.suggested.city)}, ${esc(v.suggested.state)}</button>` : ''}`;
+          box.hidden = false;
+        }
+        const applyBtn = $('#admin-apply-suggested');
+        if (applyBtn && v.suggested) {
+          applyBtn.onclick = () => {
+            form.shipCity.value = v.suggested.city;
+            form.shipState.value = v.suggested.state;
+            box.hidden = true;
+            status.textContent = `Updated to ${v.suggested.city}, ${v.suggested.state}`;
+          };
+        }
+      } catch {
+        status.textContent = 'Verification unavailable';
+      } finally {
+        verifyBtn.disabled = false;
+        verifyBtn.textContent = 'Verify address';
+      }
+    };
+  }
   $('#fulfill-form').onsubmit = async (ev) => {
     ev.preventDefault();
     try {

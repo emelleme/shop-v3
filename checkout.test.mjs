@@ -28,7 +28,8 @@ import { handleClaimMemberOrder } from './functions/api/member/orders/claim.js';
 import { handleUpdateMemberOrder } from './functions/api/member/orders/[id].js';
 import { handleMemberOrderMessagesGet, handleMemberOrderMessagesPost } from './functions/api/member/orders/[id]/messages.js';
 import { handleGetCoraMemberContext } from './functions/api/member/cora-context.js';
-import { buildShippingLabelPayload, inspectShippingAddress, sanitizeShippingAddress } from './functions/_lib/trellis-thread.mjs';
+import { buildShippingLabelPayload, inspectShippingAddress, sanitizeShippingAddress, validateShippingAddressFormat } from './functions/_lib/trellis-thread.mjs';
+import { handleVerifyShippingAddress } from './functions/api/shipping/verify.js';
 import { onRequestGet as handleAdminOverview } from './functions/api/admin/overview.js';
 import { onRequestGet as handleAdminOrders } from './functions/api/admin/orders.js';
 import { onRequestPatch as handleAdminOrderPatch } from './functions/api/admin/orders/[id].js';
@@ -1698,4 +1699,47 @@ test('Shipping address capture, normalization, webhook preservation, and shipped
   });
   assert.equal(whRes.status, 200);
   assert.equal(JSON.parse(db.orders.get('ord-ship').shipping_address_json).line1, '77 Final Ave');
+});
+
+test('Light address verification validates format + US ZIP/city/state without sending street PII', async () => {
+  const badState = validateShippingAddressFormat({ line1: '83 Finlay Rd', city: 'Orleans', state: 'XX', postal_code: '02653', country: 'US' }, 'Frank');
+  assert.equal(badState.ok, false);
+  const badZip = validateShippingAddressFormat({ line1: '83 Finlay Rd', city: 'Orleans', state: 'MA', postal_code: '123', country: 'US' }, 'Frank');
+  assert.equal(badZip.ok, false);
+  const poBox = validateShippingAddressFormat({ line1: 'PO Box 44', city: 'Orleans', state: 'MA', postal_code: '02653', country: 'US' }, 'Frank');
+  assert.equal(poBox.ok, true);
+  assert.ok(poBox.warnings.some((w) => /PO Box/i.test(w)));
+
+  let requestedUrl = '';
+  const mockZipFetch = async (url) => {
+    requestedUrl = String(url);
+    return new Response(JSON.stringify({ places: [{ 'place name': 'Orleans', 'state abbreviation': 'MA' }] }), { status: 200 });
+  };
+  const okRes = await handleVerifyShippingAddress({
+    request: new Request('https://shop.steadwell.solutions/api/shipping/verify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ shippingName: 'Frank Re', shippingAddress: { line1: '83 Finlay Rd', city: 'Orleans', state: 'ma', postal_code: '02653', country: 'US' } }),
+    }),
+    fetchImpl: mockZipFetch,
+  });
+  const okJson = await okRes.json();
+  assert.equal(requestedUrl, 'https://api.zippopotam.us/us/02653');
+  assert.equal(okJson.ok, true);
+  assert.equal(okJson.verified, true);
+  assert.equal(okJson.normalized.state, 'MA');
+
+  // Mismatched state suggests Orleans, MA
+  const mismatchRes = await handleVerifyShippingAddress({
+    request: new Request('https://shop.steadwell.solutions/api/shipping/verify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ shippingName: 'Frank Re', shippingAddress: { line1: '83 Finlay Rd', city: 'Reno', state: 'NV', postal_code: '02653', country: 'US' } }),
+    }),
+    fetchImpl: mockZipFetch,
+  });
+  const mismatchJson = await mismatchRes.json();
+  assert.equal(mismatchJson.ok, false);
+  assert.equal(mismatchJson.suggested.city, 'Orleans');
+  assert.equal(mismatchJson.suggested.state, 'MA');
 });

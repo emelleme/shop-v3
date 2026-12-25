@@ -755,6 +755,8 @@ dialog.hb-dialog{width:min(760px,calc(100vw - 24px));max-height:92dvh}
 .hb-ord-foot-actions{display:flex;justify-content:flex-end}
 .hb-ord-edit{padding-top:4px;display:grid;gap:10px}
 .hb-ship-form,.hb-msg-form{display:grid;gap:9px;padding:12px;border-radius:11px;background:#f8faf8;border:1px solid #dfe5de}
+.hb-verify-row{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.hb-verify-out{font-size:.81rem;line-height:1.45}
 .hb-ship-locked{padding:11px 12px;border-radius:11px;background:#f6f8f5;border:1px solid #e1e6df;font-size:.84rem}
 .hb-ship-locked pre{margin:6px 0;font-family:inherit;white-space:pre-line;line-height:1.45;color:#2e3730}
 .hb-thread-list{display:grid;gap:8px;max-height:220px;overflow:auto;padding-right:2px}

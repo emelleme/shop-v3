@@ -136,8 +136,24 @@ export async function handleListMemberOrders({ request, env, fetchImpl = fetch }
     return Response.json({ error: 'Connect your HeartBadge to view and manage your orders.' }, { status: 401, headers: MEMBER_HEADERS });
   }
 
+  const mintedDisplayId = /^HB-[FL]-\d{9}-/i.test(String(hb.session.displayId || '').trim())
+    ? String(hb.session.displayId).trim()
+    : null;
+
   let rows = [];
   try {
+    if (mintedDisplayId) {
+      // Safe one-time auto-link for pre-attributed orders whose minted HeartBadge ID
+      // matches this verified session and has not been bound to any memberRef yet.
+      await env.DB.prepare(
+        `UPDATE orders
+         SET heartbadge_member_ref = ?, updated_at = datetime('now')
+         WHERE heartbadge_member_ref IS NULL AND UPPER(heartbadge_handle) = UPPER(?)`
+      )
+        .bind(hb.session.memberRef, mintedDisplayId)
+        .run()
+        .catch(() => {});
+    }
     const res = await env.DB.prepare(
       `SELECT * FROM orders
        WHERE heartbadge_member_ref = ? OR build_json LIKE ?

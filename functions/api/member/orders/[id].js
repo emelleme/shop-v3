@@ -5,6 +5,7 @@ import {
   formatShippingAddressLines,
   listOrderMessages,
   sanitizeShippingAddress,
+  validateShippingAddressFormat,
 } from '../../../_lib/trellis-thread.mjs';
 import { buildOpticalAgentPayload, sanitizeSightLens } from '../../../../dist/sight-lenses.mjs';
 import { formatMemberOrder, orderBelongsToMember, parseBuildSafe } from '../orders.js';
@@ -78,6 +79,10 @@ export async function handleUpdateMemberOrder({ request, env, orderId, fetchImpl
     const cleanAddr = sanitizeShippingAddress(body.shippingAddress);
     if (!cleanAddr) {
       return Response.json({ error: 'Enter street address, city, and postal code to update shipping details.' }, { status: 400, headers: MEMBER_HEADERS });
+    }
+    const fmtCheck = validateShippingAddressFormat(cleanAddr, body.shippingName ?? row.shipping_name ?? row.customer_name);
+    if (!fmtCheck.ok) {
+      return Response.json({ error: fmtCheck.errors[0] }, { status: 400, headers: MEMBER_HEADERS });
     }
     const serialized = JSON.stringify(cleanAddr);
     if (serialized !== row.shipping_address_json) {
