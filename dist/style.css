@@ -805,3 +805,6 @@ dialog.hb-dialog{width:min(760px,calc(100vw - 24px));max-height:92dvh}
 .hb-ambassador-rates{display:grid;gap:4px;margin:0 0 12px;font-size:.83rem}
 .hb-ambassador-rates>div{display:flex;justify-content:space-between;gap:14px;border-bottom:1px solid #edf0ed;padding:4px 2px}
 .hb-ambassador-rates b{white-space:nowrap;color:#183d27}
+.referral-slot{margin:8px 0 12px}
+.referral-applied{background:#f2f8f1;border:1px solid #d1e7d0;border-radius:10px;padding:10px 12px;margin:8px 0 12px}
+.referral-applied b{color:#183d27}

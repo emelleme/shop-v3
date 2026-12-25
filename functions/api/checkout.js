@@ -93,12 +93,37 @@ export async function handleCreateCheckout({ request, env, fetchImpl = fetch, no
   // Attribute the order to the connected HeartBadge member when signed in
   const hb = await readHeartBadgeSession(request, env, { liveCheck: false }).catch(() => ({ connected: false, session: null }));
   const policy = ambassadorPolicy(env, nowMs);
+  const rawReferrer = typeof body?.referrer === 'string' && body.referrer.trim()
+    ? body.referrer.trim()
+    : typeof body?.referralCode === 'string' && body.referralCode.trim()
+      ? body.referralCode.trim()
+      : '';
+  const referralSource = body?.referralSource === 'url' ? 'url' : 'checkout';
   let attribution = null;
-  if (stripeMode === 'live' && body?.referralCode && policy.enabled && !body?.robotBuild) {
+  if (stripeMode === 'live' && rawReferrer && policy.enabled && !body?.robotBuild) {
     try {
-      attribution = await resolveAmbassadorAttribution(env.DB, {
-        code: body.referralCode, buyerRef: hb.session?.memberRef, order: orderWithPromos, policy,
+      const refResult = await resolveAmbassadorAttribution(env.DB, {
+        referrer: rawReferrer,
+        buyerRef: hb.session?.memberRef,
+        order: orderWithPromos,
+        policy,
+        env,
+        fetchImpl,
+        source: referralSource,
       });
+      if (!refResult.found && referralSource === 'checkout') {
+        return Response.json(
+          { error: `We couldn't find a verified HeartBadge member or referral code matching "${rawReferrer}". Check the spelling or clear the referrer field.` },
+          { status: 400 }
+        );
+      }
+      if (refResult.selfReferral && referralSource === 'checkout') {
+        return Response.json(
+          { error: 'Self-referrals are not eligible for commission. Clear the referrer field to continue.' },
+          { status: 400 }
+        );
+      }
+      attribution = refResult.attribution || null;
     } catch {
       return Response.json({ error: 'Referral verification is temporarily unavailable. Please try again later.' }, { status: 503 });
     }

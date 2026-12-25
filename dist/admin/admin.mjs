@@ -591,13 +591,61 @@ function renderEmailsTab() {
   </div>`;
 }
 
-const ambassadorLabels={awaiting_payment:'Awaiting payment',on_hold:'On hold',payment_verification:'Verify invoice payment',pending_review:'Pending review',approved:'Approved',paid:'Paid',ineligible:'Ineligible',settlement_review:'Settlement needs review'};
-function renderAmbassadors(){
-  const data=state.ambassadors;
-  if(!data)return '<div class="card empty-card"><strong>Ambassadors unavailable</strong><span class="muted">Apply the ambassador D1 migration and refresh.</span></div>';
-  const p=data.policy;
-  return `<div class="card"><h2>Steadwell Ambassadors</h2><p><span class="pill ${p.enabled?'ok':'test'}">${p.enabled?'Enrollment open':'Enrollment paused'}</span> ${p.enabled?`${esc(p.eligibleProducts.map(x=>x.name+' · '+x.rateBps/100+'%').join(' / '))}`:'Enable after margin and program review.'}</p><p class="muted">Review each sale in Stripe for refunds, disputes and self-referral before approval. Physical delivery and 14 days from payment are required; Access billing invoices are individually verified. “Record paid” only logs an external USD settlement; it does not transfer money.</p></div>
-    ${data.sales.length?`<div class="table-wrap"><table><thead><tr><th>Order</th><th>Ambassador</th><th>Eligible sale</th><th>Commission</th><th>Status</th><th>Review</th></tr></thead><tbody>${data.sales.map(s=>`<tr><td><button type="button" class="btn ghost sm" data-order-id="${esc(s.orderId)}">${esc(s.orderNumber)}</button>${s.kind==='access_renewal'?`<small class="muted" style="display:block">Access renewal · ${esc(new Date(s.periodStart).toLocaleDateString('en-US',{month:'short',year:'numeric',timeZone:'UTC'}))}</small>`:''}</td><td>${esc(formatIdentity(s.handle||s.memberRef))}</td><td>${usd(s.eligibleCents)}</td><td>${usd(s.commissionCents)}${s.lines?.length?s.lines.map(l=>`<small class="muted" style="display:block">${esc(l.name)} · ${l.rateBps/100}% · ${usd(l.commissionCents)}</small>`).join(''):` · ${s.rateBps/100}%`}</td><td>${esc(ambassadorLabels[s.status]||s.status)}${s.settlementRef?`<small class="muted" style="display:block">${esc(s.settlementRef)}</small>`:''}</td><td>${s.status==='payment_verification'?`<button class="btn sm primary" data-ambassador-action="verify_payment" data-sale-id="${esc(s.entryId)}" data-sale-kind="${esc(s.kind)}">Verify payment</button>`:''}${s.status==='pending_review'?`<button class="btn sm primary" data-ambassador-action="approve" data-sale-id="${esc(s.entryId)}" data-sale-kind="${esc(s.kind)}">Approve</button>`:''}${s.status==='approved'?`<button class="btn sm primary" data-ambassador-action="record_paid" data-sale-id="${esc(s.entryId)}" data-sale-kind="${esc(s.kind)}">Record paid</button>`:''}${['pending','approved'].includes(s.reviewState)?` <button class="btn sm ghost" data-ambassador-action="reject" data-sale-id="${esc(s.entryId)}" data-sale-kind="${esc(s.kind)}">Reject</button>`:''}</td></tr>`).join('')}</tbody></table></div>`:'<div class="card empty-card"><strong>No referred orders yet</strong><span class="muted">Live qualifying referral activity will appear here.</span></div>'}`;
+const ambassadorLabels = {
+  awaiting_payment: 'Awaiting payment',
+  payment_verification: 'Verify invoice',
+  ready_to_credit: 'Ready to credit',
+  pending_review: 'Ready to credit',
+  approved: 'Approved · ready',
+  credited: 'Credited to Draw',
+  paid: 'Settled (external)',
+  ineligible: 'Ineligible',
+  needs_clawback: 'Refunded · clawback',
+  settlement_review: 'Needs adjustment',
+  reversed: 'Reversed',
+};
+function renderAmbassadors() {
+  const data = state.ambassadors;
+  if (!data) return '<div class="card empty-card"><strong>Ambassadors unavailable</strong><span class="muted">Apply migrations 0009–0011 and refresh.</span></div>';
+  const p = data.policy || {};
+  const t = data.totals || {};
+  return `<div class="kpi-grid" style="grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:14px">
+      <div class="kpi"><span>Ready to credit</span><strong>${usd(t.readyCents ?? t.approvedCents ?? 0)}</strong><small>Paid &amp; eligible for Draw</small></div>
+      <div class="kpi"><span>Credited to Draw</span><strong>${usd(t.creditedCents ?? t.paidCents ?? 0)}</strong><small>In HeartBadge balances</small></div>
+      <div class="kpi"><span>Awaiting payment</span><strong>${usd(t.pendingCents ?? 0)}</strong><small>Pending / invoice check</small></div>
+      <div class="kpi"><span>Clawback review</span><strong>${usd(t.clawbackCents ?? 0)}</strong><small>Refunded or disputed</small></div>
+    </div>
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
+        <div>
+          <h2 style="margin:0 0 6px">Steadwell Ambassadors &amp; HeartBadge Draw</h2>
+          <p style="margin:0 0 6px"><span class="pill ${p.enabled ? 'ok' : 'test'}">${p.enabled ? 'Live · 25% promo' : 'Enrollment paused'}</span> <span class="muted">All retail hardware &amp; Access (first 12 mos) at <strong>25%</strong> through Dec 31, 2026 ET. <strong>Excluded (0%):</strong> Steadwell Sight, Sight lenses, Robotics, promo-discounted orders, self-referrals, tax &amp; shipping.</span></p>
+        </div>
+      </div>
+      <form id="assign-referrer-form" style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)">
+        <label style="flex:1;min-width:180px">Order # or ID
+          <input name="orderId" required placeholder="SW-2026-FRANK01" class="mono">
+        </label>
+        <label style="flex:1.4;min-width:220px">Referrer (HeartBadge profile name or code)
+          <input name="referrer" placeholder="tank, FREE, or HBL47WVK5Q (blank to clear)">
+        </label>
+        <button type="submit" class="btn primary">Assign referrer</button>
+      </form>
+    </div>
+    ${data.sales.length ? `<div class="table-wrap"><table><thead><tr><th>Order</th><th>Ambassador</th><th>Source</th><th>Eligible</th><th>Commission</th><th>Status</th><th>HeartBadge Draw / Review</th></tr></thead><tbody>${data.sales.map((s) => `<tr>
+      <td><button type="button" class="btn ghost sm" data-order-id="${esc(s.orderId)}">${esc(s.orderNumber)}</button>${s.kind === 'access_renewal' ? `<small class="muted" style="display:block">Access renewal · ${esc(new Date(s.periodStart).toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' }))}</small>` : ''}</td>
+      <td>${esc(formatIdentity(s.handle || s.memberRef))}${s.hbReferralCode ? `<small class="muted mono" style="display:block">${esc(s.hbReferralCode)}</small>` : ''}</td>
+      <td><span class="pill">${esc(s.attributionSource || 'url')}</span></td>
+      <td>${usd(s.eligibleCents)}</td>
+      <td><strong>${usd(s.commissionCents)}</strong>${s.lines?.length ? s.lines.map((l) => `<small class="muted" style="display:block">${esc(l.name)} · ${l.rateBps / 100}% · ${usd(l.commissionCents)}</small>`).join('') : ` · ${s.rateBps / 100}%`}</td>
+      <td><span class="pill ${s.status === 'credited' || s.status === 'paid' ? 'ok' : s.status === 'needs_clawback' || s.status === 'ineligible' ? 'danger' : s.status === 'ready_to_credit' || s.status === 'approved' ? 'pending' : ''}">${esc(ambassadorLabels[s.status] || s.status)}</span>${s.hbLotId ? `<small class="muted mono" style="display:block">lot ${esc(String(s.hbLotId).slice(0, 8))}</small>` : s.settlementRef ? `<small class="muted mono" style="display:block">${esc(s.settlementRef)}</small>` : ''}${s.hbDebtCents ? `<small style="display:block;color:#a02424">debt ${usd(s.hbDebtCents)}</small>` : ''}</td>
+      <td style="white-space:nowrap">
+        ${s.status === 'payment_verification' ? `<button class="btn sm primary" data-ambassador-action="verify_payment" data-sale-id="${esc(s.entryId)}" data-sale-kind="${esc(s.kind)}">Verify payment</button>` : ''}
+        ${['ready_to_credit', 'approved'].includes(s.status) ? `<button class="btn sm primary" data-ambassador-action="credit_heartbadge" data-sale-id="${esc(s.entryId)}" data-sale-kind="${esc(s.kind)}">Credit to Draw</button> <button class="btn sm ghost" data-ambassador-action="record_paid" data-sale-id="${esc(s.entryId)}" data-sale-kind="${esc(s.kind)}">Log external</button>` : ''}
+        ${['needs_clawback', 'credited'].includes(s.status) ? `<button class="btn sm danger" data-ambassador-action="reverse_heartbadge" data-sale-id="${esc(s.entryId)}" data-sale-kind="${esc(s.kind)}">Reverse in HB</button>` : ''}
+        ${['pending', 'approved'].includes(s.reviewState) ? ` <button class="btn sm ghost" data-ambassador-action="reject" data-sale-id="${esc(s.entryId)}" data-sale-kind="${esc(s.kind)}">Reject</button>` : ''}
+      </td>
+    </tr>`).join('')}</tbody></table></div>` : '<div class="card empty-card"><strong>No referred orders yet</strong><span class="muted">Use the form above to backfill a referrer on any order, or share a HeartBadge profile name at checkout.</span></div>'}`;
 }
 function renderControls() {
   if (tab === 'readiness' || tab === 'promos' || tab === 'emails' || tab === 'ambassadors') { $('#controls').innerHTML = ''; return; }
@@ -744,7 +792,7 @@ function renderOpticalLensSheet(order) {
 
 async function openOrder(id, { focusThread = false } = {}) {
   const data = await api(`/api/admin/orders/${encodeURIComponent(id)}`);
-  const { order, events, messages = [], openLoop = null } = data;
+  const { order, events, messages = [], openLoop = null, ambassadorSale = null } = data;
   const addr = order.shippingAddress || {};
   const addrText = formatAddress(order.shippingAddress, order.shipping_name || order.customer_name);
   const opticalSheetHtml = renderOpticalLensSheet(order);
@@ -973,6 +1021,22 @@ async function openOrder(id, { focusThread = false } = {}) {
       ${order.customer_email ? `<label class="check-row"><input type="checkbox" name="sendTrackingEmail" id="f-send-email">Send tracking email from ${esc(fromEmail)} when status is “shipped”${emailConfigured ? '' : ' (preview mode)'}</label>` : ''}
       <button type="submit" class="btn primary wide">Save shipping &amp; fulfillment update</button>
     </form>
+
+    <div class="drawer-section" style="margin:14px 0;padding:12px;border:1px solid var(--line);border-radius:12px;background:#fafbfa">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+        <strong>Referral &amp; Commission</strong>
+        ${ambassadorSale ? `<span class="pill ${ambassadorSale.status === 'credited' || ambassadorSale.status === 'paid' ? 'ok' : ambassadorSale.status === 'needs_clawback' ? 'danger' : 'pending'}">${esc(ambassadorLabels[ambassadorSale.status] || ambassadorSale.status)}</span>` : '<span class="muted" style="font-size:.8rem">No referrer attached</span>'}
+      </div>
+      ${ambassadorSale ? `<p style="margin:0 0 8px;font-size:.86rem"><strong>${esc(formatIdentity(ambassadorSale.handle || ambassadorSale.memberRef))}</strong>${ambassadorSale.hbReferralCode ? ` <span class="mono muted">(${esc(ambassadorSale.hbReferralCode)})</span>` : ''} · <strong>${usd(ambassadorSale.commissionCents)}</strong> commission on ${usd(ambassadorSale.eligibleCents)} eligible (${esc(ambassadorSale.attributionSource || 'url')})</p>` : ''}
+      ${ambassadorSale && (ambassadorSale.hbCreditStatus === 'credited' || ambassadorSale.reviewState === 'paid')
+        ? `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><span class="muted" style="font-size:.8rem">Credited / settled (${esc(ambassadorSale.settlementRef || 'HeartBadge Draw')}).</span>${ambassadorSale.hbCreditStatus === 'credited' ? `<button type="button" class="btn sm danger" data-ambassador-action="reverse_heartbadge" data-sale-id="${esc(ambassadorSale.entryId)}" data-sale-kind="checkout">Reverse in HeartBadge</button>` : ''}</div>`
+        : `<form id="drawer-referrer-form" data-order-id="${esc(order.id)}" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <input name="referrer" value="${esc(ambassadorSale?.handle || ambassadorSale?.referrerInput || '')}" placeholder="HeartBadge profile name or code" style="flex:1;min-width:190px">
+            <button type="submit" class="btn sm primary">${ambassadorSale ? 'Update referrer' : 'Assign referrer'}</button>
+            ${ambassadorSale ? `<button type="button" class="btn sm ghost" id="drawer-clear-referrer" data-order-id="${esc(order.id)}">Clear</button>` : ''}
+            ${ambassadorSale && ['ready_to_credit', 'approved'].includes(ambassadorSale.status) ? `<button type="button" class="btn sm primary" data-ambassador-action="credit_heartbadge" data-sale-id="${esc(ambassadorSale.entryId)}" data-sale-kind="checkout">Credit ${usd(ambassadorSale.commissionCents)} to Draw</button>` : ''}
+          </form>`}
+    </div>
 
     ${threadHtml}
 
@@ -1379,20 +1443,50 @@ document.addEventListener('click', (ev) => {
   if (mseg) { messageSegment = mseg.dataset.mseg; render(); return; }
   const t = ev.target.closest('[data-tab]');
   if (t) { tab = t.dataset.tab; render(); return; }
-  const ambAction=ev.target.closest('[data-ambassador-action]');
-  if(ambAction){
-    const action=ambAction.dataset.ambassadorAction;
-    const entryId=ambAction.dataset.saleId,kind=ambAction.dataset.saleKind;
-    let settlementRef='';
-    if(action==='record_paid'){
-      settlementRef=window.prompt('External USD settlement reference (enter only after payment has been sent):')?.trim();
-      if(!settlementRef)return;
+  const clearRefBtn = ev.target.closest('#drawer-clear-referrer');
+  if (clearRefBtn) {
+    if (!window.confirm('Clear referrer and remove pending commission from this order?')) return;
+    const orderId = clearRefBtn.dataset.orderId;
+    clearRefBtn.disabled = true;
+    api('/api/admin/ambassadors', { method: 'PATCH', body: JSON.stringify({ action: 'assign_referrer', orderId, referrer: '' }) })
+      .then(() => Promise.all([loadAll(), openOrder(orderId)]))
+      .then(() => toast('Referrer cleared.'))
+      .catch((e) => { toast(e.message); clearRefBtn.disabled = false; });
+    return;
+  }
+  const ambAction = ev.target.closest('[data-ambassador-action]');
+  if (ambAction) {
+    const action = ambAction.dataset.ambassadorAction;
+    const entryId = ambAction.dataset.saleId;
+    const kind = ambAction.dataset.saleKind;
+    let settlementRef = '';
+    let reason = '';
+    if (action === 'record_paid') {
+      settlementRef = window.prompt('External USD settlement reference (enter only after payment has been sent):')?.trim();
+      if (!settlementRef) return;
     }
-    const msg=action==='verify_payment'?'Recheck this invoice payment with Stripe?':action==='reject'?'Reject this referral commission?':action==='approve'?'Confirm you checked payment, delivery, refunds, disputes and self-referral. Approve commission?':'Confirm the payout was already completed outside the shop and all checks still pass. Record settlement?';
-    if(!window.confirm(msg))return;
-    ambAction.disabled=true;
-    api('/api/admin/ambassadors',{method:'PATCH',body:JSON.stringify({action,entryId,kind,settlementRef,confirmReviewed:true})})
-      .then(()=>loadAll()).then(()=>toast('Commission review saved.')).catch(e=>{toast(e.message);ambAction.disabled=false;});
+    if (action === 'reverse_heartbadge') {
+      reason = window.prompt('Reason for clawback / reversal in HeartBadge:', 'Order refunded or disputed')?.trim();
+      if (!reason) return;
+    }
+    const prompts = {
+      verify_payment: 'Recheck this invoice payment with Stripe?',
+      credit_heartbadge: 'Credit this commission immediately into the member’s HeartBadge Draw balance?',
+      reverse_heartbadge: 'Reverse this commission in HeartBadge? Any amount already drawn/spent will be logged as ambassador debt.',
+      reject: 'Reject this referral commission?',
+      approve: 'Approve this commission?',
+      record_paid: 'Confirm the payout was completed outside the shop and record settlement?',
+    };
+    if (!window.confirm(prompts[action] || 'Continue?')) return;
+    ambAction.disabled = true;
+    api('/api/admin/ambassadors', {
+      method: 'PATCH',
+      body: JSON.stringify({ action, entryId, kind, settlementRef, reason, confirmReviewed: true }),
+    })
+      .then(() => loadAll())
+      .then(() => ($('#drawer')?.open && kind === 'checkout' ? openOrder(entryId) : null))
+      .then(() => toast(action === 'credit_heartbadge' ? 'Credited to HeartBadge Draw.' : action === 'reverse_heartbadge' ? 'Commission reversed in HeartBadge.' : 'Commission review saved.'))
+      .catch((e) => { toast(e.message); ambAction.disabled = false; });
     return;
   }
   const orderRow = ev.target.closest('[data-order-id]');
@@ -1430,6 +1524,28 @@ document.addEventListener('submit', (ev) => {
     ev.preventDefault();
     const code = new FormData(ev.target).get('code') || '';
     hb.redeemCode(String(code));
+    return;
+  }
+  if (ev.target.id === 'assign-referrer-form') {
+    ev.preventDefault();
+    const fd = new FormData(ev.target);
+    const orderId = String(fd.get('orderId') || '').trim();
+    const referrer = String(fd.get('referrer') || '').trim();
+    api('/api/admin/ambassadors', { method: 'PATCH', body: JSON.stringify({ action: 'assign_referrer', orderId, referrer }) })
+      .then(() => { ev.target.reset(); return loadAll(); })
+      .then(() => toast(referrer ? `Referrer assigned to ${orderId}.` : `Referrer cleared from ${orderId}.`))
+      .catch((e) => toast(e.message));
+    return;
+  }
+  if (ev.target.id === 'drawer-referrer-form') {
+    ev.preventDefault();
+    const orderId = ev.target.dataset.orderId;
+    const fd = new FormData(ev.target);
+    const referrer = String(fd.get('referrer') || '').trim();
+    api('/api/admin/ambassadors', { method: 'PATCH', body: JSON.stringify({ action: 'assign_referrer', orderId, referrer }) })
+      .then(() => Promise.all([loadAll(), openOrder(orderId)]))
+      .then(() => toast(referrer ? 'Referrer updated.' : 'Referrer cleared.'))
+      .catch((e) => toast(e.message));
     return;
   }
   if (ev.target.id === 'send-test-email-form') {

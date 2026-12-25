@@ -1,4 +1,5 @@
 import { adminHeaders, getAdminActor, requireAdmin } from '../../../_lib/admin.mjs';
+import { readAmbassadorSale, serializeSale } from '../../../_lib/ambassadors.mjs';
 import { FULFILLMENT_STATUSES, logOrderEvent, sanitizeTrackingUrl } from '../../../_lib/crm.mjs';
 import { sendSteadwellEmail } from '../../../_lib/email-templates.mjs';
 import {
@@ -46,6 +47,8 @@ export async function onRequestGet({ request, env, params }) {
   const shippingEditable = !['shipped', 'delivered', 'canceled'].includes(row.fulfillment_status || 'unfulfilled');
   const shippingCheck = inspectShippingAddress(shippingAddress, row.shipping_name || row.customer_name, row.customer_phone);
   const shippingLabel = buildShippingLabelPayload({ ...row, items }, shippingAddress);
+  const rawSale = await readAmbassadorSale(env.DB, row.id).catch(() => null);
+  const ambassadorSale = rawSale ? serializeSale(rawSale, Date.now(), true) : null;
 
   return Response.json(
     {
@@ -53,6 +56,7 @@ export async function onRequestGet({ request, env, params }) {
       events: eventsRes.results || [],
       messages,
       openLoop,
+      ambassadorSale,
     },
     { headers: adminHeaders() }
   );

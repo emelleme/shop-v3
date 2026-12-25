@@ -19,13 +19,24 @@ let returnFocus=null,checkingOut=false;
 let promos={},promoOpen={},promoDraft={},promoError={},promoBusy='';
 let hbHubOpen=false,memberOrders=[],memberOrdersLoading=false,memberOrdersErr='',memberClaimOpen=false,memberClaimErr='',memberEditOrderId='',memberOrderTab='overview',memberOrderMsg='';
 let ambassadorData=null,ambassadorError='',ambassadorBusy=false,ambassadorOwner=null,ambassadorGeneration=0;
-let incomingReferral=null;
+let incomingReferral=null,referralSource='url',referralResolved=null,referralDraft='',referralOpen=false,referralBusy=false,referralError='';
 try {
-  const u=new URL(location.href), code=u.searchParams.get('ref');
-  if(code!==null){
-    if(/^[0-9a-f]{32}$/.test(code)){incomingReferral=code;sessionStorage.setItem('steadwell.referral',code);}
+  const u=new URL(location.href), rawRef=u.searchParams.get('ref');
+  if(rawRef!==null){
+    const cleaned=rawRef.trim().replace(/^@+/,'').slice(0,80);
+    if(cleaned){
+      incomingReferral=cleaned;referralDraft=cleaned;referralSource='url';
+      sessionStorage.setItem('steadwell.referral',cleaned);
+      sessionStorage.setItem('steadwell.referralSource','url');
+    }
     u.searchParams.delete('ref');history.replaceState(null,'',u.pathname+u.search+u.hash);
-  }else{const saved=sessionStorage.getItem('steadwell.referral');if(/^[0-9a-f]{32}$/.test(saved||''))incomingReferral=saved;}
+  }else{
+    const saved=sessionStorage.getItem('steadwell.referral');
+    if(saved){
+      incomingReferral=saved;referralDraft=saved;
+      referralSource=sessionStorage.getItem('steadwell.referralSource')||'url';
+    }
+  }
 }catch{}
 const hbClient=new HeartBadgeShopClient({label:'Steadwell Shop'});
 let catalogState={
@@ -348,7 +359,7 @@ function checkoutPage(){
     <div class="receipt">${included.map(r=>rowMarkup(r,true,true)).join('')}</div>
     ${ps.discountCents?`<div class="twocol purpose-line"><b>Coupon savings</b><strong class="amt-new">−${usd(ps.discountCents)}</strong></div>`:''}
     ${shipRow}
-    ${incomingReferral?`<div class="twocol purpose-line"><span><b>Ambassador referral</b><small class="ship-note">A qualifying order may earn your referring ambassador a commission. Your price is unchanged.</small></span>${btn('clear-referral','','Remove','textlink')}</div>`:''}
+    ${referralBox()}
     ${q.later.length?`<h3>For later</h3><p class="lede">These parts have no confirmed price yet. They’re saved with your build and excluded from checkout.</p>${q.later.map(r=>rowMarkup(r,true)).join('')}`:''}
     ${q.notes.length?noteBox(q.notes.join(' ')):''}
     ${build.purpose?`<div class="twocol purpose-line"><b>${purposes[build.purpose].name}</b>${btn('step',1,'Edit purpose','textlink')}</div>`:''}
@@ -522,24 +533,67 @@ async function refreshAmbassador(join=false){
     if(generation===ambassadorGeneration){ambassadorBusy=false;if(hbHubOpen)paintHeartBadgeHub();}
   }
 }
-const commissionLabels={awaiting_payment:'Awaiting payment',on_hold:'Payment / delivery hold',payment_verification:'Verifying billing payment',pending_review:'Pending review',approved:'Approved · awaiting settlement',paid:'Paid',ineligible:'Ineligible',settlement_review:'Paid · needs adjustment'};
+const commissionLabels={awaiting_payment:'Awaiting payment',payment_verification:'Verifying billing payment',ready_to_credit:'Ready to credit to Draw',pending_review:'Ready to credit',approved:'Approved · ready to credit',credited:'Credited to HeartBadge Draw',paid:'Settled',ineligible:'Ineligible',needs_clawback:'Refunded · clawback review',settlement_review:'Paid · needs adjustment',reversed:'Reversed'};
+function referralBox(){
+  if(incomingReferral){
+    const display=referralResolved?.label||(/^[0-9a-f]{32}$/.test(incomingReferral)?'Ambassador link applied':incomingReferral.startsWith('@')?incomingReferral:`@${incomingReferral}`);
+    return `<div class="twocol purpose-line referral-applied"><span><b>HeartBadge referral · ${esc(display)}</b><small class="ship-note">${referralResolved?.found?'Verified HeartBadge member. Qualifying items earn them commission at no cost to you.':'Qualifying full-price items (excl. Sight &amp; Robotics) earn them commission. Your price is unchanged.'}</small></span>${btn('clear-referral','','Remove','textlink')}</div>`;
+  }
+  if(!referralOpen){
+    return `<div class="promo-slot referral-slot">${btn('ref-open','','+ Referred by a HeartBadge member?','promo-trigger')}</div>`;
+  }
+  return `<div class="promo-slot referral-slot"><form class="promo-form" data-ref-form="1">
+    <input class="promo-input" id="ref-input" value="${esc(referralDraft)}" maxlength="80" placeholder="HeartBadge profile name or referral code" aria-label="HeartBadge referrer profile name or referral code" ${referralBusy?'disabled':''}>
+    <button type="submit" class="promo-apply" ${referralBusy?'disabled':''}>${referralBusy?'Checking…':'Apply'}</button>
+    ${btn('ref-close','','Cancel','promo-cancel','type="button"')}
+  </form>${referralError?`<div class="promo-err" role="alert">${esc(referralError)}</div>`:''}</div>`;
+}
+async function applyReferral(){
+  const raw=($('#ref-input')?.value??referralDraft).trim().replace(/^@+/,'');
+  referralDraft=raw;
+  if(!raw){referralError='Enter a HeartBadge profile name (e.g. tank) or referral code.';render();return;}
+  referralBusy=true;referralError='';render();
+  try{
+    const res=await fetch('/api/referral/resolve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({input:raw})});
+    const data=await res.json().catch(()=>({}));
+    if(!res.ok)throw new Error(data.error||'Could not verify referrer right now.');
+    if(!data.found){
+      if(data.reason==='self_referral')throw new Error('You cannot refer your own order.');
+      if(data.reason==='program_paused')throw new Error('The referral program is currently paused.');
+      throw new Error(`No verified HeartBadge member or referral code found for "${raw}".`);
+    }
+    incomingReferral=raw;referralSource='checkout';referralResolved=data;referralOpen=false;referralError='';
+    try{sessionStorage.setItem('steadwell.referral',raw);sessionStorage.setItem('steadwell.referralSource','checkout');}catch{}
+    toast(`Referrer set to ${data.label}.`);
+  }catch(err){
+    referralError=err.message||'Could not verify referrer.';
+  }finally{
+    referralBusy=false;render();
+  }
+}
 function renderAmbassadorCard(){
   const data=ambassadorData;
   const policy=data?.policy;
   if(!data&&!ambassadorBusy&&!ambassadorError)return '';
   const money=c=>usd(c||0);
-  const link=data?.referralCode?new URL('/?ref='+encodeURIComponent(data.referralCode),location.origin).href:'';
-  if(!policy?.enabled&&!link&&!ambassadorError&&!ambassadorBusy)return '';
+  const shareParam=data?.shareParam||data?.referralCode||'';
+  const link=shareParam?new URL('/?ref='+encodeURIComponent(shareParam),location.origin).href:'';
+  const shareLabel=data?.shareHandle?fmtMemberHandle(data.shareHandle):'';
+  const drawUrl=data?.hbDrawUrl||'https://heartbadge.com/dashboard';
+  if(!policy?.enabled&&!link&&!data?.sales?.length&&!ambassadorError&&!ambassadorBusy)return '';
   return `<section class="hb-ambassador" aria-label="Steadwell Ambassador">
-    <div class="hb-orders-head"><h3>Steadwell Ambassador</h3><button type="button" class="hb-link-btn" data-hb="refresh-ambassador" ${ambassadorBusy?'disabled':''}>Refresh</button></div>
+    <div class="hb-orders-head"><h3>Steadwell Commissions &amp; Draw</h3><button type="button" class="hb-link-btn" data-hb="refresh-ambassador" ${ambassadorBusy?'disabled':''}>Refresh</button></div>
     ${ambassadorError?`<div class="hb-alert is-err" role="alert">${esc(ambassadorError)}</div>`:''}
-    ${ambassadorBusy?'<p class="hb-sub" role="status">Loading ambassador activity…</p>':''}
-    ${policy?.enabled?`<div class="hb-ambassador-hero"><div><small>${policy.promo?'Founding commission · up to':'Sales commission · up to'}</small><strong>${policy.rateBps/100}%</strong></div><div><b>Share Steadwell. Earn on qualifying sales.</b><small>${policy.promo?'Order checkout started through Dec 31, 2026 · Eastern time.':''}</small><small>Access: recurring on eligible invoices for the first 12 months.</small></div></div><div class="hb-ambassador-rates">${policy.eligibleProducts.map(p=>`<div><span>${esc(p.name)}</span><b>${p.rateBps/100}%</b></div>`).join('')}</div>`:link?'<p class="hb-sub">New referral earnings are paused. Your prior activity remains available.</p>':''}
-    ${link?`<div class="hb-ambassador-link"><label for="ambassador-link">Your personal referral link</label><div><input id="ambassador-link" class="hb-text-input" readonly value="${esc(link)}"><button type="button" class="hb-btn hb-btn-dark" data-hb="copy-referral">Copy link</button></div></div>
-      <div class="hb-hub-stats"><div><strong>${money(data.totals.pendingCents)}</strong><small>Pending</small></div><div><strong>${money(data.totals.approvedCents)}</strong><small>Approved</small></div><div><strong>${money(data.totals.paidCents)}</strong><small>Paid</small></div></div>
-      ${data.sales.length?`<div class="hb-ambassador-sales">${data.sales.map(s=>`<div><span><b>${esc(s.orderNumber)}${s.kind==='access_renewal'?' · Access renewal':''}</b><small>${esc(commissionLabels[s.status]||s.status)}${s.periodStart?' · '+esc(new Date(s.periodStart).toLocaleDateString('en-US',{month:'short',year:'numeric',timeZone:'UTC'})):''}</small>${s.lines?.length?s.lines.map(l=>`<small>${esc(l.name)} · ${l.rateBps/100}% · ${money(l.commissionCents)}</small>`).join(''):`<small>${s.rateBps/100}%</small>`}</span><strong>${money(s.commissionCents)}</strong></div>`).join('')}</div>`:'<p class="hb-sub">No referred orders yet. Share your link to get started.</p>'}
-      `:policy?.enabled?`<label class="hb-ambassador-consent"><input type="checkbox" id="ambassador-consent"> I understand commissions apply to qualifying full-price orders only and are subject to payment, delivery for physical orders, a 14-day payment hold, and review. Access commissions apply to eligible recurring payments during the first 12 months.</label><button type="button" class="hb-btn hb-btn-dark" data-hb="join-ambassador" ${ambassadorBusy?'disabled':''}>Activate my free referral link</button>`:''}
-    <p class="hb-privacy-note">No purchase or recruitment required. No commission on self-referrals, discounted orders, unapproved products, robotics, tax, shipping, test payments or refunded orders. Access renewals after the first 12 months are excluded. Disclose your commission when sharing. Payouts are reviewed and settled separately in USD.</p>
+    ${ambassadorBusy?'<p class="hb-sub" role="status">Loading commission activity…</p>':''}
+    ${policy?.enabled?`<div class="hb-ambassador-hero"><div><small>${policy.promo?'Year-end commission':'Sales commission'}</small><strong>${policy.rateBps/100}%</strong></div><div><b>Share Steadwell. Earn into HeartBadge Draw.</b><small>${policy.promo?'Full-price orders through Dec 31, 2026 · Eastern time.':''}</small><small>All retail hardware &amp; Access (first 12 mos) · Sight, Sight lenses &amp; Robotics excluded.</small></div></div>`:'<p class="hb-sub">New referral earnings are paused. Your prior activity remains available.</p>'}
+    ${link?`<div class="hb-ambassador-link"><label for="ambassador-link">Your personal share link ${shareLabel?`<span class="muted">(${esc(shareLabel)} also works at checkout)</span>`:''}</label><div><input id="ambassador-link" class="hb-text-input" readonly value="${esc(link)}"><button type="button" class="hb-btn hb-btn-dark" data-hb="copy-referral">Copy link</button></div></div>`:''}
+    <div class="hb-hub-stats"><div><strong>${money(data?.totals?.readyCents??data?.totals?.approvedCents)}</strong><small>Ready to credit</small></div><div><strong>${money(data?.totals?.creditedCents??data?.totals?.paidCents)}</strong><small>In HeartBadge Draw</small></div><div><strong>${money(data?.totals?.pendingCents)}</strong><small>Awaiting payment</small></div></div>
+    ${data?.sales?.length?`<div class="hb-ambassador-sales">${data.sales.map(s=>`<div><span><b>${esc(s.orderNumber)}${s.kind==='access_renewal'?' · Access renewal':''}</b><small>${esc(commissionLabels[s.status]||s.status)}${s.periodStart?' · '+esc(new Date(s.periodStart).toLocaleDateString('en-US',{month:'short',year:'numeric',timeZone:'UTC'})):''}</small>${s.lines?.length?s.lines.map(l=>`<small>${esc(l.name)} · ${l.rateBps/100}% · ${money(l.commissionCents)}</small>`).join(''):`<small>${s.rateBps/100}%</small>`}</span><strong>${money(s.commissionCents)}</strong></div>`).join('')}</div>`:'<p class="hb-sub">No referred orders yet. Share your link or HeartBadge profile name to start earning.</p>'}
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center">
+      <a class="hb-btn hb-btn-dark" href="${esc(drawUrl)}" target="_blank" rel="noopener noreferrer">Open HeartBadge Draw ↗</a>
+      ${!data?.referralCode&&policy?.enabled?`<button type="button" class="hb-btn" data-hb="join-ambassador" ${ambassadorBusy?'disabled':''}>Save referral code</button>`:''}
+    </div>
+    <p class="hb-privacy-note">Commissions apply to full-price orders of eligible hardware &amp; Access (first 12 months). Steadwell Sight, Sight lenses, Robotics, discounted orders, self-referrals, tax &amp; shipping are excluded. Approved commissions are credited directly into your HeartBadge Draw balance (and reversed if an order is refunded or disputed).</p>
   </section>`;
 }
 function fmtMemberHandle(raw){
@@ -871,7 +925,7 @@ async function startCheckout(){
     const res=await fetch('/api/checkout',{
       method:'POST',
       headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({build,promos:activePromos,referralCode:incomingReferral})
+      body:JSON.stringify({build,promos:activePromos,referrer:incomingReferral,referralCode:incomingReferral,referralSource})
     });
     const data=await res.json().catch(()=>({}));
     if(!res.ok||!data.url){
@@ -968,7 +1022,9 @@ function handle(act,v,b){
     case 'extra':toggleExtra(v);break;
     case 'edition':build.edition=v;render();break;
     case 'owned':resetSponsor();build.owned=!build.owned;prunePromos(build);render();break;
-    case 'clear-referral':incomingReferral=null;try{sessionStorage.removeItem('steadwell.referral');}catch{}render();break;
+    case 'clear-referral':incomingReferral=null;referralResolved=null;referralDraft='';referralError='';try{sessionStorage.removeItem('steadwell.referral');sessionStorage.removeItem('steadwell.referralSource');}catch{}render();break;
+    case 'ref-open':referralOpen=true;referralError='';render();$('#ref-input')?.focus();break;
+    case 'ref-close':referralOpen=false;referralError='';render();break;
     case 'promo-open':promoOpen[v]=true;promoError[v]='';render();$(`[data-promo-input="${v}"]`)?.focus();break;
     case 'promo-close':promoOpen[v]=false;promoError[v]='';render();break;
     case 'promo-remove':delete promos[v];promoError[v]='';render();toast('Coupon removed.');break;
@@ -1035,7 +1091,6 @@ document.addEventListener('click',e=>{
     else if(act==='refresh-orders')refreshMemberOrders();
     else if(act==='refresh-ambassador')refreshAmbassador();
     else if(act==='join-ambassador'){
-      if(!$('#ambassador-consent')?.checked){toast('Confirm the program conditions to activate your link.');return;}
       refreshAmbassador(true);
     }
     else if(act==='copy-referral'){
@@ -1175,6 +1230,11 @@ document.addEventListener('submit',e=>{
     })
       .then(()=>{memberOrderMsg='Message sent to Steadwell and saved to your HeartBadge thread.';memberEditOrderId=id;memberOrderTab='messages';refreshMemberOrders();})
       .catch(err=>toast(err.message));
+    return;
+  }
+  if(e.target.dataset?.refForm){
+    e.preventDefault();
+    applyReferral();
     return;
   }
   if(e.target.dataset?.promoForm){
