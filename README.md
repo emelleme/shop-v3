@@ -52,7 +52,7 @@ Schema migrations live in `migrations/0001_init.sql`, `migrations/0002_fulfillme
 ### Required secrets (set in Cloudflare Pages dashboard, never in Git)
 
 - `STRIPE_SECRET_KEY` — supports `sk_test_...` for end-to-end verification (uses dynamic `price_data`) and `sk_live_...` for live checkout (uses confirmed Stripe Price IDs in `functions/_lib/catalog.mjs`).
-- `STRIPE_WEBHOOK_SECRET` — signing secret for `/api/stripe/webhook` (`checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired`, `charge.refunded`).
+- `STRIPE_WEBHOOK_SECRET` — signing secret for `/api/stripe/webhook` (`checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired`, `charge.refunded`, `invoice.payment_succeeded`, `charge.dispute.created`).
 - `HEARTBADGE_RP_KEY` — HeartBadge Relying Party key for `/api/rp/heartcode/*` (enables QR Pair, 8-character HeartCodes, and WebAuthn passkeys on `shop.steadwell.solutions`).
 - `HEARTBADGE_SESSION_SECRET` — HMAC secret signing `HttpOnly` HeartBadge session cookies (`__Host-steadwell_hb`).
 - `HEARTBADGE_OIDC_CLIENT_ID` & `HEARTBADGE_OIDC_CLIENT_SECRET` — optional; enables one-click **Continue with HeartBadge** OIDC sign-in.
@@ -79,38 +79,74 @@ Schema migrations live in `migrations/0001_init.sql`, `migrations/0002_fulfillme
 
 ## Steadwell Ambassadors (staged)
 
-The private HeartBadge member hub (`/#orders`) has a referral panel; the admin
-console's **Ambassadors** tab reviews attributed orders. This release records
-commission estimates and manual USD settlement references only. It does not move
-funds, enable automated withdrawals, or change the HeartBadge membership referral
-program.
+The private HeartBadge member hub (`/#orders`) provides a free referral link and
+commission history; the admin console's **Ambassadors** tab reviews individual
+checkout and renewal entries. These are single-level product-sale commissions,
+not HeartBadge membership commissions. Payouts are manually reviewed and externally
+settled in USD; this store only records completed settlements.
 
-**Launch gate:** Apply migration `0009_ambassadors.sql` in preview and production.
-Leave enrollment disabled until approved terms, payout procedures and SKU margins
-have been reviewed. Set the following Pages variables only after sign-off:
+### Confirmed product rates
 
-| Variable | Proposed value / behavior |
+| Product | Founding rate |
+| --- | ---: |
+| Full-price CoRA TH-01 | 25% |
+| Steadwell Sound Pocket | 25% |
+| Steadwell Sight | 10% |
+| Steadwell Access | 25% for the first 12 billing months |
+| Other explicitly margin-approved retail SKUs | 25% |
+| Robotics | Excluded |
+
+All rates are applied per eligible line item (integer cents, nearest cent), so
+Sight retains its own rate in a mixed cart. Sales tax, shipping, discounted orders,
+test payments, refunded orders, self-referrals, and unapproved products are excluded.
+Access is eligible on a mixed physical/digital cart as well as a standalone
+subscription. Monthly Access pays $1.75 per qualifying $6.99 invoice, up to 12
+payments ($21.00 total); annual Access pays $17.50 on the first eligible $69.99
+invoice only. Twelve months begin at the initial recurring line's billing period;
+no commissions on the second year, prorations, changed subscription items or prices,
+discounted/zero-dollar invoices, or off-platform payments. Rate and eligibility
+are snapshotted on the initial checkout; renewals continue through that customer's
+first year even if new enrollment is paused. Each renewal is keyed by invoice
+and billing period; an additional cap of eleven monthly renewals prevents over-credit.
+
+### Launch and migration
+
+Apply D1 migrations `0009_ambassadors.sql` and
+`0010_ambassador_product_rates_access.sql` in preview and production before
+enabling. Keep enrollment paused until preview testing, terms and external
+payout procedures are verified.
+
+| Variable | Setting |
 | --- | --- |
-| `AMBASSADOR_PROGRAM_ENABLED` | `true` to open enrollment (unset/off by default) |
-| `AMBASSADOR_APPROVED_SKUS` | Explicit margin-approved subset of `cora-th-01,steadwell-sight,steadwell-sound`; empty means no enrollment |
-| `AMBASSADOR_PROMO_RATE_BPS` | `3500` (35%) proposed, or `2500` (25%); maximum 3500 |
-| `AMBASSADOR_STANDARD_RATE_BPS` | Set `2500` only if approved for January; default 0 pauses new attribution |
+| `AMBASSADOR_PROGRAM_ENABLED` | `true` opens enrollment; false/unset by default |
+| `AMBASSADOR_APPROVED_SKUS` | Defaults to four confirmed SKUs: `cora-th-01,steadwell-sight,steadwell-sound,steadwell-access`. Add other margin-approved retail SKUs explicitly; empty disables all |
+| `AMBASSADOR_PROMO_RATE_BPS` | `2500` (25%) |
+| `AMBASSADOR_SIGHT_RATE_BPS` | `1000` (10%) |
+| `AMBASSADOR_STANDARD_RATE_BPS` | Default 0 pauses new attribution after the founding window; configure future approved rate separately |
 
-Founding rate: checkout created Dec 25–31, 2026 (America/New_York, ends
-2027-01-01 05:00 UTC); payment may complete later. The rate is snapshotted when
-checkout starts. Referral codes are opaque, use last valid link in the current
-browser's tab session, and never expose a HeartBadge identifier. One member per
-order; no commissions on recruitment. Test payments, subscriptions (including
-mixed subscription carts), robot deposits/turnkey sales, discounted orders
-(including discounts applied in Stripe), shipping, taxes, custom lenses and
-accessories are excluded. Any full/partial refund or known self-referral
-invalidates an unpaid commission. If already settled, such an order is flagged
-for manual adjustment. Guest buyer identity and payment disputes must be
-reviewed against Stripe and customer details by an administrator.
+Founding window: checkout started Dec 25–31, 2026, America/New_York (ends
+2027-01-01 05:00 UTC). A qualifying Access subscription retains its snapshotted
+rate for its first twelve billing months, regardless of later campaign settings.
+Referral codes are opaque; the last valid link in the current tab session applies.
 
-To approve, the existing Stripe webhook must confirm live payment, fulfillment
-must show delivered, and at least 14 days must have elapsed since payment. The
-admin must review refunds, disputes and self-referrals before approving and before
-recording an already-completed external payment with an external settlement
-reference. Approval is not a payout. No customer PII is exposed to ambassadors.
-Disable enrollment to stop new attribution while preserving prior activity.
+### Stripe and review setup
+
+In the existing Stripe webhook destination add **`invoice.payment_succeeded`**
+and **`charge.dispute.created`**, retaining Checkout and `charge.refunded` events.
+Subscription Checkout uses the signed session's subscription and first invoice
+IDs. Invoice payment reconciliation reads Stripe invoice/payment intent objects
+(and the invoice payments list on newer API versions), verifies a live USD cash
+payment and links the first PaymentIntent for refund handling. Renewals are issued
+only on `subscription_cycle` invoices belonging to the original Access subscription.
+If an initial invoice cannot be verified, its commission stays on hold; use
+**Verify payment** in the admin tab to retry. Failed renewal lookups return 503
+so Stripe can retry; monitor delivery failures in Stripe.
+
+Physical or mixed orders require delivery; Access-only and renewal entries require
+a verified payment, not shipping. All entries require a 14-day payment hold and
+admin review. Refunds and disputes invalidate unpaid commissions; a completed
+settlement is flagged for manual adjustment. Access invoices are rechecked via
+Stripe before approval and recording settlement. Guest buyer identity, chargebacks
+and other unusual payment cases require manual review; no automatic payout is made.
+Test with Stripe test data/preview before enabling live enrollment; the program
+itself only accrues for live-mode orders.
