@@ -318,6 +318,7 @@ function about(){
     <div class="about-actions">
       ${btn('go-steadwellian','','Build a Steadwellian','primary wide')}
       ${btn('go-robots','','Explore Robots','secondary wide')}
+      <a class="about-ext" href="https://steadwell.solutions/start" target="_blank" rel="noopener">Start at Steadwell Academy ${icon('ext',14)}</a>
       <a class="about-ext" href="https://steadwell.solutions" target="_blank" rel="noopener">Visit steadwell.solutions ${icon('ext',14)}</a>
     </div>`);
   $('#dialog').classList.add('spec-dialog');
