@@ -21,6 +21,15 @@ let hbHubOpen=false,memberOrders=[],memberOrdersLoading=false,memberOrdersErr=''
 let ambassadorData=null,ambassadorError='',ambassadorBusy=false,ambassadorOwner=null,ambassadorGeneration=0;
 let accessConsentChecked=false;
 let incomingReferral=null,referralSource='url',referralResolved=null,referralDraft='',referralOpen=false,referralBusy=false,referralError='';
+function readRefCookie(){
+  try{
+    const m=document.cookie.match(/(?:^|;\s*)sw_ref=([^;]+)/);
+    return m?decodeURIComponent(m[1]).trim().replace(/^@+/,'').slice(0,80):'';
+  }catch{return '';}
+}
+function clearRefCookie(){
+  try{document.cookie='sw_ref=; Path=/; Max-Age=0; SameSite=Lax';}catch{}
+}
 try {
   const u=new URL(location.href), rawRef=u.searchParams.get('ref');
   if(rawRef!==null){
@@ -32,10 +41,11 @@ try {
     }
     u.searchParams.delete('ref');history.replaceState(null,'',u.pathname+u.search+u.hash);
   }else{
-    const saved=sessionStorage.getItem('steadwell.referral');
+    const saved=sessionStorage.getItem('steadwell.referral')||readRefCookie();
     if(saved){
       incomingReferral=saved;referralDraft=saved;
       referralSource=sessionStorage.getItem('steadwell.referralSource')||'url';
+      sessionStorage.setItem('steadwell.referral',saved);
     }
   }
 }catch{}
@@ -467,6 +477,8 @@ function about(){
     <div class="about-actions">
       ${btn('go-steadwellian','','Build a Steadwellian','primary wide')}
       ${btn('go-robots','','Explore Robots','secondary wide')}
+      <a class="about-ext" href="/start/">Become a Steadwell Ambassador →</a>
+      <a class="about-ext" href="/ambassador/">Ambassador Dashboard →</a>
       <a class="about-ext" href="https://steadwell.solutions/start" target="_blank" rel="noopener">Start at Steadwell Academy ${icon('ext',14)}</a>
       <a class="about-ext" href="https://steadwell.solutions" target="_blank" rel="noopener">Visit steadwell.solutions ${icon('ext',14)}</a>
     </div>`);
@@ -538,7 +550,7 @@ const commissionLabels={awaiting_payment:'Awaiting payment',payment_verification
 function referralBox(){
   if(incomingReferral){
     const display=referralResolved?.label||(/^[0-9a-f]{32}$/.test(incomingReferral)?'Ambassador link applied':incomingReferral.startsWith('@')?incomingReferral:`@${incomingReferral}`);
-    return `<div class="twocol purpose-line referral-applied"><span><b>HeartBadge referral · ${esc(display)}</b><small class="ship-note">${referralResolved?.found?'Verified HeartBadge member. Qualifying items earn them commission at no cost to you.':'Qualifying full-price items (excl. Sight &amp; Robotics) earn them commission. Your price is unchanged.'}</small></span>${btn('clear-referral','','Remove','textlink')}</div>`;
+    return `<div class="twocol purpose-line referral-applied"><span><b>HeartBadge referral · ${esc(display)}</b><small class="ship-note">${referralResolved?.found?'Verified HeartBadge member. Qualifying items earn them commission at no cost to you.':'Qualifying full-price items (excl. Steadwell Sight) earn them commission. Your price is unchanged.'}</small></span>${btn('clear-referral','','Remove','textlink')}</div>`;
   }
   if(!referralOpen){
     return `<div class="promo-slot referral-slot">${btn('ref-open','','+ Referred by a HeartBadge member?','promo-trigger')}</div>`;
@@ -578,7 +590,7 @@ function renderAmbassadorCard(){
   if(!data&&!ambassadorBusy&&!ambassadorError)return '';
   const money=c=>usd(c||0);
   const shareParam=data?.shareParam||data?.referralCode||'';
-  const link=shareParam?new URL('/?ref='+encodeURIComponent(shareParam),location.origin).href:'';
+  const link=data?.links?.vanityUrl||(shareParam?new URL('/'+encodeURIComponent(shareParam),location.origin).href:'');
   const shareLabel=data?.shareHandle?fmtMemberHandle(data.shareHandle):'';
   const drawUrl=data?.hbDrawUrl||'https://heartbadge.com/dashboard';
   if(!policy?.enabled&&!link&&!data?.sales?.length&&!ambassadorError&&!ambassadorBusy)return '';
@@ -586,15 +598,16 @@ function renderAmbassadorCard(){
     <div class="hb-orders-head"><h3>Steadwell Commissions &amp; Draw</h3><button type="button" class="hb-link-btn" data-hb="refresh-ambassador" ${ambassadorBusy?'disabled':''}>Refresh</button></div>
     ${ambassadorError?`<div class="hb-alert is-err" role="alert">${esc(ambassadorError)}</div>`:''}
     ${ambassadorBusy?'<p class="hb-sub" role="status">Loading commission activity…</p>':''}
-    ${policy?.enabled?`<div class="hb-ambassador-hero"><div><small>${policy.promo?'Year-end commission':'Sales commission'}</small><strong>${policy.rateBps/100}%</strong></div><div><b>Share Steadwell. Earn into HeartBadge Draw.</b><small>${policy.promo?'Full-price orders through Dec 31, 2026 · Eastern time.':''}</small><small>All retail hardware &amp; Access (first 12 mos) · Sight, Sight lenses &amp; Robotics excluded.</small></div></div>`:'<p class="hb-sub">New referral earnings are paused. Your prior activity remains available.</p>'}
+    ${policy?.enabled?`<div class="hb-ambassador-hero"><div><small>${policy.promo?'Up to':'Sales rate'}</small><strong>${policy.rateBps/100}%</strong></div><div><b>Share Steadwell. Earn into HeartBadge Draw.</b><small>25% Retail &amp; Access · ${policy.workshopRateBps/100}% Workshop/Studio · ${policy.roboticsRateBps/100}% Robotics (RP1 / Pro).</small><small>${policy.promo?'Full-price orders through Dec 31, 2026 ET · Sight excluded.':''}</small></div></div>`:'<p class="hb-sub">New referral earnings are paused. Your prior activity remains available.</p>'}
     ${link?`<div class="hb-ambassador-link"><label for="ambassador-link">Your personal share link ${shareLabel?`<span class="muted">(${esc(shareLabel)} also works at checkout)</span>`:''}</label><div><input id="ambassador-link" class="hb-text-input" readonly value="${esc(link)}"><button type="button" class="hb-btn hb-btn-dark" data-hb="copy-referral">Copy link</button></div></div>`:''}
     <div class="hb-hub-stats"><div><strong>${money(data?.totals?.readyCents??data?.totals?.approvedCents)}</strong><small>Ready to credit</small></div><div><strong>${money(data?.totals?.creditedCents??data?.totals?.paidCents)}</strong><small>In HeartBadge Draw</small></div><div><strong>${money(data?.totals?.pendingCents)}</strong><small>Awaiting payment</small></div></div>
     ${data?.sales?.length?`<div class="hb-ambassador-sales">${data.sales.map(s=>`<div><span><b>${esc(s.orderNumber)}${s.kind==='access_renewal'?' · Access renewal':''}</b><small>${esc(commissionLabels[s.status]||s.status)}${s.periodStart?' · '+esc(new Date(s.periodStart).toLocaleDateString('en-US',{month:'short',year:'numeric',timeZone:'UTC'})):''}</small>${s.lines?.length?s.lines.map(l=>`<small>${esc(l.name)} · ${l.rateBps/100}% · ${money(l.commissionCents)}</small>`).join(''):`<small>${s.rateBps/100}%</small>`}</span><strong>${money(s.commissionCents)}</strong></div>`).join('')}</div>`:'<p class="hb-sub">No referred orders yet. Share your link or HeartBadge profile name to start earning.</p>'}
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center">
-      <a class="hb-btn hb-btn-dark" href="${esc(drawUrl)}" target="_blank" rel="noopener noreferrer">Open HeartBadge Draw ↗</a>
-      ${!data?.referralCode&&policy?.enabled?`<button type="button" class="hb-btn" data-hb="join-ambassador" ${ambassadorBusy?'disabled':''}>Save referral code</button>`:''}
+      <a class="hb-btn hb-btn-primary" href="/ambassador/">Open Ambassador Dashboard →</a>
+      <a class="hb-btn hb-btn-dark" href="${esc(drawUrl)}" target="_blank" rel="noopener noreferrer">HeartBadge Draw ↗</a>
+      ${!data?.agreementCurrent&&policy?.enabled?`<a class="hb-btn" href="/start/">Complete Onboarding</a>`:''}
     </div>
-    <p class="hb-privacy-note">Commissions apply to full-price orders of eligible hardware &amp; Access (first 12 months). Steadwell Sight, Sight lenses, Robotics, discounted orders, self-referrals, tax &amp; shipping are excluded. Approved commissions are credited directly into your HeartBadge Draw balance (and reversed if an order is refunded or disputed).</p>
+    <p class="hb-privacy-note">Commissions apply to full-price qualifying orders under schedule <span style="font-family:ui-monospace,Menlo,monospace">${esc(policy?.scheduleVersion||'commissions-2026-12-v1')}</span>. Steadwell Sight, Sight lenses, promo-discounted orders, self-referrals, tax &amp; shipping are excluded. Approved commissions credit directly to HeartBadge Draw.</p>
   </section>`;
 }
 function fmtMemberHandle(raw){
@@ -1038,7 +1051,7 @@ function handle(act,v,b){
     case 'extra':toggleExtra(v);break;
     case 'edition':build.edition=v;render();break;
     case 'owned':resetSponsor();build.owned=!build.owned;prunePromos(build);render();break;
-    case 'clear-referral':incomingReferral=null;referralResolved=null;referralDraft='';referralError='';try{sessionStorage.removeItem('steadwell.referral');sessionStorage.removeItem('steadwell.referralSource');}catch{}render();break;
+    case 'clear-referral':incomingReferral=null;referralResolved=null;referralDraft='';referralError='';clearRefCookie();try{sessionStorage.removeItem('steadwell.referral');sessionStorage.removeItem('steadwell.referralSource');}catch{}render();robots?.refresh?.();break;
     case 'ref-open':referralOpen=true;referralError='';render();$('#ref-input')?.focus();break;
     case 'ref-close':referralOpen=false;referralError='';render();break;
     case 'promo-open':promoOpen[v]=true;promoError[v]='';render();$(`[data-promo-input="${v}"]`)?.focus();break;
@@ -1277,7 +1290,18 @@ const lensWizard=createSightLensWizard({
 $$('[data-icon]').forEach(el=>el.outerHTML=icon(el.dataset.icon));
 render(true);
 
-const robots=robotBuilders({modal,close,esc,toast,colors,heart,updateCount,openHeartBadge:openHeartBadgeHub,getCatalogState:()=>catalogState,systemOn:()=>{if(expanded)setExpanded(false);highlight=null;stage();}});
+const referralBridge={
+  get:()=>({code:incomingReferral,source:referralSource,resolved:referralResolved}),
+  set:(raw,resolved)=>{
+    incomingReferral=raw;referralDraft=raw;referralSource='checkout';referralResolved=resolved||null;
+    try{sessionStorage.setItem('steadwell.referral',raw);sessionStorage.setItem('steadwell.referralSource','checkout');}catch{}
+  },
+  clear:()=>{
+    incomingReferral=null;referralResolved=null;referralDraft='';referralError='';clearRefCookie();
+    try{sessionStorage.removeItem('steadwell.referral');sessionStorage.removeItem('steadwell.referralSource');}catch{}
+  }
+};
+const robots=robotBuilders({modal,close,esc,toast,colors,heart,updateCount,openHeartBadge:openHeartBadgeHub,getCatalogState:()=>catalogState,referral:referralBridge,systemOn:()=>{if(expanded)setExpanded(false);highlight=null;stage();}});
 hbClient.onChange=(snap)=>{
   const owner=snap.session?.memberRef||null;
   if(owner!==ambassadorOwner){

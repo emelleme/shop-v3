@@ -13,6 +13,8 @@ import {
 import { handleMemberAmbassador } from './functions/api/member/ambassador.js';
 import { handleAdminAmbassadors } from './functions/api/admin/ambassadors.js';
 import { handleResolveReferral } from './functions/api/referral/resolve.js';
+import { handleGetCommissionRegistry } from './functions/api/ambassador/registry.js';
+import { handleVanityReferral } from './functions/[handle].js';
 import { handleCreateCheckout } from './functions/api/checkout.js';
 import { handleStripeWebhook } from './functions/api/stripe/webhook.js';
 import { mintHeartCodeSessionCookie } from './functions/_lib/heartbadge.mjs';
@@ -31,8 +33,10 @@ const config = {
   SITE_URL: origin,
   AMBASSADOR_PROGRAM_ENABLED: 'true',
   AMBASSADOR_APPROVED_SKUS:
-    'cora-th-01,steadwell-sound,vita-edge,vita-studio,foundry-gx1,steadwell-pocket,steadwell-mic,model-pack-creator,quack,steadwell-access',
+    'cora-th-01,steadwell-sound,vita-edge,vita-studio,foundry-gx1,steadwell-pocket,steadwell-mic,model-pack-creator,quack,steadwell-access,roboparty-rp1,roboparty-rp1-pro',
   AMBASSADOR_PROMO_RATE_BPS: '2500',
+  AMBASSADOR_WORKSHOP_RATE_BPS: '2000',
+  AMBASSADOR_ROBOTICS_RATE_BPS: '1000',
   AMBASSADOR_SIGHT_RATE_BPS: '0',
   AMBASSADOR_STANDARD_RATE_BPS: '0',
 };
@@ -53,19 +57,22 @@ function realDb() {
 
 const item = (sku, unitAmountCents, extra = {}) => ({ sku, unitAmountCents, quantity: 1, ...extra });
 
-test('policy: 25% on all retail hardware + Access through Dec 31 ET; Sight, lenses, Robotics, and promos are 0%', () => {
+test('policy: 25% retail + Access, 20% Workshop/Studio, 10% Robotics; Sight, lenses, and promos are 0%', () => {
   assert.equal(ambassadorPolicy({}, date).enabled, false);
   assert.equal(ambassadorPolicy({ ...config, STRIPE_SECRET_KEY: 'sk_test_mock' }, date).enabled, false);
   const p = ambassadorPolicy(config, date);
   assert.equal(p.enabled, true);
   assert.equal(p.promo, true);
+  assert.equal(p.scheduleVersion, 'commissions-2026-12-v1');
   assert.equal(p.rateBps, 2500);
+  assert.equal(p.workshopRateBps, 2000);
+  assert.equal(p.roboticsRateBps, 1000);
   assert.equal(ambassadorPolicy(config, Date.parse('2026-12-26T04:59:59Z')).enabled, false);
   assert.equal(ambassadorPolicy(config, Date.parse('2026-12-26T05:00:00Z')).rateBps, 2500);
   assert.equal(ambassadorPolicy(config, Date.parse('2027-01-01T04:59:59Z')).rateBps, 2500);
   assert.equal(ambassadorPolicy(config, Date.parse('2027-01-01T05:00:00Z')).enabled, false);
 
-  // Mixed cart: TH-01 ($499) + Sound ($299) + Mic ($49) eligible at 25%; Sight + lenses + Robotics excluded
+  // Mixed cart: TH-01 ($499 @ 25%) + Sound ($299 @ 25%) + Mic ($49 @ 25%) + VITA Edge ($2,499 @ 20%) + RP1 ($45,000 @ 10%); Sight + lenses excluded
   const mixed = quoteAmbassadorCommission(
     {
       checkoutMode: 'payment',
@@ -73,6 +80,7 @@ test('policy: 25% on all retail hardware + Access through Dec 31 ET; Sight, lens
         item('cora-th-01', 49900),
         item('steadwell-sound', 29900),
         item('steadwell-mic', 4900),
+        item('vita-edge', 249900),
         item('steadwell-sight', 49900),
         item('steadwell-sight-lens', 6000),
         item('roboparty-rp1', 4500000),
@@ -80,9 +88,33 @@ test('policy: 25% on all retail hardware + Access through Dec 31 ET; Sight, lens
     },
     p
   );
-  assert.equal(mixed.eligibleCents, 84700);
-  assert.equal(mixed.commissionCents, 21175);
-  assert.deepEqual(mixed.lines.map((l) => l.sku), ['cora-th-01', 'steadwell-sound', 'steadwell-mic']);
+  assert.equal(mixed.commissionScheduleVersion, 'commissions-2026-12-v1');
+  assert.equal(mixed.eligibleCents, 4834600);
+  // 12475 + 7475 + 1225 + 49980 + 450000 = 521155
+  assert.equal(mixed.commissionCents, 521155);
+  assert.deepEqual(mixed.lines.map((l) => [l.sku, l.rateBps]), [
+    ['cora-th-01', 2500],
+    ['steadwell-sound', 2500],
+    ['steadwell-mic', 2500],
+    ['vita-edge', 2000],
+    ['roboparty-rp1', 1000],
+  ]);
+
+  // Workshop / Studio tier at 20%
+  const studioQuote = quoteAmbassadorCommission(
+    { checkoutMode: 'payment', items: [item('vita-studio', 419900), item('foundry-gx1', 429900)] },
+    p
+  );
+  assert.equal(studioQuote.rateBps, 2000);
+  assert.equal(studioQuote.commissionCents, 83980 + 85980);
+
+  // Robotics tier at 10% (both $2,500 deposit and $55,000 turnkey)
+  const robotDepositQuote = quoteAmbassadorCommission(
+    { checkoutMode: 'payment', kind: 'robotics', items: [item('roboparty-rp1-pro', 250000, { quantity: 2 })] },
+    p
+  );
+  assert.equal(robotDepositQuote.rateBps, 1000);
+  assert.equal(robotDepositQuote.commissionCents, 50000);
 
   // Sight-only or Sight + lenses earns null (0%)
   assert.equal(
@@ -107,8 +139,7 @@ test('policy: 25% on all retail hardware + Access through Dec 31 ET; Sight, lens
     ).commissionCents,
     1750
   );
-  // Robotics & promo-discounted orders excluded
-  assert.equal(quoteAmbassadorCommission({ checkoutMode: 'payment', items: [item('roboparty-rp1', 4500000)] }, p), null);
+  // Promo-discounted orders excluded
   assert.equal(
     quoteAmbassadorCommission(
       { checkoutMode: 'payment', items: [item('cora-th-01', 49900, { promoCode: 'FOUNDER37', discountCents: 20000 })] },
@@ -505,6 +536,97 @@ test('Access first invoice and twelve-month recurring ledger: immediate eligibil
   assert.ok(renewalRow);
   assert.equal(renewalRow.commission_cents, 175);
   assert.equal(commissionStatus(renewalRow, date), 'ready_to_credit');
+
+  DB.raw.close();
+});
+
+test('robotics 10% checkout attribution, versioned SHA-256 agreement receipt, public registry endpoint, and vanity handle route', async () => {
+  const DB = realDb();
+  const env = { ...config, DB };
+  const { aliceRef, fetchImpl } = mockHeartBadgeFetch();
+  const alice = await cookie(env, aliceRef);
+  const buyer = await cookie(env, 'mr_33333333333333333333333333333333');
+
+  // 1. Public Commission Registry endpoint exposes live 25% / 20% / 10% tiers
+  const regRes = handleGetCommissionRegistry({ env, nowMs: date });
+  assert.equal(regRes.status, 200);
+  const regJson = await regRes.json();
+  assert.equal(regJson.registry.scheduleVersion, 'commissions-2026-12-v1');
+  assert.equal(regJson.registry.workshopRateBps, 2000);
+  assert.equal(regJson.registry.roboticsRateBps, 1000);
+
+  // 2. Onboarding agreement acceptance creates SHA-256 ambassador_agreements receipt + vanity links
+  const joinRes = await handleMemberAmbassador({
+    request: memberReq(alice, 'POST', { accept: true }),
+    env,
+    nowMs: date,
+    fetchImpl,
+  });
+  assert.equal(joinRes.status, 200);
+  const joinJson = await joinRes.json();
+  assert.equal(joinJson.agreementCurrent, true);
+  assert.equal(joinJson.agreement.programId, 'steadwell-ambassador');
+  assert.equal(joinJson.agreement.commissionScheduleVersion, 'commissions-2026-12-v1');
+  assert.ok(joinJson.agreement.agreementHash.startsWith('sha256:'));
+  assert.ok(joinJson.agreement.credentialId.startsWith('SW-AMB-'));
+  assert.ok(joinJson.links.vanityUrl.startsWith(origin + '/'));
+
+  // 3. Vanity redirect /FREE sets sw_ref cookie & redirects cleanly; reserved routes pass through via next()
+  let passedNext = false;
+  const adminPass = await handleVanityReferral({
+    request: new Request(origin + '/admin'),
+    params: { handle: 'admin' },
+    env,
+    nowMs: date,
+    fetchImpl,
+    next: () => {
+      passedNext = true;
+      return new Response('admin-ok');
+    },
+  });
+  assert.equal(passedNext, true);
+  assert.equal(await adminPass.text(), 'admin-ok');
+
+  const vanityRes = await handleVanityReferral({
+    request: new Request(origin + '/FREE?tab=robotics'),
+    params: { handle: 'FREE' },
+    env,
+    nowMs: date,
+    fetchImpl,
+    next: () => new Response('miss', { status: 404 }),
+  });
+  assert.equal(vanityRes.status, 302);
+  assert.equal(vanityRes.headers.get('Location'), `${origin}/?ref=FREE#robotics`);
+  assert.match(vanityRes.headers.get('Set-Cookie') || '', /sw_ref=FREE;/);
+
+  // 4. Robotics RP1 Pro $2,500 deposit via /api/checkout earns 10% ($250) and snapshots commission_schedule_version
+  const robotCheckout = await handleCreateCheckout({
+    request: new Request(origin + '/api/checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: buyer },
+      body: JSON.stringify({
+        robotBuild: { id: 'rp1-pro', paint: 'pearl', trim: 'cobalt', head: 'screen', hands: 'rphand', qty: 1 },
+        paymentPlan: 'deposit',
+        referrer: '@FREE',
+        referralSource: 'checkout',
+      }),
+    }),
+    env,
+    nowMs: date,
+    fetchImpl,
+  });
+  assert.equal(robotCheckout.status, 200);
+  const robotOrder = await robotCheckout.json();
+  const robotSale = await readAmbassadorSale(DB, robotOrder.orderId);
+  assert.ok(robotSale);
+  assert.equal(robotSale.rate_bps, 1000);
+  assert.equal(robotSale.eligible_cents, 250000);
+  assert.equal(robotSale.commission_cents, 25000);
+  assert.equal(robotSale.commission_schedule_version, 'commissions-2026-12-v1');
+
+  const dashAfter = await (await handleMemberAmbassador({ request: memberReq(alice), env, nowMs: date, fetchImpl })).json();
+  assert.equal(dashAfter.totals.attributedSalesCents, 250000);
+  assert.equal(dashAfter.totals.pendingSettlementCents, 25000);
 
   DB.raw.close();
 });

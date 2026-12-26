@@ -1,32 +1,15 @@
-import { stripeModeFromKey } from './stripe.mjs';
-import { stripeCatalog } from './catalog.mjs';
 import { logOrderEvent } from './crm.mjs';
+import {
+  COMMISSION_SCHEDULE_VERSION,
+  PERMANENTLY_EXCLUDED_SKUS,
+  PROGRAM_ID,
+  buildAmbassadorAgreementCommitment,
+  canonicalRegistrySku,
+  resolveCommissionRegistry,
+} from './commission-registry.mjs';
 
-const PROMO_START = Date.parse('2026-12-26T05:00:00Z'); // Dec 26, 2026 00:00:00 ET
-const PROMO_END = Date.parse('2027-01-01T05:00:00Z'); // Dec 31, 2026 11:59:59 PM ET
-
-// All retail hardware + Access are eligible at 25% through Dec 31, 2026 ET.
-// Steadwell Sight (frame + custom lenses) and Robotics (RP1 / RP1 Pro) are excluded (0%).
-const EXCLUDED_SKUS = new Set([
-  'steadwell-sight',
-  'steadwell-sight-lens',
-  'roboparty-rp1',
-  'roboparty-rp1-pro',
-]);
-
-const DEFAULT_APPROVED_SKUS = Object.values(stripeCatalog)
-  .filter((p) => !EXCLUDED_SKUS.has(p.sku))
-  .map((p) => p.sku);
-
-const RETAIL = Object.values(stripeCatalog).filter((p) => !EXCLUDED_SKUS.has(p.sku));
-
-const validRate = (value, fallback) => {
-  const n = value == null || value === '' ? fallback : Number(value);
-  return Number.isInteger(n) && n >= 0 && n <= 3500 ? n : 0;
-};
-
-const canonicalSku = (sku) =>
-  ['steadwell-access-monthly', 'steadwell-access-yearly'].includes(sku) ? 'steadwell-access' : sku;
+const EXCLUDED_SKUS = PERMANENTLY_EXCLUDED_SKUS;
+const canonicalSku = canonicalRegistrySku;
 
 export const referralCode = (value) =>
   typeof value === 'string' && /^[0-9a-f]{32}$/.test(value.trim()) ? value.trim() : null;
@@ -34,69 +17,29 @@ export const referralCode = (value) =>
 export function normalizeReferrerQuery(raw) {
   let s = String(raw ?? '').trim();
   if (!s) return '';
-  if (s.includes('?') || /^https?:\/\//i.test(s) || /^shop\.steadwell\.solutions/i.test(s)) {
+  if (s.includes('?') || /^https?:\/\//i.test(s) || /^shop\.steadwell\.(solutions|cc)/i.test(s)) {
     try {
       const u = new URL(/^https?:\/\//i.test(s) ? s : `https://${s}`);
       const q = u.searchParams.get('ref') || u.searchParams.get('referral') || u.searchParams.get('code');
-      if (q) s = q.trim();
+      if (q) {
+        s = q.trim();
+      } else {
+        const seg = u.pathname.replace(/^\/+|\/+$/g, '');
+        if (seg && !seg.includes('/') && !seg.includes('.')) s = seg;
+      }
     } catch {}
   }
   return s.replace(/^@+/, '').slice(0, 80);
 }
 
 export function ambassadorPolicy(env, nowMs = Date.now()) {
-  const rawApproved = env?.AMBASSADOR_APPROVED_SKUS;
-  const approvedList =
-    rawApproved != null && String(rawApproved).trim() !== ''
-      ? String(rawApproved).split(',').map((s) => canonicalSku(s.trim())).filter(Boolean)
-      : DEFAULT_APPROVED_SKUS;
-  const approved = new Set(approvedList.filter((sku) => !EXCLUDED_SKUS.has(sku)));
-
-  const promoRateBps = validRate(env?.AMBASSADOR_PROMO_RATE_BPS, 2500);
-  const standardRateBps = validRate(env?.AMBASSADOR_STANDARD_RATE_BPS, 0);
-  const promo = nowMs >= PROMO_START && nowMs < PROMO_END;
-  const baseRate = promo ? promoRateBps : nowMs >= PROMO_END ? standardRateBps : 0;
-  const sightRate = validRate(env?.AMBASSADOR_SIGHT_RATE_BPS, 0);
-
-  const eligibleProducts = RETAIL
-    .filter((p) => approved.has(p.sku))
-    .map((p) => ({
-      sku: p.sku,
-      name: p.name,
-      rateBps: p.sku === 'steadwell-sight' ? Math.min(sightRate, baseRate) : baseRate,
-    }))
-    .filter((p) => p.rateBps > 0);
-
-  const enabled =
-    env?.AMBASSADOR_PROGRAM_ENABLED === 'true' &&
-    stripeModeFromKey(env?.STRIPE_SECRET_KEY) === 'live' &&
-    eligibleProducts.length > 0;
-
-  return {
-    enabled,
-    promo,
-    rateBps: enabled ? baseRate : 0,
-    promoRateBps,
-    standardRateBps,
-    promoEndsAt: new Date(PROMO_END).toISOString(),
-    eligibleProducts,
-    excludedProducts: [
-      { sku: 'steadwell-sight', name: 'Steadwell Sight: Halo Edition & Custom Lenses' },
-      { sku: 'roboparty-rp1', name: 'Robotics (RP1 / RP1 Pro)' },
-    ],
-    accessTermMonths: 12,
-    payoutRail: 'heartbadge_draw',
-    immediateAfterPayment: true,
-  };
+  return resolveCommissionRegistry(env, nowMs);
 }
 
 // Per-line commission snapshot computed server-side only (never trusted from client).
 export function quoteAmbassadorCommission(order, policy, { ignorePromoDiscount = false } = {}) {
-  if (
-    !policy.enabled ||
-    !['payment', 'subscription'].includes(order.checkoutMode) ||
-    order.kind === 'robotics'
-  ) {
+  const mode = order.checkoutMode || (order.kind === 'robotics' ? 'payment' : null);
+  if (!policy.enabled || !['payment', 'subscription'].includes(mode)) {
     return null;
   }
   const hasPromo =
@@ -146,12 +89,13 @@ export function quoteAmbassadorCommission(order, policy, { ignorePromoDiscount =
     : Math.min(3500, Math.round((commissionCents * 10000) / eligibleCents));
 
   return {
+    commissionScheduleVersion: policy.scheduleVersion || COMMISSION_SCHEDULE_VERSION,
     eligibleCents,
     rateBps,
     commissionCents,
     lines,
     requiresDelivery: order.hasShippable ?? (order.items || []).some((i) => i.shippable !== false),
-    requiresInvoice: order.checkoutMode === 'subscription',
+    requiresInvoice: mode === 'subscription',
     accessSku: access?.sku || null,
     accessPriceCents: access?.eligibleCents || null,
     accessRateBps: access?.rateBps || 0,
@@ -324,14 +268,16 @@ export async function resolveAmbassadorAttribution(
 
 export async function recordAmbassadorAttribution(db, orderId, attribution) {
   if (!attribution) return;
+  const scheduleVersion = attribution.commissionScheduleVersion || COMMISSION_SCHEDULE_VERSION;
   await db
     .prepare(
       `INSERT INTO ambassador_sales (
         order_id, member_ref, eligible_cents, rate_bps, commission_cents,
         lines_json, requires_delivery, requires_invoice,
         access_sku, access_price_cents, access_rate_bps,
-        referrer_input, referrer_label, referrer_hb_code, attribution_source
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        referrer_input, referrer_label, referrer_hb_code, attribution_source,
+        commission_schedule_version
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .bind(
       orderId,
@@ -348,7 +294,8 @@ export async function recordAmbassadorAttribution(db, orderId, attribution) {
       attribution.referrerInput || null,
       attribution.referrerLabel || null,
       attribution.referrerHbCode || null,
-      attribution.attributionSource || 'url'
+      attribution.attributionSource || 'url',
+      scheduleVersion
     )
     .run();
 }
@@ -441,11 +388,12 @@ export async function attachReferrerToOrder(
     return {
       ok: false,
       status: 409,
-      error: 'This order has no commission-eligible items (Steadwell Sight, Sight lenses, and Robotics are excluded).',
+      error: 'This order has no commission-eligible items (Steadwell Sight, custom lenses, and pre-promo orders are excluded).',
     };
   }
 
   const label = resolved.handle || resolved.displayId || resolved.hbReferralCode || resolved.memberRef;
+  const scheduleVersion = quote.commissionScheduleVersion || policy.scheduleVersion || COMMISSION_SCHEDULE_VERSION;
   if (existingSale) {
     await db
       .prepare(
@@ -454,6 +402,7 @@ export async function attachReferrerToOrder(
              lines_json = ?, requires_delivery = ?, requires_invoice = ?,
              access_sku = ?, access_price_cents = ?, access_rate_bps = ?,
              referrer_input = ?, referrer_label = ?, referrer_hb_code = ?,
+             commission_schedule_version = ?,
              attribution_source = 'admin', review_state = 'pending',
              reviewed_by = ?, reviewed_at = datetime('now')
          WHERE order_id = ?`
@@ -472,6 +421,7 @@ export async function attachReferrerToOrder(
         cleaned,
         label,
         resolved.hbReferralCode || null,
+        scheduleVersion,
         actor,
         orderRow.id
       )
@@ -511,20 +461,112 @@ export async function getAmbassador(db, memberRef) {
     .first();
 }
 
-export async function joinAmbassador(db, session) {
+export async function joinAmbassador(db, session, extra = {}) {
   const code = crypto.randomUUID().replaceAll('-', '');
-  const handle = session.handle || session.displayId || null;
+  const handle = extra.handle || session.handle || session.displayId || null;
+  const hbReferralCode = extra.hbReferralCode || null;
   await db
     .prepare(
-      `INSERT INTO ambassador_members (member_ref, referral_code, handle, display_id)
-       VALUES (?, ?, ?, ?)
+      `INSERT INTO ambassador_members (member_ref, referral_code, handle, hb_referral_code, display_id)
+       VALUES (?, ?, ?, ?, ?)
        ON CONFLICT(member_ref) DO UPDATE SET
          handle = COALESCE(excluded.handle, ambassador_members.handle),
+         hb_referral_code = COALESCE(excluded.hb_referral_code, ambassador_members.hb_referral_code),
          display_id = COALESCE(excluded.display_id, ambassador_members.display_id)`
     )
-    .bind(session.memberRef, code, handle, session.displayId || null)
+    .bind(session.memberRef, code, handle, hbReferralCode, session.displayId || null)
     .run();
   return getAmbassador(db, session.memberRef);
+}
+
+export async function getActiveAmbassadorAgreement(db, memberRef) {
+  const row = await db
+    .prepare(
+      `SELECT id, heartbadge_member_id, program_id, agreement_version, agreement_hash,
+              commission_schedule_version, disclosure_policy_version, accepted_at,
+              credential_id, program_status
+       FROM ambassador_agreements
+       WHERE heartbadge_member_id = ? AND program_id = ?
+       ORDER BY accepted_at DESC, rowid DESC
+       LIMIT 1`
+    )
+    .bind(memberRef, PROGRAM_ID)
+    .first()
+    .catch(() => null);
+  if (!row) return null;
+  return {
+    id: row.id,
+    memberRef: row.heartbadge_member_id,
+    programId: row.program_id,
+    agreementVersion: row.agreement_version,
+    agreementHash: row.agreement_hash,
+    commissionScheduleVersion: row.commission_schedule_version,
+    disclosurePolicyVersion: row.disclosure_policy_version,
+    acceptedAt: row.accepted_at,
+    credentialId: row.credential_id,
+    programStatus: row.program_status,
+  };
+}
+
+export async function recordAmbassadorAgreement(db, session, policy) {
+  const commitment = await buildAmbassadorAgreementCommitment({
+    memberRef: session.memberRef,
+    agreementVersion: policy?.agreements?.agreementVersion,
+    commissionScheduleVersion: policy?.scheduleVersion || COMMISSION_SCHEDULE_VERSION,
+    disclosurePolicyVersion: policy?.agreements?.disclosurePolicyVersion,
+  });
+  const existing = await getActiveAmbassadorAgreement(db, session.memberRef);
+  if (
+    existing &&
+    existing.programStatus === 'active' &&
+    existing.agreementVersion === commitment.agreementVersion &&
+    existing.commissionScheduleVersion === commitment.commissionScheduleVersion &&
+    existing.disclosurePolicyVersion === commitment.disclosurePolicyVersion &&
+    existing.agreementHash === commitment.agreementHash
+  ) {
+    return existing;
+  }
+  const id = crypto.randomUUID();
+  await db
+    .prepare(
+      `INSERT INTO ambassador_agreements (
+        id, heartbadge_member_id, program_id, agreement_version, agreement_hash,
+        commission_schedule_version, disclosure_policy_version, credential_id, program_status
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active')`
+    )
+    .bind(
+      id,
+      session.memberRef,
+      commitment.programId,
+      commitment.agreementVersion,
+      commitment.agreementHash,
+      commitment.commissionScheduleVersion,
+      commitment.disclosurePolicyVersion,
+      commitment.credentialId
+    )
+    .run();
+  return getActiveAmbassadorAgreement(db, session.memberRef);
+}
+
+export async function syncAmbassadorHandle(db, env, session, rawHandle, { fetchImpl = fetch } = {}) {
+  const cleaned = normalizeReferrerQuery(rawHandle);
+  if (!cleaned) return { ok: false, status: 400, error: 'Enter your HeartBadge username or referral code.' };
+  const resolved = await resolveReferrerIdentity(db, env, cleaned, { fetchImpl, upsert: false });
+  if (!resolved.found || !resolved.memberRef) {
+    return { ok: false, status: 404, error: `Could not find HeartBadge member "${cleaned}".` };
+  }
+  if (resolved.memberRef !== session.memberRef) {
+    return {
+      ok: false,
+      status: 403,
+      error: 'That HeartBadge username belongs to a different member account.',
+    };
+  }
+  const member = await joinAmbassador(db, session, {
+    handle: resolved.handle || session.handle || session.displayId || null,
+    hbReferralCode: resolved.hbReferralCode || null,
+  });
+  return { ok: true, member };
 }
 
 const SALE_SELECT = `SELECT a.*, m.handle, m.hb_referral_code, m.display_id,
@@ -567,7 +609,7 @@ export function commissionStatus(row) {
 }
 
 const RENEWAL_SELECT = `SELECT r.*, a.member_ref, m.handle, m.hb_referral_code, m.display_id,
-  a.referrer_label, a.referrer_hb_code, a.attribution_source,
+  a.referrer_label, a.referrer_hb_code, a.attribution_source, a.commission_schedule_version,
   o.order_number, o.stripe_mode, o.heartbadge_member_ref AS buyer_ref,
   CASE WHEN o.status='paid' AND COALESCE(o.amount_refunded_cents,0)=0 AND a.review_state!='rejected' AND a.payment_review_required=0 THEN 'paid' ELSE 'refunded' END AS order_status,
   'delivered' AS fulfillment_status, 0 AS requires_delivery, 0 AS requires_invoice,
@@ -603,6 +645,7 @@ export function serializeSale(row, nowMs = Date.now(), admin = false) {
     eligibleCents: row.eligible_cents,
     commissionCents: row.commission_cents,
     rateBps: row.rate_bps,
+    commissionScheduleVersion: row.commission_schedule_version || COMMISSION_SCHEDULE_VERSION,
     lines,
     kind: renewal ? 'access_renewal' : 'checkout',
     ...(renewal ? { periodStart: new Date(row.period_start * 1000).toISOString() } : {}),
@@ -652,19 +695,40 @@ export async function listAmbassadorSales(db, { memberRef = null, nowMs = Date.n
 export function summarizeSales(sales) {
   return sales.reduce(
     (out, sale) => {
+      const validSale = !['ineligible', 'reversed'].includes(sale.status);
+      if (validSale) {
+        out.attributedSalesCents += Number(sale.eligibleCents || 0);
+        out.orderCount += 1;
+      }
       if (['awaiting_payment', 'payment_verification'].includes(sale.status)) {
         out.pendingCents += sale.commissionCents;
+        out.pendingSettlementCents += sale.commissionCents;
+        out.totalCommissionCents += sale.commissionCents;
       } else if (['ready_to_credit', 'approved'].includes(sale.status)) {
         out.approvedCents += sale.commissionCents;
         out.readyCents += sale.commissionCents;
+        out.pendingSettlementCents += sale.commissionCents;
+        out.totalCommissionCents += sale.commissionCents;
       } else if (['credited', 'paid'].includes(sale.status)) {
         out.paidCents += sale.commissionCents;
         out.creditedCents += sale.commissionCents;
+        out.totalCommissionCents += sale.commissionCents;
       } else if (['needs_clawback', 'settlement_review'].includes(sale.status)) {
         out.clawbackCents += sale.commissionCents;
       }
       return out;
     },
-    { pendingCents: 0, readyCents: 0, approvedCents: 0, creditedCents: 0, paidCents: 0, clawbackCents: 0 }
+    {
+      attributedSalesCents: 0,
+      totalCommissionCents: 0,
+      pendingSettlementCents: 0,
+      orderCount: 0,
+      pendingCents: 0,
+      readyCents: 0,
+      approvedCents: 0,
+      creditedCents: 0,
+      paidCents: 0,
+      clawbackCents: 0,
+    }
   );
 }

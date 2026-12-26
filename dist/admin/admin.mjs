@@ -619,7 +619,7 @@ function renderAmbassadors() {
       <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
         <div>
           <h2 style="margin:0 0 6px">Steadwell Ambassadors &amp; HeartBadge Draw</h2>
-          <p style="margin:0 0 6px"><span class="pill ${p.enabled ? 'ok' : 'test'}">${p.enabled ? 'Live · 25% promo' : 'Enrollment paused'}</span> <span class="muted">All retail hardware &amp; Access (first 12 mos) at <strong>25%</strong> through Dec 31, 2026 ET. <strong>Excluded (0%):</strong> Steadwell Sight, Sight lenses, Robotics, promo-discounted orders, self-referrals, tax &amp; shipping.</span></p>
+          <p style="margin:0 0 6px"><span class="pill ${p.enabled ? 'ok' : 'test'}">${p.enabled ? `Live · ${esc(p.scheduleVersion || 'commissions-2026-12-v1')}` : 'Enrollment paused'}</span> <span class="muted"><strong>25%</strong> Retail &amp; Access (first 12 mos through Dec 31 ET) · <strong>20%</strong> Workshop/Studio (VITA Edge, Studio, Foundry GX1) · <strong>10%</strong> Robotics (RP1 &amp; RP1 Pro deposits/turnkey). <strong>Excluded (0%):</strong> Steadwell Sight, Sight lenses, promo-discounted orders, self-referrals, tax &amp; shipping.</span></p>
         </div>
       </div>
       <form id="assign-referrer-form" style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)">
@@ -637,7 +637,7 @@ function renderAmbassadors() {
       <td>${esc(formatIdentity(s.handle || s.memberRef))}${s.hbReferralCode ? `<small class="muted mono" style="display:block">${esc(s.hbReferralCode)}</small>` : ''}</td>
       <td><span class="pill">${esc(s.attributionSource || 'url')}</span></td>
       <td>${usd(s.eligibleCents)}</td>
-      <td><strong>${usd(s.commissionCents)}</strong>${s.lines?.length ? s.lines.map((l) => `<small class="muted" style="display:block">${esc(l.name)} · ${l.rateBps / 100}% · ${usd(l.commissionCents)}</small>`).join('') : ` · ${s.rateBps / 100}%`}</td>
+      <td><strong>${usd(s.commissionCents)}</strong>${s.lines?.length ? s.lines.map((l) => `<small class="muted" style="display:block">${esc(l.name)} · ${l.rateBps / 100}% · ${usd(l.commissionCents)}</small>`).join('') : ` · ${s.rateBps / 100}%`}${s.commissionScheduleVersion ? `<small class="muted mono" style="display:block">${esc(s.commissionScheduleVersion)}</small>` : ''}</td>
       <td><span class="pill ${s.status === 'credited' || s.status === 'paid' ? 'ok' : s.status === 'needs_clawback' || s.status === 'ineligible' ? 'danger' : s.status === 'ready_to_credit' || s.status === 'approved' ? 'pending' : ''}">${esc(ambassadorLabels[s.status] || s.status)}</span>${s.hbLotId ? `<small class="muted mono" style="display:block">lot ${esc(String(s.hbLotId).slice(0, 8))}</small>` : s.settlementRef ? `<small class="muted mono" style="display:block">${esc(s.settlementRef)}</small>` : ''}${s.hbDebtCents ? `<small style="display:block;color:#a02424">debt ${usd(s.hbDebtCents)}</small>` : ''}</td>
       <td style="white-space:nowrap">
         ${s.status === 'payment_verification' ? `<button class="btn sm primary" data-ambassador-action="verify_payment" data-sale-id="${esc(s.entryId)}" data-sale-kind="${esc(s.kind)}">Verify payment</button>` : ''}

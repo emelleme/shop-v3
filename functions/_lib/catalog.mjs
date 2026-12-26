@@ -352,6 +352,7 @@ export function resolveRoboticsOrderFromBuild(rawRobotBuild, paymentPlan = 'depo
 
   return {
     kind: 'robotics',
+    checkoutMode: 'payment',
     paymentPlan: plan,
     stripeMode,
     build: {

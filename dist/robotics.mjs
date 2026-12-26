@@ -135,10 +135,11 @@ function fileRequest(file){
  });
 }
 
-export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,systemOn,getCatalogState,openHeartBadge}){
+export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,systemOn,getCatalogState,openHeartBadge,referral}){
  let active=false,custom=false,member=false,full=false,step=0,groupKey='head',cfgTab='style',libraryData=[],std=start('rp1'),concept=null,draft=phrases[0][1],stageApi=null,instance,serial=0,working=false,receipt=null;
  let paymentPlan='deposit',busyCheckout=false;
  let rPromo=null,rPromoOpen=false,rPromoDraft='',rPromoErr='',rPromoBusy=false;
+ let rRefOpen=false,rRefDraft='',rRefErr='',rRefBusy=false;
  let poForm={name:'',email:'',organization:'',phone:'',targetDate:'',notes:''},poError='';
 
  const editing=()=>custom&&groupKey==='prompt'&&!!concept;
@@ -410,6 +411,23 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
   </form>${rPromoErr?`<div class="promo-err" role="alert">${esc(rPromoErr)}</div>`:''}</div>`;
  }
 
+ function rp1ReferralMarkup(){
+  if(paymentPlan==='po')return '';
+  const ref=referral?.get?.()||{};
+  if(ref.code){
+    const display=ref.resolved?.label||(/^[0-9a-f]{32}$/.test(ref.code)?'Ambassador link applied':ref.code.startsWith('@')?ref.code:`@${ref.code}`);
+    return `<div class="twocol purpose-line referral-applied"><span><b>HeartBadge referral · ${esc(display)}</b><small class="ship-note">Verified Steadwell Robotics referral (10% commission on full-price Stripe checkout · no cost to you).</small></span>${rb('r-ref-clear','','Remove','textlink')}</div>`;
+  }
+  if(!rRefOpen){
+    return `<div class="promo-slot referral-slot">${rb('r-ref-open','','+ Referred by a HeartBadge ambassador?','promo-trigger')}</div>`;
+  }
+  return `<div class="promo-slot referral-slot"><form class="promo-form" id="r-ref-form">
+   <input class="promo-input" id="r-ref-input" value="${esc(rRefDraft)}" maxlength="80" placeholder="HeartBadge username or referral code" ${rRefBusy?'disabled':''}>
+   <button type="submit" class="promo-apply" ${rRefBusy?'disabled':''}>${rRefBusy?'Checking…':'Apply'}</button>
+   ${rb('r-ref-close','','Cancel','promo-cancel')}
+  </form>${rRefErr?`<div class="promo-err" role="alert">${esc(rRefErr)}</div>`:''}</div>`;
+ }
+
  function commercialReview(r){
   const q=quote(r),m=lookup(r.id),dof=configuredDof(r);
   const catState=getCatalogState?getCatalogState():{};
@@ -442,6 +460,7 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
      <div class="total-line"><span>Turnkey total</span><b>US customs, crated freight &amp; 48-hr burn-in included</b><strong>${money(netTurnkey)}</strong></div>
    </div>
    ${rp1PromoMarkup(r)}
+   ${rp1ReferralMarkup()}
 
    ${r.task||r.purpose?`<div class="twocol purpose-line"><b>${esc(tasks.find(t=>t[0]===r.task)?.[1]||'Deployment brief')}</b>${rb('step',1,'Edit','textlink')}</div>${r.purpose?`<p class="model-copy">${esc(r.purpose)}</p>`:''}`:''}
 
@@ -681,16 +700,51 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
    }
  }
 
+ async function applyRobotReferral(){
+   const raw=($('#r-ref-input')?.value??rRefDraft).trim().replace(/^@+/,'');
+   rRefDraft=raw;
+   if(!raw){rRefErr='Enter a HeartBadge username or referral code.';render();return;}
+   rRefBusy=true;rRefErr='';render();
+   try{
+     const res=await fetch('/api/referral/resolve',{
+       method:'POST',
+       headers:{'Content-Type':'application/json'},
+       body:JSON.stringify({input:raw})
+     });
+     const data=await res.json().catch(()=>({}));
+     if(!res.ok)throw new Error(data.error||'Could not verify referrer right now.');
+     if(!data.found){
+       if(data.reason==='self_referral')throw new Error('You cannot refer your own order.');
+       if(data.reason==='program_paused')throw new Error('The ambassador program is currently paused.');
+       throw new Error(`No verified HeartBadge member or code found for "${raw}".`);
+     }
+     referral?.set?.(raw,data);
+     rRefOpen=false;rRefErr='';rRefBusy=false;
+     render();
+     toast(`Referrer set to ${data.label}.`);
+   }catch(err){
+     rRefBusy=false;rRefErr=err.message||'Could not verify referrer.';render();
+   }
+ }
+
  async function startRoboticsStripeCheckout(){
    if(busyCheckout)return;
    const r=clean(selected());
    busyCheckout=true;render();
    try{
      const promosPayload=(paymentPlan==='full'&&rPromo)?{[r.id]:rPromo.code}:{};
+     const ref=referral?.get?.()||{};
      const res=await fetch('/api/checkout',{
        method:'POST',
        headers:{'Content-Type':'application/json'},
-       body:JSON.stringify({robotBuild:r,paymentPlan,promos:promosPayload})
+       body:JSON.stringify({
+         robotBuild:r,
+         paymentPlan,
+         promos:promosPayload,
+         referrer:ref.code||null,
+         referralCode:ref.code||null,
+         referralSource:ref.source||'url',
+       })
      });
      const data=await res.json().catch(()=>({}));
      if(!res.ok||!data.url)throw new Error(data.error||'Stripe Checkout is not active on this preview host. Request a Formal PO / Wire Quote below or save your build.');
@@ -847,6 +901,9 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
    if(act==='r-promo-open'){rPromoOpen=true;rPromoErr='';render();$('#r-promo-input')?.focus();return;}
    if(act==='r-promo-close'){rPromoOpen=false;rPromoErr='';render();return;}
    if(act==='r-promo-remove'){rPromo=null;rPromoErr='';render();toast('Promo code removed.');return;}
+   if(act==='r-ref-open'){rRefOpen=true;rRefErr='';render();$('#r-ref-input')?.focus();return;}
+   if(act==='r-ref-close'){rRefOpen=false;rRefErr='';render();return;}
+   if(act==='r-ref-clear'){referral?.clear?.();rRefDraft='';rRefErr='';render();toast('Referrer removed.');return;}
    if(act==='example'&&custom){draft=phrases[+v][1];render();$('#r-description').focus({preventScroll:true});return;}
    if(act==='generate'){buildCustom();return;}
    if(act==='edit-prompt'){
@@ -914,6 +971,7 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
      if(cap)cap.textContent='FOR SALE NOW · OPEN-SOURCE HUMANOID'+(selected().callsign.trim()?' · '+selected().callsign.trim():'');
    }
    if(e.target.id==='r-promo-input'){rPromoDraft=e.target.value;if(rPromoErr)rPromoErr='';}
+   if(e.target.id==='r-ref-input'){rRefDraft=e.target.value;if(rRefErr)rRefErr='';}
    if(e.target.id==='po-name')poForm.name=e.target.value;
    if(e.target.id==='po-email')poForm.email=e.target.value;
    if(e.target.id==='po-org')poForm.organization=e.target.value;
@@ -923,6 +981,7 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
  document.addEventListener('change',e=>{if(e.target.id==='r-files'&&!custom&&active)importModels(Array.from(e.target.files));});
  document.addEventListener('submit',e=>{
    if(e.target.id==='r-promo-form'){e.preventDefault();applyRobotPromo();return;}
+   if(e.target.id==='r-ref-form'){e.preventDefault();applyRobotReferral();return;}
    if(e.target.id!=='save-robot')return;e.preventDefault();
    if(locked()||custom&&!concept)return;
    const value=$('#robot-name').value.trim();if(!value){toast('Enter a configuration name.');return;}

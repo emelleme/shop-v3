@@ -19,8 +19,10 @@
     "HEARTBADGE_API_BASE": "https://heartbadge.com",
     "HEARTBADGE_RP_ID": "steadwell-shop",
     "AMBASSADOR_PROGRAM_ENABLED": "true",
-    "AMBASSADOR_APPROVED_SKUS": "cora-th-01,steadwell-sound,vita-edge,vita-studio,foundry-gx1,steadwell-pocket,steadwell-mic,model-pack-creator,quack,steadwell-access",
+    "AMBASSADOR_APPROVED_SKUS": "cora-th-01,steadwell-sound,vita-edge,vita-studio,foundry-gx1,steadwell-pocket,steadwell-mic,model-pack-creator,quack,steadwell-access,roboparty-rp1,roboparty-rp1-pro",
     "AMBASSADOR_PROMO_RATE_BPS": "2500",
+    "AMBASSADOR_WORKSHOP_RATE_BPS": "2000",
+    "AMBASSADOR_ROBOTICS_RATE_BPS": "1000",
     "AMBASSADOR_SIGHT_RATE_BPS": "0",
     "AMBASSADOR_STANDARD_RATE_BPS": "0",
     "ADMIN_HEARTBADGE_USERS": "tank,mr_a287936f9ccf0ca5f36f87875c564b13"
@@ -44,8 +46,10 @@
         "HEARTBADGE_API_BASE": "https://heartbadge.com",
         "HEARTBADGE_RP_ID": "steadwell-shop",
         "AMBASSADOR_PROGRAM_ENABLED": "true",
-        "AMBASSADOR_APPROVED_SKUS": "cora-th-01,steadwell-sound,vita-edge,vita-studio,foundry-gx1,steadwell-pocket,steadwell-mic,model-pack-creator,quack,steadwell-access",
+        "AMBASSADOR_APPROVED_SKUS": "cora-th-01,steadwell-sound,vita-edge,vita-studio,foundry-gx1,steadwell-pocket,steadwell-mic,model-pack-creator,quack,steadwell-access,roboparty-rp1,roboparty-rp1-pro",
         "AMBASSADOR_PROMO_RATE_BPS": "2500",
+        "AMBASSADOR_WORKSHOP_RATE_BPS": "2000",
+        "AMBASSADOR_ROBOTICS_RATE_BPS": "1000",
         "AMBASSADOR_SIGHT_RATE_BPS": "0",
         "AMBASSADOR_STANDARD_RATE_BPS": "0",
         "ADMIN_HEARTBADGE_USERS": "tank,mr_a287936f9ccf0ca5f36f87875c564b13"

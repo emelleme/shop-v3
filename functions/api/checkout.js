@@ -100,7 +100,7 @@ export async function handleCreateCheckout({ request, env, fetchImpl = fetch, no
       : '';
   const referralSource = body?.referralSource === 'url' ? 'url' : 'checkout';
   let attribution = null;
-  if (stripeMode === 'live' && rawReferrer && policy.enabled && !body?.robotBuild) {
+  if (stripeMode === 'live' && rawReferrer && policy.enabled) {
     try {
       const refResult = await resolveAmbassadorAttribution(env.DB, {
         referrer: rawReferrer,
