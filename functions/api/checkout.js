@@ -192,6 +192,38 @@ export async function handleCreateCheckout({ request, env, fetchImpl = fetch, no
     }
   }
 
+  // Record versioned legal policy acceptance metadata per order (non-breaking default).
+  const policyVersion = typeof body?.legalPolicyVersion === 'string' && body.legalPolicyVersion.trim()
+    ? body.legalPolicyVersion.trim().slice(0, 40)
+    : 'v0.1-draft';
+  const accessTermsAccepted = order.checkoutMode === 'subscription' && body?.accessTermsAccepted === true ? 1 : 0;
+  const returnWindowDays = order.kind === 'robotics' ? 0 : 30;
+  await env.DB.prepare(
+    `UPDATE orders
+     SET legal_policy_version = ?,
+         legal_accepted_at = datetime('now'),
+         access_terms_accepted = ?,
+         return_window_days = ?,
+         warranty_months = 12
+     WHERE id = ?`
+  )
+    .bind(policyVersion, accessTermsAccepted, returnWindowDays, orderId)
+    .run()
+    .catch(() => {});
+
+  const policiesToLog = ['privacy', 'terms', 'returns', 'warranty'];
+  if (order.checkoutMode === 'subscription') policiesToLog.push('access');
+  if (order.kind === 'robotics') policiesToLog.push('custom');
+  for (const policyId of policiesToLog) {
+    await env.DB.prepare(
+      `INSERT INTO policy_acceptances (id, order_id, policy_id, policy_version, actor_ref)
+       VALUES (?, ?, ?, ?, ?)`
+    )
+      .bind(crypto.randomUUID(), orderId, policyId, policyVersion, hb.session?.memberRef || null)
+      .run()
+      .catch(() => {});
+  }
+
   const sessionParams = buildCheckoutSessionParams({
     order: orderWithPromos,
     orderId,

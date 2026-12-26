@@ -19,6 +19,7 @@ let returnFocus=null,checkingOut=false;
 let promos={},promoOpen={},promoDraft={},promoError={},promoBusy='';
 let hbHubOpen=false,memberOrders=[],memberOrdersLoading=false,memberOrdersErr='',memberClaimOpen=false,memberClaimErr='',memberEditOrderId='',memberOrderTab='overview',memberOrderMsg='';
 let ambassadorData=null,ambassadorError='',ambassadorBusy=false,ambassadorOwner=null,ambassadorGeneration=0;
+let accessConsentChecked=false;
 let incomingReferral=null,referralSource='url',referralResolved=null,referralDraft='',referralOpen=false,referralBusy=false,referralError='';
 try {
   const u=new URL(location.href), rawRef=u.searchParams.get('ref');
@@ -375,7 +376,7 @@ function checkoutPage(){
         ${purposeText()?selectFlag('share',shareNote,'Include my purpose and note'):''}
         <p class="smallrow">${icon('lock',15)}Sponsorship requests are currently a preview. No payment or message is sent.</p>
       </div>`}`}
-    ${isSponsor?`<p class="smallrow disclaimer">Preview only for sponsorship requests.</p>`:`<p class="smallrow disclaimer">Payments are processed by Stripe. Order confirmation appears when you return from checkout.</p>`}`;
+    ${isSponsor?`<p class="smallrow disclaimer">Preview only for sponsorship requests.</p>`:`<div class="legal-checkout-links"><a href="/legal/returns/" target="_blank" rel="noopener">30-day returns</a> · <a href="/legal/warranty/" target="_blank" rel="noopener">1-year warranty</a> · <a href="/legal/terms/" target="_blank" rel="noopener">Terms</a> · <a href="/legal/privacy/" target="_blank" rel="noopener">Privacy</a>${q.recurringPlan?` · <a href="/legal/access/" target="_blank" rel="noopener">Access terms</a>`:''}</div>${q.recurringPlan?`<label class="legal-consent"><input type="checkbox" id="access-rosca-consent" ${accessConsentChecked?'checked':''}><span>I authorize recurring Steadwell Access billing (${esc(q.recurringPlan.shortLabel)}) until I cancel before renewal. Cancel anytime via Stripe billing or support.</span></label>`:''}<p class="smallrow disclaimer">Payments are processed by Stripe. Order confirmation appears when you return from checkout. <a href="/legal/" target="_blank" rel="noopener">Trust Center</a> (draft v0.1).</p>`}`;
 }
 function totals(){
   const q=estimate(build),ps=promoSummary(q),ship=shippingForBuild(q),funded=covered?support(build,covered):null;
@@ -919,13 +920,28 @@ async function applyPromo(k){
 }
 async function startCheckout(){
   if(checkingOut)return;
+  const q=estimate(build);
+  if(q.recurringPlan&&!$('#access-rosca-consent')?.checked){
+    toast('Confirm recurring Steadwell Access billing terms before continuing.');
+    $('#access-rosca-consent')?.focus();
+    return;
+  }
   checkingOut=true;totals();
   try{
     const activePromos=Object.fromEntries(Object.entries(promos).map(([k,p])=>[k,p.code]));
     const res=await fetch('/api/checkout',{
       method:'POST',
       headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({build,promos:activePromos,referrer:incomingReferral,referralCode:incomingReferral,referralSource})
+      body:JSON.stringify({
+        build,
+        promos:activePromos,
+        referrer:incomingReferral,
+        referralCode:incomingReferral,
+        referralSource,
+        legalPolicyVersion:'v0.1-draft',
+        legalAccepted:true,
+        accessTermsAccepted:Boolean(q.recurringPlan&&$('#access-rosca-consent')?.checked),
+      })
     });
     const data=await res.json().catch(()=>({}));
     if(!res.ok||!data.url){
@@ -1156,6 +1172,7 @@ document.addEventListener('input',e=>{
   else if(e.target.dataset?.promoInput){const k=e.target.dataset.promoInput;promoDraft[k]=e.target.value;if(promoError[k])promoError[k]='';}
 });
 document.addEventListener('change',e=>{
+  if(e.target.id==='access-rosca-consent'){accessConsentChecked=Boolean(e.target.checked);return;}
   if(e.target.dataset?.hbRxOrder){
     const orderId=e.target.dataset.hbRxOrder,file=e.target.files?.[0];
     if(!file)return;

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Service Provider Directory · Steadwell Trust Center</title>
+  <link rel="icon" href="../../assets/mark.svg">
+  <link rel="stylesheet" href="../legal.css">
+</head>
+<body>
+  <header class="mast">
+    <a class="brand" href="/"><img src="../../assets/mark.svg" alt=""><span>Steadwell<span> Solutions</span></span></a>
+    <nav class="nav-links" aria-label="Primary"><a href="/">← Back to Shop</a><a href="/legal/">Trust Center</a><a href="/#orders">My Orders</a></nav>
+  </header>
+  <div class="wrap">
+    <aside class="sidebar" aria-label="Trust Center navigation">
+      <h3>Legal Policies</h3>
+      <a href="/legal/">Overview</a>
+      <a href="/legal/privacy/">Privacy Policy</a>
+      <a href="/legal/terms/">Terms of Service &amp; Sale</a>
+      <a href="/legal/returns/">Returns &amp; Refunds</a>
+      <a href="/legal/warranty/">1-Year Warranty</a>
+      <a href="/legal/access/">Steadwell Access</a>
+      <a href="/legal/custom/">Custom &amp; Robotics</a>
+      <a href="/legal/subprocessors/" aria-current="page">Subprocessors</a>
+      <a href="/legal/open-source/">Open-Source</a>
+      <a href="/legal/security/">Security</a>
+    </aside>
+    <article class="doc">
+      <div class="draft-banner"><strong>Review Draft v0.1:</strong> Reflects providers currently integrated in <span class="mono">shop.steadwell.solutions</span>. Confirm DPAs, hosting regions, and retention periods prior to final publication.</div>
+      <p class="eyebrow">Directory</p>
+      <h1>Verified Service Provider Directory</h1>
+      <p class="meta">Version 0.1 (Draft) · Updated December 26, 2026</p>
+      <table>
+        <thead><tr><th>Provider</th><th>Role</th><th>Data Shared</th><th>Scope / Notes</th></tr></thead>
+        <tbody>
+          <tr><td><strong>Stripe, Inc.</strong></td><td>Payments, tax &amp; subscriptions</td><td>Billing name, email, shipping address, payment method (direct to Stripe), order totals</td><td>Card credentials never touch Steadwell servers. Optical Rx files are excluded from Stripe metadata.</td></tr>
+          <tr><td><strong>Cloudflare, Inc.</strong></td><td>Hosting, edge functions, D1 database &amp; email</td><td>Order records, session cookies, encrypted secrets, transactional emails</td><td>Primary infrastructure for <span class="mono">shop.steadwell.solutions</span>.</td></tr>
+          <tr><td><strong>Resend, Inc.</strong></td><td>Transactional email (optional fallback)</td><td>Recipient email, order/message notification content</td><td>Active only if <span class="mono">RESEND_API_KEY</span> is configured.</td></tr>
+          <tr><td><strong>Zippopotam.us</strong></td><td>US ZIP city/state format check</td><td>5-digit ZIP code only</td><td>No street address, recipient name, email, or order ID is sent.</td></tr>
+          <tr><td><strong>HeartBadge</strong> (<span class="mono">heartbadge.com</span>)</td><td>Optional identity, referral &amp; Draw rewards</td><td>Opaque <span class="mono">memberRef</span>, handle/code lookup, commission credit amounts</td><td>No customer emails or street addresses are shared with HeartBadge ambassadors.</td></tr>
+          <tr><td><strong>Optical Fulfillment Partner</strong></td><td>Custom cut Steadwell Sight lenses</td><td>Frame size, lens selection, prescription values / Rx file</td><td>Used only when a customer opts into custom cut Halo lenses at checkout.</td></tr>
+          <tr><td><strong>USPS / UPS / FedEx / DHL</strong></td><td>Parcel &amp; freight delivery</td><td>Recipient name, shipping address, optional phone</td><td>Shared only when preparing shipment labels and tracking.</td></tr>
+        </tbody>
+      </table>
+      <p>Independent user-selected inference nodes and third-party models chosen outside Steadwell Access operate under their own notices and are identified before connection.</p>
+    </article>
+  </div>
+  <footer class="foot"><span>Steadwell Solutions · Subprocessors (Draft v0.1)</span><span><a href="/legal/">All legal policies</a></span></footer>
+</body>
+</html>
