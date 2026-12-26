@@ -1784,3 +1784,25 @@ test('Light address verification validates format + US ZIP/city/state without se
   assert.equal(mismatchJson.suggested.city, 'Orleans');
   assert.equal(mismatchJson.suggested.state, 'MA');
 });
+
+test('Server order resolution supports builds with multiple selected brains', () => {
+  const resolved = resolveOrderFromBuild(
+    {
+      main: 'terminal',
+      brains: ['smol', 'access', 'edge', 'studio', 'foundry'],
+      accessPlan: 'yearly',
+      extras: ['pocket'],
+    },
+    'live'
+  );
+  assert.equal(resolved.checkoutMode, 'subscription');
+  assert.equal(resolved.hasShippable, true);
+  assert.deepEqual(
+    resolved.items.map((i) => i.sku),
+    ['cora-th-01', 'steadwell-access-yearly', 'vita-edge', 'vita-studio', 'foundry-gx1', 'steadwell-pocket']
+  );
+  assert.equal(
+    resolved.subtotalCents,
+    49900 + 6999 + 249900 + 419900 + 429900 + 49900
+  );
+});

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {products,seed,estimate,support,changeInterface,purposes,preset,restore,interfaces,brains,extras,required,calculateShipping,sightLensQuote,validateManualRx,buildOpticalAgentPayload} from './dist/model.mjs';
+import {products,seed,estimate,support,changeInterface,purposes,preset,restore,getBrains,interfaces,brains,extras,required,calculateShipping,sightLensQuote,validateManualRx,buildOpticalAgentPayload} from './dist/model.mjs';
 
 test('Start with a single $499 TH-01. Local Trellis adds no separate charge.',()=>{
   assert.equal(products.smol.name,'Local Trellis');
@@ -147,4 +147,30 @@ test('Steadwell Access Private Cloud supports $6.99/mo and $69.99/yr as brain or
   const switched=restore({...addOnBuild,brain:'access'});
   assert.equal(switched.accessAddOn,false);
   assert.equal(estimate(switched).total,56899);
+});
+
+test('Selecting multiple brains preserves requirements, totals, Access deduplication, and round trips',()=>{
+  const multi=restore({
+    main:'terminal',
+    brains:['foundry','edge','access','smol'], // intentionally unordered
+    extras:['pocket','creator'],
+    accessPlan:'yearly',
+    accessAddOn:true, // already in brains -> deduplicated
+  });
+  assert.deepEqual(getBrains(multi),['smol','access','edge','foundry']);
+  assert.equal(multi.accessAddOn,false);
+  assert.deepEqual(multi.extras,['pocket','creator']); // both satisfied by edge + foundry
+
+  const q=estimate(multi);
+  // $499 TH-01 + $69.99/yr Access + $2,499 VITA Edge + $4,299 Foundry GX1 + $499 Pocket + $299 Creator = $8,164.99
+  assert.equal(q.total,49900+6999+249900+429900+49900+29900);
+  assert.equal(q.recurringCents,6999);
+  assert.equal(q.shippableTotal,49900+249900+429900+49900); // Access & Creator are non-shippable
+  assert.equal(q.visible.includes('edge'),true);
+  assert.equal(q.visible.includes('foundry'),true);
+  assert.deepEqual(restore(JSON.parse(JSON.stringify(multi))),multi);
+
+  // Removing Edge while keeping Foundry preserves Creator (needs VITA or Foundry) but drops Pocket (needs Edge or Studio)
+  const droppedEdge=restore({...multi,brains:['smol','access','foundry'],brain:'smol'});
+  assert.deepEqual(droppedEdge.extras,['creator']);
 });

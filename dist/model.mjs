@@ -167,25 +167,46 @@ export const purposes = {
   wear:{name:'Work hands-free',icon:'glasses',note:'Pair live heads-free captions (Sight) with screenless all-day audio capture (Sound Pocket).',main:'sight',brain:'smol',extras:['sound']}
 };
 export const usd = n => (n/100).toLocaleString('en-US',{style:'currency',currency:'USD',minimumFractionDigits:n%100?2:0});
-export const seed = () => ({main:'terminal',brain:'smol',extras:[],owned:false,edition:'Kit',purpose:'',note:'',color:0,sightLens:null,accessPlan:'monthly',accessAddOn:false});
-export const required = (key,brain) => {
-  if(key==='pocket' && !['edge','studio'].includes(brain)) return 'Requires VITA Edge or Studio with a translation model.';
-  if(key==='creator' && (brain==='smol' || brain==='access')) return 'Requires VITA or Foundry.';
+export const seed = () => ({main:'terminal',brain:'smol',brains:['smol'],extras:[],owned:false,edition:'Kit',purpose:'',note:'',color:0,sightLens:null,accessPlan:'monthly',accessAddOn:false});
+export const getBrains = (source) => {
+  if(Array.isArray(source)) return brains.filter(k=>source.includes(k));
+  if(source&&typeof source==='object'){
+    if(Array.isArray(source.brains)){
+      const list=brains.filter(k=>source.brains.includes(k));
+      // Honor `{...seed(), brain:'edge'}` spread overrides when `brains` still holds single stale entry.
+      if(list.length===1 && brains.includes(source.brain) && source.brain!==list[0]){
+        return [source.brain];
+      }
+      if(list.length) return list;
+    }
+    if(brains.includes(source.brain)) return [source.brain];
+  }
+  return ['smol'];
+};
+export const required = (key,brainOrList) => {
+  const list=Array.isArray(brainOrList)
+    ? brainOrList
+    : (brainOrList&&typeof brainOrList==='object')
+      ? getBrains(brainOrList)
+      : [brainOrList];
+  if(key==='pocket' && !list.some(b=>b==='edge'||b==='studio')) return 'Requires VITA Edge or Studio with a translation model.';
+  if(key==='creator' && !list.some(b=>b==='edge'||b==='studio'||b==='foundry')) return 'Requires VITA or Foundry.';
   return '';
 };
 export function restore(v){
   const data=seed();
   if(!v || typeof v!=='object')return data;
   if(interfaces.includes(v.main))data.main=v.main;
-  if(brains.includes(v.brain))data.brain=v.brain;
-  if(Array.isArray(v.extras)) data.extras=extras.filter(k=>k!==data.main&&v.extras.includes(k)&&!required(k,data.brain));
+  data.brains=getBrains(v);
+  data.brain=data.brains[0];
+  if(Array.isArray(v.extras)) data.extras=extras.filter(k=>k!==data.main&&v.extras.includes(k)&&!required(k,data.brains));
   data.owned=Boolean(v.owned&&(data.main==='terminal'||data.extras.includes('terminal')));
   data.edition=v.edition==='Assembled'?'Assembled':'Kit';
   if(typeof v.purpose==='string'&&Object.hasOwn(purposes,v.purpose))data.purpose=v.purpose;
   if(typeof v.note==='string')data.note=v.note.slice(0,180);
   if(Number.isInteger(v.color)&&v.color>=0&&v.color<5)data.color=v.color;
   data.accessPlan=v.accessPlan==='yearly'?'yearly':'monthly';
-  data.accessAddOn=Boolean(v.accessAddOn)&&data.brain!=='access';
+  data.accessAddOn=Boolean(v.accessAddOn)&&!data.brains.includes('access');
   const hasSight=data.main==='sight'||data.extras.includes('sight');
   data.sightLens=hasSight?sanitizeSightLens(v.sightLens):null;
   return data;
@@ -197,13 +218,15 @@ export function changeInterface(build,key){
 }
 export function preset(build,id){
   const p=purposes[id];
-  return restore({...build,main:p.main,brain:p.brain,extras:p.extras,purpose:id,edition:id==='robot'?'Kit':build.edition});
+  const nextBrains=Array.isArray(p.brains)?p.brains:[p.brain];
+  return restore({...build,main:p.main,brain:nextBrains[0],brains:nextBrains,accessAddOn:false,extras:p.extras,purpose:id,edition:id==='robot'?'Kit':build.edition});
 }
 export function accessPlanInfo(plan='monthly'){
   return plan==='yearly'?ACCESS_PLANS.yearly:ACCESS_PLANS.monthly;
 }
 export function estimate(build){
-  const ids=[build.main,build.brain,...build.extras];
+  const selectedBrains=getBrains(build);
+  const ids=[build.main,...selectedBrains,...build.extras];
   const visible=ids.filter(k=>k!=='smol'&&k!=='access');
   const plan=accessPlanInfo(build.accessPlan);
   const rows=ids.map(k=>{
@@ -217,10 +240,10 @@ export function estimate(build){
     }
     const amount=owned?0:item.price;
     const label=owned?'Already owned':amount===null?'Coming soon':amount===0?'Included':usd(amount);
-    const category=k===build.main?'Interface':k===build.brain?'Brain':k==='duck'?build.edition:'Accessory';
+    const category=k===build.main?'Interface':selectedBrains.includes(k)?'Brain':k==='duck'?build.edition:'Accessory';
     return {key:k,name:item.name,amount,label,category,owned,shippable:item.shippable!==false};
   });
-  const hasAccessAddOn=Boolean(build.accessAddOn)&&build.brain!=='access';
+  const hasAccessAddOn=Boolean(build.accessAddOn)&&!selectedBrains.includes('access');
   if(hasAccessAddOn){
     rows.push({
       key:'access',name:`${products.access.name} (${plan.id==='yearly'?'Annual':'Monthly'})`,
@@ -245,9 +268,9 @@ export function estimate(build){
   if(recurringRow)notes.push(`Steadwell Access bills ${plan.shortLabel} (${plan.id==='yearly'?'annual private cloud plan':'monthly private cloud plan'}) via Stripe — cancel anytime.`);
   if(ids.includes('sight')&&!ids.includes('terminal')&&!recurringRow)notes.push('Sight connects to a compatible Android device or TH-01 with Sight Bridge, or pair with Steadwell Access private cloud.');
   if(ids.includes('sound')&&!ids.includes('terminal'))notes.push('Sound Pocket includes the screenless dual-mount puck (magnetic lapel clip + pendant loop), hardware mute slider, offline microSD slot, and USB-C charging.');
-  if(build.brain==='smol'&&!ids.includes('terminal')&&!recurringRow)notes.push('Local Trellis needs a compatible host. Switch Brain to Steadwell Access ($6.99/mo) or pair with TH-01.');
+  if(selectedBrains.length===1&&selectedBrains[0]==='smol'&&!ids.includes('terminal')&&!recurringRow)notes.push('Local Trellis needs a compatible host. Add Steadwell Access ($6.99/mo) or pair with TH-01 or a VITA / Foundry brain.');
   if(ids.includes('pocket'))notes.push('Confirm a translation model is installed on your VITA before ordering Pocket.');
-  return {ids,visible,rows,priced,later,total,oneTimeTotal,shippableTotal,recurringCents,recurringInterval:recurringRow?.interval||null,recurringPlan:recurringRow?plan:null,notes,sightLens,lensRow};
+  return {ids,brains:selectedBrains,visible,rows,priced,later,total,oneTimeTotal,shippableTotal,recurringCents,recurringInterval:recurringRow?.interval||null,recurringPlan:recurringRow?plan:null,notes,sightLens,lensRow};
 }
 export const SHIPPING_THRESHOLD_CENTS = 29900;
 export const FLAT_SHIPPING_CENTS = 4900;

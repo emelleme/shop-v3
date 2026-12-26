@@ -477,6 +477,12 @@ dd{font-weight:700;text-align:right}
 }
 .art-sight-lens .shape{--ar:1;display:grid;place-items:center;border-radius:23%;background:linear-gradient(145deg,#2a4a38,#11241a);box-shadow:inset 0 1px 2px #fff6,inset 0 -2px 3px #061911,0 4px 7px #0002;color:#c8f1b2}
 .choices-4{grid-template-columns:repeat(2,minmax(0,1fr))}
+.choices-brains{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media(max-width:600px){.choices-brains{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.brain-multi-hint{margin-top:0;margin-bottom:10px}
+.brain-selected-bar{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.brain-pill{min-height:30px;padding:0 11px;border-radius:999px;border:1px solid #d7dcd5;background:#f4f6f3;font-size:.8rem;font-weight:700;color:#2b3a30}
+.brain-pill[aria-pressed=true]{background:#14281d;border-color:#14281d;color:#fff}
 .tile-art :is(.art-access){inset:8%}
 .tile-badge{display:inline-flex;align-items:center;gap:4px;margin-top:6px;padding:3px 7px;border-radius:999px;background:#e4ede6;color:#1e4d32;font-size:.69rem;font-weight:700;letter-spacing:-.01em;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tile-badge.is-active{background:#1d5e3a;color:#e7faec}

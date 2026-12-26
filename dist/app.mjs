@@ -1,5 +1,5 @@
 import {robotBuilders} from './robotics.mjs';
-import {products as P,interfaces,extras,purposes,usd,seed,restore,changeInterface,estimate,support,required,preset,calculateShipping,SHIPPING_THRESHOLD_CENTS,FLAT_SHIPPING_CENTS,sightLensQuote,ACCESS_PLANS,accessPlanInfo} from './model.mjs';
+import {products as P,interfaces,brains as ALL_BRAINS,extras,purposes,usd,seed,restore,getBrains,changeInterface,estimate,support,required,preset,calculateShipping,SHIPPING_THRESHOLD_CENTS,FLAT_SHIPPING_CENTS,sightLensQuote,ACCESS_PLANS,accessPlanInfo} from './model.mjs';
 import {createSightLensWizard} from './lens-wizard.mjs';
 import {HeartBadgeShopClient,formatHeartCode,renderHeartBadgeConnectMarkup} from './heartbadge-client.mjs';
 import {icon} from './icons.mjs';
@@ -13,7 +13,7 @@ const check=()=>`<span class="checked">${icon('check',14)}</span>`;
 const noteBox=txt=>`<p class="hint">${icon('info',17)}<span>${txt}</span></p>`;
 const price=k=>P[k].price===null?'Coming soon':!P[k].price?'Included':usd(P[k].price);
 const storageKey='steadwellian.builds.1';
-let build=seed(),step=0,section=0,view='part',part='terminal',expanded=false;
+let build=seed(),step=0,section=0,view='part',part='terminal',expanded=false,focusBrain='smol';
 let method='self',target='all',covered='',shareNote=false,builds=[],toastTimer,highlight=null;
 let returnFocus=null,checkingOut=false;
 let promos={},promoOpen={},promoDraft={},promoError={},promoBusy='';
@@ -168,12 +168,14 @@ function stage(){
     }
     return '';
   })();
+  const activeBrains=getBrains(build);
+  const brainSummaryNames=activeBrains.map(k=>P[k].name).join(' + ')+(build.accessAddOn&&!activeBrains.includes('access')?' + Access':'');
   $('#caption').innerHTML=(single?`<span>${P[part].kind}</span><strong>${P[part].name}</strong>`:
-    `<span>${data.visible.length} ${data.visible.length===1?'part':'parts'} · ${P[build.brain].name}${build.accessAddOn?' + Access':''}</span><strong>${build.purpose?({people:'Networking',work:'Front desk',create:'Creative studio',robot:'Robotics',wear:'Hands-free'})[build.purpose]:'Your setup'}</strong>`)+sightLensPill;
+    `<span>${data.visible.length} ${data.visible.length===1?'part':'parts'} · ${brainSummaryNames}</span><strong>${build.purpose?({people:'Networking',work:'Front desk',create:'Creative studio',robot:'Robotics',wear:'Hands-free'})[build.purpose]:'Your setup'}</strong>`)+sightLensPill;
   $('#colors').innerHTML=colors.map(([name,c],i)=>btn('color',i,'','swatch',`style="--color:${c}" ${pressed(i===build.color)} aria-label="${name} studio background" title="${name} background"`)).join('');
 }
 function tile(k,current,name=P[k].name,sub=price(k),badge=''){
-  const on=current===k;
+  const on=Array.isArray(current)?current.includes(k):current===k;
   return btn('pick',k,`<span class="tile-art">${art(k)}</span><b>${name}</b><span class="tile-price">${sub}</span>${badge}${on?check():''}`,'tile',pressed(on));
 }
 function selectFlag(action,selected,label){
@@ -211,23 +213,10 @@ function sightLensCard(){
     </div>
   </div>`;
 }
-function accessAddOnCard(){
-  const plan=accessPlanInfo(build.accessPlan);
-  const on=Boolean(build.accessAddOn);
-  return `<div class="access-card${on?' is-on':''}">
-    <div class="access-card-top">
-      <span class="access-card-icon">${icon('cloud',18)}</span>
-      <div class="access-card-body">
-        <div class="lens-card-head"><b>Steadwell Access · Private Cloud</b><strong>${plan.shortLabel}</strong></div>
-        <small>Add encrypted private cloud sync, mobile relay &amp; off-site CoRA access alongside ${esc(P[build.brain].name)}. Cancel anytime.</small>
-      </div>
-      ${btn('access-addon','',icon(on?'check':'plus',17),'add',`${pressed(on)} aria-label="${on?'Remove':'Add'} Steadwell Access private cloud"`)}
-    </div>
-    ${on?`<div class="switch access-switch">${['monthly','yearly'].map(id=>btn('access-plan',id,ACCESS_PLANS[id].label,'',pressed(build.accessPlan===id))).join('')}</div>`:''}
-  </div>`;
-}
 function selection(group){
-  let k=group===0?build.main:build.brain;
+  const activeBrains=getBrains(build);
+  const currentBrains=build.accessAddOn&&!activeBrains.includes('access')?[...activeBrains,'access']:activeBrains;
+  const k=group===0?build.main:(currentBrains.includes(focusBrain)?focusBrain:currentBrains[0]);
   const plan=accessPlanInfo(build.accessPlan);
   const lq=sightLensQuote(build.sightLens);
   const tilePrice=v=>v==='terminal'&&build.owned?'Owned':v==='access'?plan.shortLabel:promos[v]?usd(promos[v].finalPriceCents):price(v);
@@ -237,32 +226,30 @@ function selection(group){
   const accessBadge=`<span class="tile-badge is-cloud">Private cloud</span>`;
   const meta=group===0
     ? interfaces.map(v=>tile(v,build.main,P[v].name,tilePrice(v),v==='sight'?sightBadge:''))
-    : [
-        tile('smol',k),
-        tile('access',k,P.access.name,plan.shortLabel,accessBadge),
-        tile(k==='studio'?'studio':'edge',k,P[k==='studio'?'studio':'edge'].name,tilePrice(k==='studio'?'studio':'edge')),
-        tile('foundry',k,P.foundry.name,tilePrice('foundry')),
-      ];
-  const vita=['edge','studio'].includes(k);
+    : ALL_BRAINS.map(v=>tile(v,currentBrains,P[v].name,tilePrice(v),v==='access'?accessBadge:''));
   const specStrip=P[k].highlights?`<div class="spec-chips" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0 0 14px">${P[k].highlights.map(([a,b])=>`<div style="background:#f3f5f2;border:1px solid #e1e6df;border-radius:10px;padding:9px 12px;display:grid;gap:3px"><small style="font-size:.71rem;text-transform:uppercase;letter-spacing:.05em;color:#5f6861;font-weight:700">${esc(a)} </small><b style="font-size:.86rem;letter-spacing:-.015em;color:#18241d;line-height:1.25">${esc(b)}</b></div>`).join('')}</div>`:'';
-  return `<div class="choices${group===1?' choices-4':''}">${meta.join('')}</div>
-    ${vita?`<div class="switch">${['edge','studio'].map(v=>btn('pick',v,`${P[v].name} · ${tilePrice(v)}`,'',pressed(k===v))).join('')}</div>`:''}
-    ${k==='access'?`<div class="switch">${['monthly','yearly'].map(id=>btn('access-plan',id,ACCESS_PLANS[id].label,'',pressed(build.accessPlan===id))).join('')}</div>`:''}
+  const multiBrainStrip=group===1&&currentBrains.length>1
+    ? `<div class="brain-selected-bar" role="group" aria-label="Selected brains">${currentBrains.map(bk=>btn('focus-brain',bk,`${esc(P[bk].name)}`,'brain-pill',pressed(k===bk))).join('')}</div>`
+    : '';
+  const hasAccessSelected=group===1&&currentBrains.includes('access');
+  const pricedBrains=group===1?currentBrains.filter(bk=>bk!=='access'&&P[bk].price>0):[];
+  return `${group===1?'<p class="smallrow brain-multi-hint">Select one or more brains — combine Local Trellis, Steadwell Access, and any VITA or Foundry workstations.</p>':''}<div class="choices${group===1?' choices-brains':''}">${meta.join('')}</div>
+    ${multiBrainStrip}
+    ${hasAccessSelected?`<div class="switch">${['monthly','yearly'].map(id=>btn('access-plan',id,ACCESS_PLANS[id].label,'',pressed(build.accessPlan===id))).join('')}</div>`:''}
     <p class="description">${P[k].copy}</p>
     ${specStrip}
     ${k==='sight'?sightLensCard():''}
-    ${group===1&&k!=='access'?accessAddOnCard():''}
     <div class="under">${btn('specs',k,'View specs','textlink')}
       ${k==='terminal'?selectFlag('owned',build.owned,'I already own this'):''}
     </div>
-    ${k!=='access'?promoBox(k,'Have a coupon code for '+P[k].name+'?'):''}
-    ${k==='smol'&&!build.accessAddOn&&build.main!=='terminal'&&!build.extras.includes('terminal')?noteBox('Wearables need a compatible host to run Local Trellis — or switch Brain to Steadwell Access ($6.99/mo).'):''}`;
+    ${group===1?(pricedBrains.length?pricedBrains.map(bk=>promoBox(bk,'Have a coupon code for '+P[bk].name+'?')).join(''):''):promoBox(k,'Have a coupon code for '+P[k].name+'?')}
+    ${group===1&&currentBrains.length===1&&currentBrains[0]==='smol'&&build.main!=='terminal'&&!build.extras.includes('terminal')?noteBox('Wearables need a compatible host to run Local Trellis — also select Steadwell Access ($6.99/mo), TH-01, or a VITA / Foundry workstation.'):''}`;
 }
 function addOns(){
   const rows=extras.filter(k=>k!==build.main);
   const lq=sightLensQuote(build.sightLens);
   return `<div class="extras">${rows.map(k=>{
-    const chosen=build.extras.includes(k),need=required(k,build.brain);
+    const chosen=build.extras.includes(k),need=required(k,build);
     const labels={sight:'Halo Edition · 640×480 camera · Custom Cut Halo lenses',sound:'Screenless audio puck · clip & pendant',mic:'Clip-on wireless mic',terminal:'Terminal tablet',duck:'Robot companion',pocket:'Translation handset',creator:'Local media models'};
     const rowPrice=need?'':k==='terminal'&&build.owned?'Owned':promos[k]?`<span class="amt-wrap"><s class="amt-old">${price(k)}</s><span class="amt-new">${usd(promos[k].finalPriceCents)}</span></span>`:price(k);
     const sightExtraTag=chosen&&k==='sight'&&lq.configured?`<span class="extra-lens-pill">${icon('check',11)}Includes Custom Cut Halo Lenses (+${usd(lq.totalCents)})</span>`:'';
@@ -281,23 +268,25 @@ function addOns(){
   }).join('')}</div>`;
 }
 function buildPage(){
-  const {rows,lensRow,recurringPlan}=estimate(build),n=build.extras.length;
+  const {rows,lensRow,recurringPlan,brains:selectedBrains}=estimate(build),n=build.extras.length;
   const rowNet=r=>r.amount>0&&promos[r.key]?promos[r.key].finalPriceCents:(r.amount||0);
   const rowLabel=r=>r.amount>0&&promos[r.key]?usd(promos[r.key].finalPriceCents):r.label;
-  const extraRows=rows.filter((r,idx)=>idx>=2&&!r.isLens&&!r.isAccessAddOn);
+  const extraRows=rows.filter(r=>r.category!=='Interface'&&r.category!=='Brain'&&r.category!=='Private cloud'&&!r.isLens&&!r.isAccessAddOn);
+  const brainRows=rows.filter(r=>r.category==='Brain'||r.category==='Private cloud'||r.isAccessAddOn);
   const mainNet=rowNet(rows[0])+(build.main==='sight'&&lensRow?lensRow.amount:0);
   const mainText=build.main==='sight'&&lensRow?`${P[build.main].name} · Cut Halo lenses`:P[build.main].name;
   const mainPrice=build.main==='sight'&&lensRow?usd(mainNet):rowLabel(rows[0]);
-  const brainText=build.brain==='access'
-    ? `Steadwell Access (${build.accessPlan==='yearly'?'Yearly':'Monthly'})`
-    : build.accessAddOn
-      ? `${P[build.brain].name} + Access`
-      : P[build.brain].name;
-  const brainPrice=build.brain==='access'
-    ? recurringPlan.shortLabel
-    : build.accessAddOn
-      ? (rowNet(rows[1])?`${usd(rowNet(rows[1]))} + ${recurringPlan.shortLabel}`:recurringPlan.shortLabel)
-      : rowLabel(rows[1]);
+  const brainNames=(selectedBrains||getBrains(build)).map(k=>k==='access'?`Access (${build.accessPlan==='yearly'?'Yearly':'Monthly'})`:P[k].name);
+  if(build.accessAddOn&&!(selectedBrains||[]).includes('access'))brainNames.push('Access');
+  const brainText=brainNames.join(' + ');
+  const brainOneTime=brainRows.filter(r=>!r.recurring).reduce((sum,r)=>sum+rowNet(r),0);
+  const brainPrice=brainOneTime&&recurringPlan
+    ? `${usd(brainOneTime)} + ${recurringPlan.shortLabel}`
+    : recurringPlan
+      ? recurringPlan.shortLabel
+      : brainOneTime
+        ? usd(brainOneTime)
+        : 'Included';
   const rest=extraRows.reduce((sum,r)=>sum+rowNet(r),0)+(build.extras.includes('sight')&&lensRow?lensRow.amount:0);
   const summary=[[mainText,mainPrice],[brainText,brainPrice],[n?`${n} selected`:'Optional',rest?usd(rest):n?'Planned':'']];
   return `<h1>Build your Steadwellian</h1>
@@ -315,7 +304,7 @@ function purposePage(){
   let proposal='';
   if(p){
     const next=preset(build,build.purpose),q=estimate(next);
-    const same=build.main===next.main&&build.brain===next.brain&&build.extras.join()===next.extras.join()&&(!next.extras.includes('duck')||build.edition===next.edition);
+    const same=build.main===next.main&&getBrains(build).join()===getBrains(next).join()&&build.extras.join()===next.extras.join()&&(!next.extras.includes('duck')||build.edition===next.edition);
     proposal=`<div class="recommend"><div class="twocol"><b>${same?'Your setup matches':'Suggested setup'}</b><strong>${q.total?usd(q.total):'Coming soon'}</strong></div>
       <p>${q.rows.map(r=>r.name+(r.owned?' (owned)':r.amount===null?' (coming soon)':'')).join(' + ')}</p>
       ${same?'':btn('preset',build.purpose,'Apply this setup','secondary compact')}</div>`;
@@ -432,7 +421,12 @@ function go(to){
 function openGroup(i){
   step=0;section=i;highlight=null;
   if(i===0){part=build.main;view='part';}
-  else if(i===1){part=build.brain==='smol'?build.main:build.brain;view=build.brain==='smol'?'setup':'part';}
+  else if(i===1){
+    const bs=getBrains(build);
+    const firstPhysical=bs.find(k=>k!=='smol'&&k!=='access');
+    part=firstPhysical||build.main;
+    view=bs.length>1||!firstPhysical?'setup':'part';
+  }
   else view='setup';
   render();
   const group=$('#group-'+i),scroller=$('#scroll');
@@ -485,7 +479,7 @@ function about(){
   $('#dialog').classList.add('spec-dialog');
 }
 function save(){
-  const label=purposes[build.purpose]?.name||`${P[build.main].name} + ${P[build.brain].name}`;
+  const label=purposes[build.purpose]?.name||`${P[build.main].name} + ${getBrains(build).map(k=>P[k].name).join(' + ')}`;
   modal('Save this build',`<p>Keep this setup and your purpose on this browser. Simulated gifts stay out of saved builds.</p>
     <form id="save-form"><label for="build-name" class="label">Build name</label>
     <input maxlength="55" required id="build-name" value="${esc(label)}">
@@ -496,7 +490,7 @@ function library(){
   modal('Saved builds',`<p>Saved on this browser only.</p>
     ${builds.length?builds.map((b,i)=>{
       const q=estimate(b.build);
-      return `<div class="bookmark-row">${btn('load',i,`<span class="mini">${art(b.build.main)}</span><span><b>${esc(b.name)}</b><small>${q.total?usd(q.total):'No priced items'} · ${P[b.build.brain].name}</small></span>`,'row-info')}
+      return `<div class="bookmark-row">${btn('load',i,`<span class="mini">${art(b.build.main)}</span><span><b>${esc(b.name)}</b><small>${q.total?usd(q.total):'No priced items'} · ${getBrains(b.build).map(k=>P[k].name).join(' + ')}</small></span>`,'row-info')}
         ${btn('delete',i,icon('trash',18),'circle',`aria-label="Remove ${esc(b.name)}"`)}</div>`;
     }).join(''):'<div class="empty"><b>No builds saved yet</b><p>Save a setup to compare it with another later.</p></div>'}
     ${btn('save','','Save current build','primary wide')}${btn('new','','Start a fresh build','secondary wide')}`);
@@ -878,17 +872,33 @@ function pick(k){
     const swap=build.extras.includes(k);
     updateBuild(changeInterface(build,k),k);
     if(swap)toast('Main interface switched. Both items are still in your build.');
-  }else{
-    const remove=build.extras.filter(v=>required(v,k));
+    return;
+  }
+  const active=getBrains(build);
+  const current=build.accessAddOn&&!active.includes('access')?[...active,'access']:active;
+  const has=current.includes(k);
+  if(has&&current.length===1){
+    toast('Keep at least one brain selected — select another brain first to switch.');
+    return;
+  }
+  const nextBrains=has?current.filter(b=>b!==k):ALL_BRAINS.filter(b=>current.includes(b)||b===k);
+  if(has){
+    const remove=build.extras.filter(v=>required(v,nextBrains));
     if(remove.length){
-      modal('Switch to '+P[k].name+'?',`<p>This change removes ${remove.map(v=>P[v].name).join(' and ')} because the new brain doesn’t support it.</p>${btn('confirm-brain',k,'Switch and remove','primary wide')}${btn('close','','Keep current setup','secondary wide')}`);
+      modal('Remove '+P[k].name+'?',`<p>Removing ${P[k].name} also removes ${remove.map(v=>P[v].name).join(' and ')} because your remaining brain selection doesn’t support it.</p>${btn('confirm-brain',k,'Remove both','primary wide')}${btn('close','','Keep current setup','secondary wide')}`);
       return;
     }
-    updateBuild(restore({...build,brain:k}),k==='smol'?build.main:k,k==='smol'?'setup':'part');
   }
+  focusBrain=has?(nextBrains[0]||'smol'):k;
+  const previewKey=k==='smol'||k==='access'?(nextBrains.find(b=>b!=='smol'&&b!=='access')||build.main):k;
+  updateBuild(
+    restore({...build,brains:nextBrains,brain:nextBrains[0],accessAddOn:false}),
+    has?(nextBrains.find(b=>b!=='smol'&&b!=='access')||build.main):previewKey,
+    nextBrains.length>1||(has?nextBrains.every(b=>b==='smol'||b==='access'):k==='smol'||k==='access')?'setup':'part'
+  );
 }
 function toggleExtra(k){
-  const need=required(k,build.brain);
+  const need=required(k,build);
   if(need){modal('Before adding '+P[k].name,`<p>${need}</p>${btn('jump-brain','','Choose a brain','primary wide')}`);return;}
   const has=build.extras.includes(k);
   const next=restore({...build,extras:has?build.extras.filter(v=>v!==k):[...build.extras,k]});
@@ -1035,7 +1045,7 @@ function setExpanded(yes){
   $('#expand').focus({preventScroll:true});
 }
 function load(data){
-  close();resetSponsor();method='self';promos={};promoOpen={};promoDraft={};promoError={};build=restore(data);go(0);
+  close();resetSponsor();method='self';promos={};promoOpen={};promoDraft={};promoError={};build=restore(data);focusBrain=getBrains(build)[0]||'smol';go(0);
 }
 function handle(act,v,b){
   const key=focusKey();
@@ -1045,7 +1055,17 @@ function handle(act,v,b){
     case 'jump-brain':close();openGroup(1);break;
     case 'next':advance();break;
     case 'pick':pick(v);break;
-    case 'confirm-brain':close();updateBuild(restore({...build,brain:v,accessAddOn:v==='access'?false:build.accessAddOn}),v==='smol'?build.main:v,v==='smol'?'setup':'part');break;
+    case 'focus-brain':focusBrain=v;part=(v==='smol'||v==='access')?build.main:v;view=(v==='smol'||v==='access')?'setup':'part';render();break;
+    case 'confirm-brain':{
+      close();
+      const active=getBrains(build);
+      const current=build.accessAddOn&&!active.includes('access')?[...active,'access']:active;
+      const nextBrains=current.filter(bk=>bk!==v);
+      const safeBrains=nextBrains.length?nextBrains:['smol'];
+      focusBrain=safeBrains[0];
+      updateBuild(restore({...build,brains:safeBrains,brain:safeBrains[0],accessAddOn:false}),build.main,'setup');
+      break;
+    }
     case 'access-plan':updateBuild(restore({...build,accessPlan:v==='yearly'?'yearly':'monthly'}),part,view);break;
     case 'access-addon':updateBuild(restore({...build,accessAddOn:!build.accessAddOn}),part,view);break;
     case 'extra':toggleExtra(v);break;
@@ -1082,7 +1102,7 @@ function handle(act,v,b){
     }
     case 'preset':applyPreset(v);break;
     case 'confirm-preset':close();updateBuild(preset(build,v),purposes[v].main,'setup');toast('Suggested setup applied.');break;
-    case 'edit':openGroup(v===build.main?0:(v===build.brain||v==='access')?1:2);break;
+    case 'edit':openGroup(v===build.main?0:(getBrains(build).includes(v)||v==='access')?1:2);break;
     case 'library':robots.active()?robots.library():library();break;
     case 'save':save();break;
     case 'new':modal('Start fresh?',`<p>Your unsaved choices will be replaced by the starter setup.</p>${btn('reset','','Start fresh','primary wide')}${btn('library','','Cancel','secondary wide')}`);break;
