@@ -79,6 +79,9 @@ function art(k){
   if(k==='rp1'||k==='rp1-pro'){
     return `<span aria-hidden="true" class="art art-robot-thumb"><img src="./models/${k}.png" alt="" style="width:100%;height:100%;object-fit:contain"></span>`;
   }
+  if(k==='sound'){
+    return `<span aria-hidden="true" class="art art-sound"><img class="sound-img" src="./assets/sound-pocket.png?v=20261226sp2" alt=""></span>`;
+  }
   if(k==='sight-lens'){
     return `<span aria-hidden="true" class="art art-sight-lens"><span class="shape">${icon('glasses',54)}</span></span>`;
   }

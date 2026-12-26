@@ -36,7 +36,7 @@ export const stripeCatalog = {
   },
   sound: {
     sku: 'steadwell-sound',
-    name: 'Steadwell Sound',
+    name: 'Steadwell Sound Pocket',
     stripeProductId: 'prod_Vs5EJ82FrdHthN',
     stripePriceId: 'price_1UqL3kEXI0uHuSUFxiXJnMDp',
     shippable: true,
