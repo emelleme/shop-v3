@@ -14,7 +14,7 @@ export const products = {
     sku:'cora-th-01', name:'CoRA TH-01', kind:'Terminal tablet', price:49900,
     copy:'A 12.1″ touchscreen, six speakers and a built-in camera let you talk to CoRA, tap the screen or show it what you see.',
     specs:[['Display','12.1″ touchscreen'],['Stand','Rotating ring stand'],['Audio','Six speakers'],['On device','CoRA voice, memory and vision'],['Price','Promotional price of $499, normally $699'],['Status','Ready to ship']],
-    points:[[26,42,'Touch and voice','Tap the 12.1″ screen or talk to CoRA hands-free.'],[84,69,'Rotating stand','Set your screen at a comfortable angle on a desk or counter.']]
+    points:[[43,44,'Touch and voice','Tap the 12.1″ screen or talk to CoRA hands-free.'],[67,68,'Rotating stand','Set your screen at a comfortable angle on a desk or counter.']]
   },
   sight:{
     sku:'steadwell-sight', name:'Sight', fullName:'Steadwell Sight: Halo Edition', kind:'Smart glasses', price:49900,
