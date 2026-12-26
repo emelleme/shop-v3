@@ -51,7 +51,7 @@ export const products = {
     ]
   },
   sound:{
-    sku:'steadwell-sound', name:'Sound Pocket', fullName:'Steadwell Sound Pocket — Screenless Edition', kind:'Screenless audio wearable', price:29900,
+    sku:'steadwell-sound', name:'Sound Pocket', fullName:'Steadwell Sound Pocket — Screenless Edition', kind:'Screenless audio wearable', price:24900,
     copy:'An ultra-minimalist screenless wearable audio puck for CoRA and Trellis. Built in-house in the USA on the open-source Seeed XIAO nRF52840 Sense + Zephyr / OpenPendant stack with a radial MEMS mic grille, 95A TPU acoustic isolation, physical privacy mute slider, offline microSD slot, USB-C, and dual magnetic lapel clip + pendant mounting.',
     highlights:[
       ['Form factor','Ø 36 mm · screenless'],
@@ -73,7 +73,7 @@ export const products = {
       ['Production','In-house US run (enclosed dual-extrusion FDM + MSLA resin)'],
       ['Diameter','Ø 36 mm ultra-compact puck · zero display'],
       ['Pairs with','CoRA TH-01, Steadwell Sight (Halo), VITA Edge/Studio & Foundry GX1'],
-      ['Price','$299'],
+      ['Price','$249'],
       ['Status','In-house first run · Ready to order']
     ],
     note:'Zero display, zero cloud lock-in. Sound Pocket records privately to local microSD or streams over open Bluetooth LE to CoRA and Trellis on hardware you own — with a physical mute slider and Zephyr / OpenPendant open firmware.',

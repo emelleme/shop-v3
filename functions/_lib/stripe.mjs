@@ -149,7 +149,11 @@ export function buildCheckoutSessionParams({
       unit_amount: unitAmount,
       tax_behavior: 'exclusive',
       ...(item.recurring ? { recurring: { interval: item.recurring.interval } } : {}),
-      product_data: {
+    };
+    if (stripeMode === 'live' && item.forceDynamicPrice && item.stripeProductId) {
+      priceData.product = item.stripeProductId;
+    } else {
+      priceData.product_data = {
         name: itemName,
         tax_code: item.taxCode || effectiveTaxCode,
         metadata: {
@@ -158,8 +162,8 @@ export function buildCheckoutSessionParams({
           promo_code: item.promoCode || '',
           source: 'shop-v3',
         },
-      },
-    };
+      };
+    }
     return {
       quantity: item.quantity,
       price_data: priceData,

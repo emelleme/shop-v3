@@ -129,7 +129,7 @@ function render() {
       <div>
         <p class="eyebrow">The Steadwellian Journey</p>
         <h1>Become a Steadwell Ambassador</h1>
-        <p>Free to join. Real products. Meaningful opportunities. Help people adopt local-first personal AI and open-source robotics — and settle commissions straight into HeartBadge Draw.</p>
+        <p>Free to join. Real products. Meaningful opportunities. Help people adopt local-first personal AI and open-source robotics and earn commissions on qualifying sales.</p>
       </div>
       <div class="hero-badges">
         <div class="hero-stat"><strong>25%</strong><span>Retail &amp; Access</span></div>
@@ -146,7 +146,7 @@ function render() {
         <div class="step-num">${connected ? '✓' : '1'}</div>
         <div>
           <h3>Establish your HeartBadge</h3>
-          <p class="sub">Free account, passkey, and unique username at <a href="https://heartbadge.com" target="_blank" rel="noopener">heartbadge.com ↗</a>. Your HeartBadge carries your identity, credentials, and HeartBadge Draw balance.</p>
+          <p class="sub">Free account, passkey, and unique username at <a href="https://heartbadge.com" target="_blank" rel="noopener">heartbadge.com ↗</a>. Use the same HeartBadge to sign in and access your ambassador dashboard.</p>
           ${connected ? `
             <div class="alert ok" style="margin:0">
               Connected as <strong class="mono">${esc(displayHandle)}</strong> (${esc(snap.session?.badgeTier || 'member')}) · <a href="/ambassador/">Go straight to Dashboard →</a>
@@ -167,7 +167,7 @@ function render() {
           <h3>Discover Steadwell</h3>
           <p class="sub">Technology with a Heart — personal hardware built so customers truly own their compute, voice, and memory without mandatory cloud lock-in.</p>
           <div class="rate-tier-grid" style="margin:0">
-            <div class="tier-card"><div class="tier-card-head"><strong>25%</strong><span class="pill ok">Live through Dec 31 ET</span></div><div style="font-weight:700">CoRA TH-01 ($499), Sound Pocket ($299) &amp; Access ($6.99/mo or $69.99/yr)</div><small>Plus Bluetooth Mic ($35), Pocket ($499), and Creator Pack ($299). Access pays for the first 12 months.</small></div>
+            <div class="tier-card"><div class="tier-card-head"><strong>25%</strong><span class="pill ok">Live through Dec 31 ET</span></div><div style="font-weight:700">CoRA TH-01 ($499), Sound Pocket ($249) &amp; Access ($6.99/mo or $69.99/yr)</div><small>Plus Bluetooth Mic ($35), Pocket ($499), and Creator Pack ($299). Access pays for the first 12 months.</small></div>
             <div class="tier-card"><div class="tier-card-head"><strong>20%</strong><span class="pill ok">Live</span></div><div style="font-weight:700">Workshop &amp; Studio Workstations</div><small>VITA Edge ($2,499 → $499.80), VITA Studio ($4,199 → $839.80), Foundry GX1 ($4,299 → $859.80).</small></div>
             <div class="tier-card"><div class="tier-card-head"><strong>10%</strong><span class="pill ok">Live</span></div><div style="font-weight:700">Steadwell Robotics (RP1 &amp; RP1 Pro)</div><small>$45k–$55k turnkey ($4,500–$5,500) or $2,500 build-slot deposits ($250/unit) via Stripe Checkout.</small></div>
             <div class="tier-card"><div class="tier-card-head"><strong>0%</strong><span class="pill danger">Excluded</span></div><div style="font-weight:700">Steadwell Sight &amp; Recruitment</div><small>Steadwell Sight ($499 + custom Halo lenses), promo-discounted orders, tax, shipping, self-referrals, and recruitment earn 0%.</small></div>
@@ -249,11 +249,10 @@ function render() {
       <section class="step-card ${enrolled ? 'is-done' : ''}">
         <div class="step-num">7</div>
         <div>
-          <h3>Track your contributions &amp; HeartBadge Draw</h3>
-          <p class="sub">Monitor attributed sales, pending settlements, product calculators, and push payouts into HeartBadge Draw.</p>
+          <h3>Track your sales and commissions</h3>
+          <p class="sub">See recent sales, check pending and credited commissions, and estimate earnings by product.</p>
           <div style="display:flex;gap:10px;flex-wrap:wrap">
             <a class="btn primary" href="/ambassador/">Open Full Ambassador Dashboard →</a>
-            <a class="btn dark" href="https://heartbadge.com/dashboard" target="_blank" rel="noopener">Open HeartBadge Draw ↗</a>
           </div>
         </div>
       </section>

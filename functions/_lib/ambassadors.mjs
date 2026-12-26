@@ -454,6 +454,25 @@ export async function attachReferrerToOrder(
   return { ok: true, orderId: orderRow.id, sale: await readAmbassadorSale(db, orderRow.id) };
 }
 
+// Keep the two member dashboards on the same link and agreement rules.
+export function ambassadorSharing(member, session = {}) {
+  const shareHandle = member?.handle || session.handle || session.displayId || null;
+  const username = shareHandle && !/^HB-[FL]-/i.test(shareHandle.trim()) ? shareHandle : null;
+  return {
+    shareHandle,
+    shareParam: username || member?.hb_referral_code || member?.referral_code || null,
+    needsHandleSync: !username,
+  };
+}
+
+export function isAmbassadorAgreementCurrent(agreement, policy) {
+  return Boolean(
+    agreement && agreement.programStatus === 'active' &&
+    agreement.agreementVersion === policy.agreements?.agreementVersion &&
+    agreement.commissionScheduleVersion === policy.scheduleVersion
+  );
+}
+
 export async function getAmbassador(db, memberRef) {
   return db
     .prepare('SELECT referral_code, handle, hb_referral_code, display_id, joined_at FROM ambassador_members WHERE member_ref = ?')

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { products, seed } from './dist/model.mjs';
-import { resolveOrderFromBuild, resolveRoboticsOrderFromBuild, stripeCatalog } from './functions/_lib/catalog.mjs';
+import { publicCatalogSnapshot, resolveOrderFromBuild, resolveRoboticsOrderFromBuild, stripeCatalog } from './functions/_lib/catalog.mjs';
 import {
   computeShippingQuote,
   computeStripeSignature,
@@ -378,8 +378,10 @@ test('Server catalog aligns with storefront products and bundles TH-01 + Sight +
   }
   const order = resolveOrderFromBuild({ ...seed(), extras: ['sight', 'sound', 'duck'] }, 'live');
   assert.deepEqual(order.items.map((i) => i.key), ['terminal', 'sight', 'sound']);
-  assert.equal(order.subtotalCents, 129700);
-  assert.equal(order.items[2].stripePriceId, 'price_1UqL3kEXI0uHuSUFxiXJnMDp');
+  assert.equal(order.subtotalCents, 124700);
+  assert.equal(order.items[2].unitAmountCents, 24900);
+  assert.equal(publicCatalogSnapshot().sound.priceCents, 24900);
+  assert.equal(publicCatalogSnapshot().sound.purchasable, true);
   assert.deepEqual(order.laterItems.map((i) => i.key), ['duck']);
 
   for (const brain of ['smol', 'edge', 'studio', 'foundry']) {
@@ -470,7 +472,7 @@ test('POST /api/checkout ignores client prices, applies $49 flat US shipping ove
   assert.equal(data.sessionId, 'cs_live_123456');
   assert.equal(data.stripeMode, 'live');
   assert.equal(data.shippingCents, 4900);
-  assert.equal(data.totalCents, 134600);
+  assert.equal(data.totalCents, 129600);
   assert.equal(data.freeShippingApplied, false);
   assert.equal(capturedBody.get('automatic_tax[enabled]'), 'true');
   assert.equal(capturedBody.get('shipping_address_collection[allowed_countries][0]'), 'US');
@@ -480,12 +482,15 @@ test('POST /api/checkout ignores client prices, applies $49 flat US shipping ove
   assert.equal(capturedBody.get('shipping_options[0][shipping_rate_data][tax_code]'), 'txcd_92010001');
   assert.equal(capturedBody.get('line_items[0][price]'), 'price_1UYF1vEXI0uHuSUFAifG5QmY');
   assert.equal(capturedBody.get('line_items[1][price]'), 'price_1UXPLiEXI0uHuSUFTXGXNtsz');
-  assert.equal(capturedBody.get('line_items[2][price]'), 'price_1UqL3kEXI0uHuSUFxiXJnMDp');
+  assert.equal(capturedBody.get('line_items[2][price]'), null);
+  assert.equal(capturedBody.get('line_items[2][price_data][product]'), 'prod_Vs5EJ82FrdHthN');
+  assert.equal(capturedBody.get('line_items[2][price_data][unit_amount]'), '24900');
+  assert.equal(capturedBody.get('line_items[2][price_data][product_data][name]'), null);
 
   const stored = db.orders.get(data.orderId);
-  assert.equal(stored.subtotal_cents, 129700);
+  assert.equal(stored.subtotal_cents, 124700);
   assert.equal(stored.shipping_cents, 4900);
-  assert.equal(stored.total_cents, 134600);
+  assert.equal(stored.total_cents, 129600);
   assert.equal(stored.status, 'pending');
 
   // Verify shipping policy helper for boundary values ($299 free, $299.01+ $49)
@@ -1087,7 +1092,7 @@ test('Steadwell Access ($6.99/mo & $69.99/yr) creates valid Stripe subscription 
   const cloudEvent = db.orderEvents.find((e) => e.order_id === mixData.orderId && e.event_type === 'access_subscription_activated');
   assert.ok(cloudEvent, 'Expected access_subscription_activated audit event');
 
-  // 2) Sound Pocket ($299) + Steadwell Access Yearly ($69.99/yr) -> physical subtotal is $299, so $0 shipping!
+  // 2) Sound Pocket ($249) + Steadwell Access Yearly ($69.99/yr) -> physical subtotal is $249, so $0 shipping!
   const soundRes = await handleCreateCheckout({
     request: new Request('https://shop.steadwell.solutions/api/checkout', {
       method: 'POST',
@@ -1102,7 +1107,8 @@ test('Steadwell Access ($6.99/mo & $69.99/yr) creates valid Stripe subscription 
   assert.equal(soundRes.status, 200);
   const soundData = await soundRes.json();
   assert.equal(soundData.shippingCents, 0);
-  assert.equal(soundData.totalCents, 36899); // $299 + $69.99
+  assert.equal(soundData.totalCents, 31899); // $249 + $69.99
+  assert.equal(capturedBody.get('line_items[0][price_data][unit_amount]'), '24900');
   assert.equal(capturedBody.get('line_items[1][price_data][unit_amount]'), '6999');
   assert.equal(capturedBody.get('line_items[1][price_data][recurring][interval]'), 'year');
   assert.equal(capturedBody.get('line_items[2][price_data][unit_amount]'), null); // No shipping line item!

@@ -13,6 +13,7 @@ import {
 import { handleMemberAmbassador } from './functions/api/member/ambassador.js';
 import { handleAdminAmbassadors } from './functions/api/admin/ambassadors.js';
 import { handleResolveReferral } from './functions/api/referral/resolve.js';
+import { handleHeartdashSummary } from './functions/api/ambassador/heartdash.js';
 import { handleGetCommissionRegistry } from './functions/api/ambassador/registry.js';
 import { handleVanityReferral } from './functions/[handle].js';
 import { handleCreateCheckout } from './functions/api/checkout.js';
@@ -20,6 +21,7 @@ import { handleStripeWebhook } from './functions/api/stripe/webhook.js';
 import { mintHeartCodeSessionCookie } from './functions/_lib/heartbadge.mjs';
 import { computeStripeSignature } from './functions/_lib/stripe.mjs';
 import { seed } from './dist/model.mjs';
+import { commissionEstimate, referralLinks } from './dist/ambassador/model.mjs';
 
 const date = Date.parse('2026-12-26T12:00:00Z');
 const origin = 'https://shop.steadwell.solutions';
@@ -57,6 +59,27 @@ function realDb() {
 
 const item = (sku, unitAmountCents, extra = {}) => ({ sku, unitAmountCents, quantity: 1, ...extra });
 
+test('dashboard estimates use current rates and only include available products', () => {
+  const registry = ambassadorPolicy(config, date);
+  const product = sku => registry.entries.find(entry => entry.sku === sku);
+  const robot = product('roboparty-rp1');
+  assert.deepEqual(commissionEstimate(registry, robot, 2, 'deposit'), { subtotal: 500000, commission: 50000 });
+  assert.deepEqual(commissionEstimate(registry, robot), { subtotal: 4500000, commission: 450000 });
+  assert.equal(commissionEstimate(registry, product('steadwell-access')).commission, 1750);
+  assert.equal(commissionEstimate(registry, product('steadwell-sight')), null);
+  assert.equal(commissionEstimate(registry, product('quack')), null);
+  assert.equal(commissionEstimate(registry, { ...robot, status: 'paused' }), null);
+  assert.equal(commissionEstimate({ ...registry, enabled: false }, robot), null);
+});
+
+test('member links prefer the server URLs and never fall back to a placeholder username', () => {
+  const links = { vanityUrl: origin + '/anna', queryUrl: origin + '/?ref=anna', roboticsUrl: origin + '/?ref=anna#robotics' };
+  assert.deepEqual(referralLinks({ links, referralCode: 'other' }, origin), links);
+  assert.deepEqual(referralLinks({ shareParam: 'anna' }, origin), links);
+  assert.equal(referralLinks({ referralCode: 'a/b' }, origin).vanityUrl, origin + '/a%2Fb');
+  assert.deepEqual(referralLinks({ links: { vanityUrl: null } }, origin), { vanityUrl: '', queryUrl: '', roboticsUrl: '' });
+});
+
 test('policy: 25% retail + Access, 20% Workshop/Studio, 10% Robotics; Sight, lenses, and promos are 0%', () => {
   assert.equal(ambassadorPolicy({}, date).enabled, false);
   assert.equal(ambassadorPolicy({ ...config, STRIPE_SECRET_KEY: 'sk_test_mock' }, date).enabled, false);
@@ -72,13 +95,13 @@ test('policy: 25% retail + Access, 20% Workshop/Studio, 10% Robotics; Sight, len
   assert.equal(ambassadorPolicy(config, Date.parse('2027-01-01T04:59:59Z')).rateBps, 2500);
   assert.equal(ambassadorPolicy(config, Date.parse('2027-01-01T05:00:00Z')).enabled, false);
 
-  // Mixed cart: TH-01 ($499 @ 25%) + Sound ($299 @ 25%) + Mic ($49 @ 25%) + VITA Edge ($2,499 @ 20%) + RP1 ($45,000 @ 10%); Sight + lenses excluded
+  // Mixed cart: TH-01 ($499 @ 25%) + Sound ($249 @ 25%) + Mic ($49 @ 25%) + VITA Edge ($2,499 @ 20%) + RP1 ($45,000 @ 10%); Sight + lenses excluded
   const mixed = quoteAmbassadorCommission(
     {
       checkoutMode: 'payment',
       items: [
         item('cora-th-01', 49900),
-        item('steadwell-sound', 29900),
+        item('steadwell-sound', 24900),
         item('steadwell-mic', 4900),
         item('vita-edge', 249900),
         item('steadwell-sight', 49900),
@@ -89,9 +112,9 @@ test('policy: 25% retail + Access, 20% Workshop/Studio, 10% Robotics; Sight, len
     p
   );
   assert.equal(mixed.commissionScheduleVersion, 'commissions-2026-12-v1');
-  assert.equal(mixed.eligibleCents, 4834600);
-  // 12475 + 7475 + 1225 + 49980 + 450000 = 521155
-  assert.equal(mixed.commissionCents, 521155);
+  assert.equal(mixed.eligibleCents, 4829600);
+  // 12475 + 6225 + 1225 + 49980 + 450000 = 519905
+  assert.equal(mixed.commissionCents, 519905);
   assert.deepEqual(mixed.lines.map((l) => [l.sku, l.rateBps]), [
     ['cora-th-01', 2500],
     ['steadwell-sound', 2500],
@@ -540,6 +563,23 @@ test('Access first invoice and twelve-month recurring ledger: immediate eligibil
   DB.raw.close();
 });
 
+const readKey = 'example-dashboard-key-for-local-tests-only';
+const heartdashReq = (body, key = readKey) => new Request(origin + '/api/ambassador/heartdash', {
+  method: 'POST',
+  headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
+  body: JSON.stringify(body),
+});
+
+test('Heartdash read endpoint requires a dedicated key and a single shop reference', async () => {
+  const memberRef = 'mr_' + 'a'.repeat(32);
+  const env = { ...config, STEADWELL_DASHBOARD_READ_KEY: readKey };
+  assert.equal((await handleHeartdashSummary({ env: config, request: heartdashReq({ memberRef }) })).status, 401);
+  assert.equal((await handleHeartdashSummary({ env, request: heartdashReq({ memberRef }, config.ADMIN_API_TOKEN) })).status, 401);
+  for (const body of [{}, { memberRef: '' }, { memberRef: 'anna' }, { memberRef, accept: true }]) {
+    assert.equal((await handleHeartdashSummary({ env, request: heartdashReq(body) })).status, 400);
+  }
+});
+
 test('robotics 10% checkout attribution, versioned SHA-256 agreement receipt, public registry endpoint, and vanity handle route', async () => {
   const DB = realDb();
   const env = { ...config, DB };
@@ -629,6 +669,22 @@ test('robotics 10% checkout attribution, versioned SHA-256 agreement receipt, pu
   const dashAfter = await (await handleMemberAmbassador({ request: memberReq(alice), env, nowMs: date, fetchImpl })).json();
   assert.equal(dashAfter.totals.attributedSalesCents, 250000);
   assert.equal(dashAfter.totals.pendingSettlementCents, 25000);
+
+  const read = memberRef => handleHeartdashSummary({
+    env: { ...env, STEADWELL_DASHBOARD_READ_KEY: readKey }, request: heartdashReq({ memberRef }), nowMs: date,
+  });
+  const response = await read(aliceRef);
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('Cache-Control'), /no-store/);
+  const summary = await response.json();
+  assert.equal(summary.shareParam, dashAfter.shareParam);
+  assert.equal(summary.agreement.current, true);
+  assert.deepEqual(summary.totals, dashAfter.totals);
+  assert.equal(summary.sales[0].orderNumber, dashAfter.sales[0].orderNumber);
+  assert.doesNotMatch(JSON.stringify(summary), /memberRef|orderId|buyer|hbDrawUrl|agreementHash/i);
+  const other = await (await read('mr_' + '3'.repeat(32))).json();
+  assert.deepEqual(other.sales, []);
+  assert.equal(other.agreement, null);
 
   DB.raw.close();
 });

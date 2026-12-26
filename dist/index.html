@@ -10,9 +10,9 @@
   <link rel="preload" href="./assets/terminal.jpg" as="image">
   <link rel="preload" href="./assets/sound-pocket.png?v=20261226sp2" as="image">
   <link rel="icon" href="./assets/mark.svg">
-  <link rel="stylesheet" href="./style.css?v=20261226sp2">
+  <link rel="stylesheet" href="./style.css?v=20261226sight">
   <link rel="stylesheet" href="./robot.css?v=20261225b">
-  <script type="module" src="./app.mjs?v=20261226sp2"></script>
+  <script type="module" src="./app.mjs?v=20261226sight"></script>
 </head>
 <body>
   <header class="mast">
@@ -36,6 +36,7 @@
         <div class="views" aria-label="Choose preview" role="group">
           <button data-act="view" data-value="part"><span data-icon="cube"></span>Part</button>
           <button data-act="view" data-value="setup"><span data-icon="layout"></span>Full setup</button>
+          <button data-act="view" data-value="motion" id="sight-motion" hidden><span data-icon="play"></span>In motion</button>
         </div>
         <button class="circle" data-act="expand" id="expand" aria-label="Expand preview"><span data-icon="expand"></span></button>
       </div>
@@ -43,6 +44,7 @@
       <div class="stage-foot">
         <div class="product-label" id="caption" aria-live="polite"></div>
         <div role="group" aria-label="Studio background color" id="colors"></div>
+        <button class="circle" id="sight-playback" aria-label="Play Sight video" hidden><span data-icon="play"></span></button>
       </div>
     </section>
     <section class="panel" id="panel" aria-label="Configure your Steadwellian">

@@ -38,7 +38,9 @@ export const stripeCatalog = {
     sku: 'steadwell-sound',
     name: 'Steadwell Sound Pocket',
     stripeProductId: 'prod_Vs5EJ82FrdHthN',
-    stripePriceId: 'price_1UqL3kEXI0uHuSUFxiXJnMDp',
+    // Quote the current shop price against the existing Stripe product.
+    stripePriceId: null,
+    forceDynamicPrice: true,
     shippable: true,
     taxCode: DEFAULT_TAX_CODE,
   },
@@ -125,6 +127,10 @@ export const stripeCatalog = {
   },
 };
 
+function hasLivePrice(meta) {
+  return Boolean(meta?.stripePriceId || (meta?.forceDynamicPrice && meta.stripeProductId));
+}
+
 export function resolveOrderFromBuild(rawBuild, stripeMode = 'live', taxCodeOverride = null) {
   if (!rawBuild || typeof rawBuild !== 'object') {
     throw new Error('Invalid build payload.');
@@ -191,7 +197,7 @@ export function resolveOrderFromBuild(rawBuild, stripeMode = 'live', taxCodeOver
       laterItems.push({ key: row.key, name: row.name, sku: product?.sku || null });
       continue;
     }
-    if (stripeMode === 'live' && !meta.stripePriceId) {
+    if (stripeMode === 'live' && !hasLivePrice(meta)) {
       laterItems.push({ key: row.key, name: meta.name, sku: meta.sku });
       continue;
     }
@@ -206,6 +212,7 @@ export function resolveOrderFromBuild(rawBuild, stripeMode = 'live', taxCodeOver
       shippable: meta.shippable,
       stripeProductId: meta.stripeProductId,
       stripePriceId: meta.stripePriceId,
+      forceDynamicPrice: Boolean(meta.forceDynamicPrice),
       taxCode: taxCodeOverride || meta.taxCode || DEFAULT_TAX_CODE,
     });
   }
@@ -243,7 +250,7 @@ export function publicCatalogSnapshot() {
       sku: product.sku,
       name: meta?.name || product.name,
       priceCents: product.price,
-      purchasable: Boolean(typeof product.price === 'number' && product.price > 0 && meta?.stripePriceId),
+      purchasable: typeof product.price === 'number' && product.price > 0 && hasLivePrice(meta),
       shippable: Boolean(meta?.shippable),
     };
   }

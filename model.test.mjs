@@ -20,16 +20,16 @@ test('Flat-rate US shipping is $49 on physical orders strictly over $299 and fre
 test('Switching an extra to the main interface preserves the existing terminal and excludes unpriced gear',()=>{
   const kit={...seed(),brain:'edge',extras:['sight','sound','duck']};
   const q=estimate(changeInterface(kit,'sight'));
-  assert.equal(q.total,379600);
+  assert.equal(q.total,374600);
   assert.equal(q.later.length,1);
   assert.equal(q.ids.filter(k=>k==='terminal').length,1);
   assert.equal(support(kit,'duck').amount,0);
-  assert.equal(support(kit,'terminal').remaining,329700);
+  assert.equal(support(kit,'terminal').remaining,324700);
 });
 test('Upgrades and sponsorship honor previously owned equipment',()=>{
   const b=restore({...seed(),owned:true,brain:'edge',extras:['pocket','sight','duck','sound']});
-  assert.equal(estimate(b).total,379600);
-  assert.equal(support(b,'pocket').remaining,329700);
+  assert.equal(estimate(b).total,374600);
+  assert.equal(support(b,'pocket').remaining,324700);
   assert.equal(support(b,'terminal').amount,0);
   assert.equal(support(b,'all').remaining,0);
   assert.equal(support(b,'all').items.length,4);
@@ -42,7 +42,7 @@ test('Local-only and Foundry builds reject incompatible additions',()=>{
 });
 test('Preset totals never add placeholder prices or mutate the current selection',()=>{
   const b=seed();
-  assert.deepEqual(Object.keys(purposes).map(k=>estimate(preset(b,k)).total),[49900,299800,499700,49900,79800]);
+  assert.deepEqual(Object.keys(purposes).map(k=>estimate(preset(b,k)).total),[49900,299800,499700,49900,74800]);
   assert.deepEqual(b,seed());
 });
 test('Round trips, eligibility, uniqueness and sponsorship limits across the configuration space',()=>{
@@ -132,10 +132,10 @@ test('Steadwell Access Private Cloud supports $6.99/mo and $69.99/yr as brain or
 
   const yearlyBrain=restore({...seed(),main:'sound',brain:'access',accessPlan:'yearly'});
   const qy=estimate(yearlyBrain);
-  assert.equal(qy.total,36899); // $299 Sound + $69.99/yr
+  assert.equal(qy.total,31899); // $249 Sound + $69.99/yr
   assert.equal(qy.recurringCents,6999);
   assert.equal(qy.recurringInterval,'year');
-  assert.equal(qy.shippableTotal,29900); // Still <= $299 -> free US shipping!
+  assert.equal(qy.shippableTotal,24900); // Still <= $299 -> free US shipping!
   assert.equal(calculateShipping(qy.shippableTotal,true).amountCents,0);
 
   // Add-on alongside Local Trellis or VITA

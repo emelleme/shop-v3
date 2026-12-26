@@ -3,6 +3,7 @@ import {products as P,interfaces,brains as ALL_BRAINS,extras,purposes,usd,seed,r
 import {createSightLensWizard} from './lens-wizard.mjs';
 import {HeartBadgeShopClient,formatHeartCode,renderHeartBadgeConnectMarkup} from './heartbadge-client.mjs';
 import {icon} from './icons.mjs';
+import {commissionLabels,referralLinks} from './ambassador/model.mjs';
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const colors=[['Mint','#a4d8a7'],['Glacier','#a9cfea'],['Apricot','#f2c49c'],['Iris','#c6b4e6'],['Stone','#d9d9d5']];
@@ -134,16 +135,49 @@ function thing(k){
   const name=P[k].name;
   return `<span class="mini">${art(k)}</span><span>${name}</span>`;
 }
+function sightVideo(el){
+  // Keep playback position and the user's pause choice when the preview resizes.
+  if(el.querySelector('video'))return;
+  el.innerHTML='<video muted loop playsinline preload="none" poster="./assets/sight-halo.jpg" src="./assets/sight-halo.mp4" aria-label="Close-ups of the Halo frame, camera and in-lens display on Steadwell Sight"></video>';
+  const video=el.querySelector('video'),control=$('#sight-playback');
+  const sync=()=>{
+    if(!video.isConnected)return;
+    control.innerHTML=icon(video.paused?'play':'pause',18);
+    control.setAttribute('aria-label',video.paused?'Play Sight video':'Pause Sight video');
+  };
+  const play=()=>video.play().catch(sync);
+  video.onplay=video.onpause=sync;
+  video.onerror=()=>{
+    if(!video.isConnected)return;
+    view='part';stage();
+    toast('Sight video unavailable. Showing the interactive preview.');
+  };
+  control.onclick=()=>video.paused?play():video.pause();
+  sync();
+  if(!matchMedia('(prefers-reduced-motion: reduce)').matches)play();
+}
 function stage(){
-  const st=$('#stage'),data=estimate(build),single=view==='part';
+  const st=$('#stage'),data=estimate(build),single=view==='part',motion=view==='motion';
   st.dataset.color=build.color;
   st.classList.toggle('expanded',expanded);
+  st.classList.toggle('in-motion',motion);
+  $('#sight-motion').hidden=part!=='sight';
+  $('#colors').hidden=motion;
+  $('#sight-playback').hidden=!motion;
   $('#panel').inert=expanded;
   $('.mast').inert=expanded;
   $('#expand').innerHTML=icon(expanded?'close':'expand',22);
   $('#expand').setAttribute('aria-label',expanded?'Close enlarged preview':'Expand preview');
   $$('#systemApp .views button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.value===view));
   const el=$('#display');
+  if(motion){
+    el.dataset.piece='motion';
+    sightVideo(el);
+    $('#caption').innerHTML='<span>Brilliant Labs Halo</span><strong>Steadwell Sight</strong>';
+    return;
+  }
+  el.querySelector('video')?.pause();
+  $('#sight-playback').onclick=null;
   const next=single?part:data.visible.join('-')+'-all';
   const animate=el.hasAttribute("data-piece")&&el.dataset.piece!==next;
   el.dataset.piece=next;
@@ -543,7 +577,6 @@ async function refreshAmbassador(join=false){
     if(generation===ambassadorGeneration){ambassadorBusy=false;if(hbHubOpen)paintHeartBadgeHub();}
   }
 }
-const commissionLabels={awaiting_payment:'Awaiting payment',payment_verification:'Verifying billing payment',ready_to_credit:'Ready to credit to Draw',pending_review:'Ready to credit',approved:'Approved · ready to credit',credited:'Credited to HeartBadge Draw',paid:'Settled',ineligible:'Ineligible',needs_clawback:'Refunded · clawback review',settlement_review:'Paid · needs adjustment',reversed:'Reversed'};
 function referralBox(){
   if(incomingReferral){
     const display=referralResolved?.label||(/^[0-9a-f]{32}$/.test(incomingReferral)?'Ambassador link applied':incomingReferral.startsWith('@')?incomingReferral:`@${incomingReferral}`);
@@ -586,25 +619,22 @@ function renderAmbassadorCard(){
   const policy=data?.policy;
   if(!data&&!ambassadorBusy&&!ambassadorError)return '';
   const money=c=>usd(c||0);
-  const shareParam=data?.shareParam||data?.referralCode||'';
-  const link=data?.links?.vanityUrl||(shareParam?new URL('/'+encodeURIComponent(shareParam),location.origin).href:'');
+  const link=data?referralLinks(data,location.origin).vanityUrl:'';
   const shareLabel=data?.shareHandle?fmtMemberHandle(data.shareHandle):'';
-  const drawUrl=data?.hbDrawUrl||'https://heartbadge.com/dashboard';
   if(!policy?.enabled&&!link&&!data?.sales?.length&&!ambassadorError&&!ambassadorBusy)return '';
   return `<section class="hb-ambassador" aria-label="Steadwell Ambassador">
-    <div class="hb-orders-head"><h3>Steadwell Commissions &amp; Draw</h3><button type="button" class="hb-link-btn" data-hb="refresh-ambassador" ${ambassadorBusy?'disabled':''}>Refresh</button></div>
+    <div class="hb-orders-head"><h3>Steadwell commissions</h3><button type="button" class="hb-link-btn" data-hb="refresh-ambassador" ${ambassadorBusy?'disabled':''}>Refresh</button></div>
     ${ambassadorError?`<div class="hb-alert is-err" role="alert">${esc(ambassadorError)}</div>`:''}
     ${ambassadorBusy?'<p class="hb-sub" role="status">Loading commission activity…</p>':''}
-    ${policy?.enabled?`<div class="hb-ambassador-hero"><div><small>${policy.promo?'Up to':'Sales rate'}</small><strong>${policy.rateBps/100}%</strong></div><div><b>Share Steadwell. Earn into HeartBadge Draw.</b><small>25% Retail &amp; Access · ${policy.workshopRateBps/100}% Workshop/Studio · ${policy.roboticsRateBps/100}% Robotics (RP1 / Pro).</small><small>${policy.promo?'Full-price orders through Dec 31, 2026 ET · Sight excluded.':''}</small></div></div>`:'<p class="hb-sub">New referral earnings are paused. Your prior activity remains available.</p>'}
+    ${policy?.enabled?`<div class="hb-ambassador-hero"><div><small>${policy.promo?'Up to':'Sales rate'}</small><strong>${policy.rateBps/100}%</strong></div><div><b>Earn commissions on qualifying referrals.</b><small>${policy.rateBps/100}% Retail &amp; Access · ${policy.workshopRateBps/100}% Workshop/Studio · ${policy.roboticsRateBps/100}% Robotics (RP1 / Pro).</small><small>${policy.promo?'Full-price orders through Dec 31, 2026 ET · Sight excluded.':''}</small></div></div>`:'<p class="hb-sub">New referral earnings are paused. Your prior activity remains available.</p>'}
     ${link?`<div class="hb-ambassador-link"><label for="ambassador-link">Your personal share link ${shareLabel?`<span class="muted">(${esc(shareLabel)} also works at checkout)</span>`:''}</label><div><input id="ambassador-link" class="hb-text-input" readonly value="${esc(link)}"><button type="button" class="hb-btn hb-btn-dark" data-hb="copy-referral">Copy link</button></div></div>`:''}
-    <div class="hb-hub-stats"><div><strong>${money(data?.totals?.readyCents??data?.totals?.approvedCents)}</strong><small>Ready to credit</small></div><div><strong>${money(data?.totals?.creditedCents??data?.totals?.paidCents)}</strong><small>In HeartBadge Draw</small></div><div><strong>${money(data?.totals?.pendingCents)}</strong><small>Awaiting payment</small></div></div>
+    <div class="hb-hub-stats"><div><strong>${money(data?.totals?.readyCents??data?.totals?.approvedCents)}</strong><small>Ready to credit</small></div><div><strong>${money(data?.totals?.creditedCents??data?.totals?.paidCents)}</strong><small>Credited</small></div><div><strong>${money(data?.totals?.pendingCents)}</strong><small>Awaiting payment</small></div></div>
     ${data?.sales?.length?`<div class="hb-ambassador-sales">${data.sales.map(s=>`<div><span><b>${esc(s.orderNumber)}${s.kind==='access_renewal'?' · Access renewal':''}</b><small>${esc(commissionLabels[s.status]||s.status)}${s.periodStart?' · '+esc(new Date(s.periodStart).toLocaleDateString('en-US',{month:'short',year:'numeric',timeZone:'UTC'})):''}</small>${s.lines?.length?s.lines.map(l=>`<small>${esc(l.name)} · ${l.rateBps/100}% · ${money(l.commissionCents)}</small>`).join(''):`<small>${s.rateBps/100}%</small>`}</span><strong>${money(s.commissionCents)}</strong></div>`).join('')}</div>`:'<p class="hb-sub">No referred orders yet. Share your link or HeartBadge profile name to start earning.</p>'}
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center">
       <a class="hb-btn hb-btn-primary" href="/ambassador/">Open Ambassador Dashboard →</a>
-      <a class="hb-btn hb-btn-dark" href="${esc(drawUrl)}" target="_blank" rel="noopener noreferrer">HeartBadge Draw ↗</a>
-      ${!data?.agreementCurrent&&policy?.enabled?`<a class="hb-btn" href="/start/">Accept Ambassador Terms (/start/)</a>`:''}
+      ${!data?.agreementCurrent&&policy?.enabled?`<a class="hb-btn" href="/start/">Review ambassador terms</a>`:''}
     </div>
-    <p class="hb-privacy-note">Commissions apply to full-price qualifying orders under schedule <span style="font-family:ui-monospace,Menlo,monospace">${esc(policy?.scheduleVersion||'commissions-2026-12-v1')}</span>. Steadwell Sight, Sight lenses, promo-discounted orders, self-referrals, tax &amp; shipping are excluded. Approved commissions credit directly to HeartBadge Draw.</p>
+    <p class="hb-privacy-note">Commissions apply to full-price qualifying orders under schedule <span style="font-family:ui-monospace,Menlo,monospace">${esc(policy?.scheduleVersion||'commissions-2026-12-v1')}</span>. Steadwell Sight, Sight lenses, promo-discounted orders, self-referrals, tax &amp; shipping are excluded.</p>
   </section>`;
 }
 function fmtMemberHandle(raw){
@@ -1324,7 +1354,11 @@ const referralBridge={
     try{sessionStorage.removeItem('steadwell.referral');sessionStorage.removeItem('steadwell.referralSource');}catch{}
   }
 };
-const robots=robotBuilders({modal,close,esc,toast,colors,heart,updateCount,openHeartBadge:openHeartBadgeHub,getCatalogState:()=>catalogState,referral:referralBridge,systemOn:()=>{if(expanded)setExpanded(false);highlight=null;stage();}});
+const robots=robotBuilders({modal,close,esc,toast,colors,heart,updateCount,openHeartBadge:openHeartBadgeHub,getCatalogState:()=>catalogState,referral:referralBridge,systemOn:()=>{
+  if(view==='motion')view='part';
+  if(expanded)setExpanded(false);
+  highlight=null;stage();
+}});
 hbClient.onChange=(snap)=>{
   const owner=snap.session?.memberRef||null;
   if(owner!==ambassadorOwner){

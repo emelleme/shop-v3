@@ -1,6 +1,8 @@
 import { readHeartBadgeSession } from '../../_lib/heartbadge.mjs';
 import {
   ambassadorPolicy,
+  ambassadorSharing,
+  isAmbassadorAgreementCurrent,
   getActiveAmbassadorAgreement,
   getAmbassador,
   joinAmbassador,
@@ -12,10 +14,6 @@ import {
 
 const headers = { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' };
 const json = (body, status = 200) => Response.json(body, { status, headers });
-
-function isBadgeDisplayId(value) {
-  return /^HB-[FL]-/i.test(String(value || '').trim());
-}
 
 export async function handleMemberAmbassador({ request, env, nowMs = Date.now(), fetchImpl = fetch }) {
   if (!env?.DB) return json({ error: 'Database not configured.' }, 503);
@@ -63,9 +61,7 @@ export async function handleMemberAmbassador({ request, env, nowMs = Date.now(),
     }
 
     const sales = await listAmbassadorSales(env.DB, { memberRef: hb.session.memberRef, nowMs });
-    const rawHandle = member?.handle || hb.session.handle || hb.session.displayId || null;
-    const cleanUsername = rawHandle && !isBadgeDisplayId(rawHandle) ? rawHandle : null;
-    const shareParam = cleanUsername || member?.hb_referral_code || member?.referral_code || null;
+    const { shareHandle, shareParam, needsHandleSync } = ambassadorSharing(member, hb.session);
     const drawBase = String(env?.HEARTBADGE_API_BASE || 'https://heartbadge.com').replace(/\/+$/, '');
 
     const links = shareParam
@@ -87,16 +83,11 @@ export async function handleMemberAmbassador({ request, env, nowMs = Date.now(),
       policy,
       registry: policy,
       agreement,
-      agreementCurrent: Boolean(
-        agreement &&
-          agreement.programStatus === 'active' &&
-          agreement.agreementVersion === policy.agreements?.agreementVersion &&
-          agreement.commissionScheduleVersion === policy.scheduleVersion
-      ),
-      needsHandleSync: !cleanUsername,
+      agreementCurrent: isAmbassadorAgreementCurrent(agreement, policy),
+      needsHandleSync,
       referralCode: member?.referral_code || null,
       hbReferralCode: member?.hb_referral_code || null,
-      shareHandle: cleanUsername || rawHandle,
+      shareHandle,
       shareParam,
       links,
       hbDrawUrl: `${drawBase}/dashboard`,

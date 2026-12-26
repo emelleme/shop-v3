@@ -71,21 +71,45 @@ Schema migrations live in `migrations/0001_init.sql`, `migrations/0002_fulfillme
 
 ## Commerce status
 
-- **Live-ready SKUs:** CoRA TH-01 ($499), Steadwell Sight: Halo Edition ($499 — open-source Brilliant Labs Halo customized with Alif B1 MCU/NPU, 640×480 camera & optional in-store custom cut Halo lenses shipped fitted in 1 package), Steadwell Sound Pocket ($299 — screenless Ø 36 mm audio wearable built on XIAO nRF52840 Sense + Zephyr/OpenPendant, offline microSD, USB-C, 95A TPU acoustic seal, magnetic lapel clip & pendant loop), Steadwell Bluetooth Mic ($35 — optional add-on on all packages), Local Trellis (included on-device brain), Steadwell Access Private Cloud ($6.99/mo or $69.99/yr Stripe subscription), VITA Edge ($2,499), VITA Studio ($4,199), Foundry GX1 ($4,299), Steadwell Pocket ($499), Creator Pack ($299).
+- **Live-ready SKUs:** CoRA TH-01 ($499), Steadwell Sight: Halo Edition ($499 — open-source Brilliant Labs Halo customized with Alif B1 MCU/NPU, 640×480 camera & optional in-store custom cut Halo lenses shipped fitted in 1 package), Steadwell Sound Pocket ($249 — screenless Ø 36 mm audio wearable built on XIAO nRF52840 Sense + Zephyr/OpenPendant, offline microSD, USB-C, 95A TPU acoustic seal, magnetic lapel clip & pendant loop), Steadwell Bluetooth Mic ($35 — optional add-on on all packages), Local Trellis (included on-device brain), Steadwell Access Private Cloud ($6.99/mo or $69.99/yr Stripe subscription), VITA Edge ($2,499), VITA Studio ($4,199), Foundry GX1 ($4,299), Steadwell Pocket ($499), Creator Pack ($299).
 - **Coupon codes:** Each priced product supports product-scoped coupon codes (starting with `FOUNDER37` on CoRA TH-01: $200 off, reducing $499 → $299, synced with Stripe coupon `itUWBWUl` / promotion code `promo_1UqLBOEXI0uHuSUF2pQXbLHG`). Manage or create new product codes in `/admin` → **Promo codes**.
 - **HeartBadge sponsorship:** Remains a client-side preview in this release; self-pay Stripe Checkout is live on `steadwell-shop-v3` with `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` configured.
 - **Steadwell Academy:** Free self-guided Open Campus (HeartBadge Wallet Academy, MIT 6.186 MASLab robotics, Starter Playbooks) and live **Workshop ($500)** / **Studio ($1,000)** cohorts are hosted at [`https://steadwell.solutions/start`](https://steadwell.solutions/start) with live Stripe Tax (`txcd_20060045`) and webhook receipts.
 - **Robotics (For Sale Now):** Open-source **RoboParty Roboto 01 (`RP1` starting at $45,000 · `RP1 Pro` starting at $55,000)** with real-time 3D customization (two-tone armor & ROMOMO joint livery, Simple 0-DoF / OLED Screen 2-DoF / VLA Perception 2-DoF heads, 5-finger RP Hands & parallel grippers, Party OS + CoRA/Keystone stacks, 1–5 unit mixed fleet discounts) and three live checkout paths: $2,500/unit Stripe build-slot reservation deposit, full turnkey Stripe Checkout, and D1-backed institutional PO/wire quotations (`/api/robotics/inquiry`).
 
-## Steadwell Ambassadors (staged)
+## Steadwell Ambassador dashboard
 
-The private HeartBadge member hub (`/#orders`) provides a free referral link and
-commission history; the admin console's **Ambassadors** tab reviews individual
-checkout and renewal entries. These are single-level product-sale commissions,
-not HeartBadge membership commissions. Payouts are manually reviewed and externally
-settled in USD; this store only records completed settlements.
+`/ambassador/` uses HeartBadge Connect. Visitors can see current rates, use the
+calculator and view a separate earnings example. Members get referral links, a
+downloadable QR code, sales history, sharing tools and their agreement receipt.
+The storefront member hub (`/#orders`) links to the same dashboard.
 
-### Confirmed product rates
+The public catalog comes from `GET /api/ambassador/registry`. The dashboard reads
+`GET /api/member/ambassador` and posts agreement acceptance and username updates
+to the same route. The server derives the member reference from the shop session.
+The credited total represents commissions already credited or settled.
+
+### Heartdash integration
+
+Heartdash lists product commissions under **Programs → Steadwell Ambassador**
+at `/programs/steadwell-ambassador`. Membership referral rewards stay separate.
+After authenticating the member, Heartdash resolves the active shop connection
+and calls `POST /api/ambassador/heartdash` with the shop-scoped `memberRef`.
+The endpoint returns a read-only summary using the same sales and agreement
+records as the shop dashboard.
+
+Set a dedicated random `STEADWELL_DASHBOARD_READ_KEY` (at least 32 random
+bytes encoded as text) as a production secret on both Pages projects.
+Without it, the endpoint rejects all requests. Keep it separate from the
+shop session secret, admin token and HeartBadge RP key.
+
+### Earlier rollout notes
+
+The following setup notes describe the initial rollout. Use the current
+commission registry and `/legal/commissions/` for active product eligibility
+and rates.
+
+#### Initial product rates
 
 | Product | Founding rate |
 | --- | ---: |
@@ -109,7 +133,7 @@ are snapshotted on the initial checkout; renewals continue through that customer
 first year even if new enrollment is paused. Each renewal is keyed by invoice
 and billing period; an additional cap of eleven monthly renewals prevents over-credit.
 
-### Launch and migration
+#### Launch and migration
 
 Apply D1 migrations `0009_ambassadors.sql` and
 `0010_ambassador_product_rates_access.sql` in preview and production before
@@ -129,7 +153,7 @@ Founding window: checkout started Dec 25–31, 2026, America/New_York (ends
 rate for its first twelve billing months, regardless of later campaign settings.
 Referral codes are opaque; the last valid link in the current tab session applies.
 
-### Stripe and review setup
+#### Stripe and review setup
 
 In the existing Stripe webhook destination add **`invoice.payment_succeeded`**
 and **`charge.dispute.created`**, retaining Checkout and `charge.refunded` events.
