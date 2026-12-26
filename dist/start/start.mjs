@@ -19,6 +19,8 @@ let checks = {
   acceptDisclosure: false,
 };
 let enrollBusy = false;
+let handleSyncDraft = '';
+let handleSyncBusy = false;
 
 async function loadRegistry() {
   try {
@@ -42,10 +44,37 @@ async function loadMemberState() {
       if (json.agreementCurrent) {
         checks = { understandProducts: true, acceptAgreement: true, acceptCommissions: true, acceptDisclosure: true };
       }
+      if (!handleSyncDraft && json.shareHandle && !/^HB-[FL]-/i.test(json.shareHandle)) {
+        handleSyncDraft = json.shareHandle;
+      }
     }
   } catch {}
   loading = false;
   render();
+}
+
+async function syncStartHandle(inputVal) {
+  handleSyncBusy = true;
+  errorMsg = '';
+  noticeMsg = '';
+  render();
+  try {
+    const res = await fetch('/api/member/ambassador', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'sync_handle', handle: inputVal }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(json?.error || 'Could not sync HeartBadge username.');
+    memberData = json;
+    noticeMsg = `Synced HeartBadge username @${json.shareParam || inputVal}.`;
+  } catch (err) {
+    errorMsg = err.message || 'Could not sync HeartBadge username.';
+  } finally {
+    handleSyncBusy = false;
+    render();
+  }
 }
 
 async function completeOnboarding() {
@@ -122,6 +151,12 @@ function render() {
             <div class="alert ok" style="margin:0">
               Connected as <strong class="mono">${esc(displayHandle)}</strong> (${esc(snap.session?.badgeTier || 'member')}) · <a href="/ambassador/">Go straight to Dashboard →</a>
             </div>
+            ${memberData?.needsHandleSync ? `
+              <form id="start-sync-handle" style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+                <input id="start-handle-input" class="input" style="max-width:260px" value="${esc(handleSyncDraft)}" placeholder="Enter your HeartBadge @username" ${handleSyncBusy ? 'disabled' : ''}>
+                <button type="submit" class="btn sm dark" ${handleSyncBusy ? 'disabled' : ''}>${handleSyncBusy ? 'Syncing…' : 'Link @username for vanity link'}</button>
+              </form>
+            ` : ''}
           ` : renderHeartBadgeConnectMarkup(snap, { nextPath: '/start/', heading: '', subtitle: '', esc })}
         </div>
       </section>
@@ -156,6 +191,15 @@ function render() {
         <div>
           <h3>Accept ambassador agreements</h3>
           <p class="sub">Independently versioned from customer Terms so rate updates preserve your historical earnings.</p>
+          <details style="margin:0 0 12px;border:1px solid var(--line);border-radius:11px;background:#f8faf8;padding:10px 14px">
+            <summary style="cursor:pointer;font-weight:700;font-size:.88rem;color:var(--brand)">Review key Steadwell Ambassador terms summary before accepting</summary>
+            <ul style="margin:10px 0 4px;padding-left:18px;font-size:.85rem;color:#2b382f">
+              <li><strong>Independent role:</strong> Free to join, zero inventory/recruiting requirements; independent referrer (not an employee or agent).</li>
+              <li><strong>Rates &amp; exclusions:</strong> 25% retail &amp; Access (12 mos, through Dec 31 ET), 20% Workshop/Studio, 10% Robotics; 0% on Sight, lenses, promo codes, tax, shipping, self-referrals &amp; recruitment.</li>
+              <li><strong>Settlement &amp; clawbacks:</strong> Paid into HeartBadge Draw after Stripe payment settles; refunded/disputed orders reverse the commission.</li>
+              <li><strong>Honest disclosures:</strong> Disclose your affiliate connection clearly per FTC rules; buyer privacy is strictly protected.</li>
+            </ul>
+          </details>
           <div class="check-list">
             <label class="check-row"><input type="checkbox" data-chk="acceptAgreement" ${checks.acceptAgreement ? 'checked' : ''}><span>I accept the <a href="/legal/ambassador/" target="_blank" rel="noopener">Steadwell Ambassador Program Agreement</a> (<span class="mono">${esc(reg.agreements?.agreementVersion || 'ambassador-v0.1-draft')}</span>).</span></label>
             <label class="check-row"><input type="checkbox" data-chk="acceptCommissions" ${checks.acceptCommissions ? 'checked' : ''}><span>I accept the <a href="/legal/commissions/" target="_blank" rel="noopener">Commission Schedule</a> (<span class="mono">${esc(reg.scheduleVersion)}</span>) including refund/dispute clawback terms.</span></label>
@@ -246,6 +290,7 @@ root.addEventListener('change', (e) => {
 
 root.addEventListener('input', (e) => {
   if (e.target.id === 'hb-code-input') e.target.value = formatHeartCode(e.target.value);
+  else if (e.target.id === 'start-handle-input') handleSyncDraft = e.target.value;
 });
 
 root.addEventListener('submit', (e) => {
@@ -253,6 +298,11 @@ root.addEventListener('submit', (e) => {
     e.preventDefault();
     const code = new FormData(e.target).get('code') || '';
     hbClient.redeemCode(String(code));
+    return;
+  }
+  if (e.target.id === 'start-sync-handle') {
+    e.preventDefault();
+    syncStartHandle(handleSyncDraft);
   }
 });
 

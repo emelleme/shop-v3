@@ -47,6 +47,18 @@ export async function handleMemberAmbassador({ request, env, nowMs = Date.now(),
         if (body?.accept !== true) return json({ error: 'Confirm the ambassador program conditions.' }, 400);
         member = await joinAmbassador(env.DB, hb.session);
         agreement = await recordAmbassadorAgreement(env.DB, hb.session, policy);
+        const policiesAccepted = [
+          ['ambassador', agreement?.agreementVersion || policy.agreements?.agreementVersion || 'ambassador-v0.1-draft'],
+          ['commissions', agreement?.commissionScheduleVersion || policy.scheduleVersion],
+          ['transparency', agreement?.disclosurePolicyVersion || policy.agreements?.disclosurePolicyVersion || 'disclosure-v0.1-draft'],
+        ];
+        for (const [policyId, policyVersion] of policiesAccepted) {
+          await env.DB
+            .prepare(`INSERT INTO policy_acceptances (id, order_id, policy_id, policy_version, actor_ref) VALUES (?, NULL, ?, ?, ?)`)
+            .bind(crypto.randomUUID(), policyId, policyVersion, hb.session.memberRef)
+            .run()
+            .catch(() => {});
+        }
       }
     }
 

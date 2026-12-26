@@ -570,6 +570,8 @@ test('robotics 10% checkout attribution, versioned SHA-256 agreement receipt, pu
   assert.ok(joinJson.agreement.agreementHash.startsWith('sha256:'));
   assert.ok(joinJson.agreement.credentialId.startsWith('SW-AMB-'));
   assert.ok(joinJson.links.vanityUrl.startsWith(origin + '/'));
+  const loggedPolicies = DB.raw.prepare('SELECT policy_id, policy_version FROM policy_acceptances WHERE actor_ref = ? ORDER BY policy_id').all(aliceRef);
+  assert.deepEqual(loggedPolicies.map((r) => r.policy_id), ['ambassador', 'commissions', 'transparency']);
 
   // 3. Vanity redirect /FREE sets sw_ref cookie & redirects cleanly; reserved routes pass through via next()
   let passedNext = false;

@@ -599,7 +599,7 @@ function renderAmbassadorCard(){
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center">
       <a class="hb-btn hb-btn-primary" href="/ambassador/">Open Ambassador Dashboard →</a>
       <a class="hb-btn hb-btn-dark" href="${esc(drawUrl)}" target="_blank" rel="noopener noreferrer">HeartBadge Draw ↗</a>
-      ${!data?.agreementCurrent&&policy?.enabled?`<a class="hb-btn" href="/start/">Complete Onboarding</a>`:''}
+      ${!data?.agreementCurrent&&policy?.enabled?`<a class="hb-btn" href="/start/">Accept Ambassador Terms (/start/)</a>`:''}
     </div>
     <p class="hb-privacy-note">Commissions apply to full-price qualifying orders under schedule <span style="font-family:ui-monospace,Menlo,monospace">${esc(policy?.scheduleVersion||'commissions-2026-12-v1')}</span>. Steadwell Sight, Sight lenses, promo-discounted orders, self-referrals, tax &amp; shipping are excluded. Approved commissions credit directly to HeartBadge Draw.</p>
   </section>`;
