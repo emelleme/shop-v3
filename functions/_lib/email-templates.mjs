@@ -520,6 +520,84 @@ export const EMAIL_TEMPLATE_CATALOG = [
       return { subject, html, text };
     },
   },
+  {
+    id: 'sales_onboarding',
+    name: 'Steadwellian Sales & Partner Onboarding',
+    trigger: 'Manual outreach / sales team onboarding',
+    audience: 'Sales Partners / HeartBadge Members',
+    sampleData: {
+      firstName: 'there',
+      promoEndsLabel: 'December 31, 2026 (11:59 PM ET)',
+      heartbadgeUrl: 'https://heartbadge.com',
+      shopUrl: SHOP_URL,
+      dashboardUrl: ORDERS_PORTAL_URL,
+    },
+    render(data) {
+      const greeting = data.firstName && data.firstName !== 'there' ? `Hi ${data.firstName},` : 'Hi there,';
+      const subject = 'Earn up to 25% on Steadwellian gear & 10% on Robotics — start today';
+      const bodyHtml = `
+        <p style="margin:0 0 12px">${esc(greeting)}</p>
+        <p style="margin:0 0 14px">We’re opening up our <strong>Steadwellian Sales &amp; Partner Program</strong> with a unique opportunity to earn real commission while bringing local-first AI hardware and robotics to your network.</p>
+        <div style="margin:16px 0;padding:16px;border-radius:12px;background:#eef6ef;border:1px solid #cce2cf">
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
+            <tr>
+              <td style="padding:0 12px 10px 0;vertical-align:top;width:50%">
+                <div style="font-size:28px;font-weight:800;letter-spacing:-0.04em;color:#14281d;line-height:1.1">Up to 25%</div>
+                <div style="margin-top:4px;font-size:13px;line-height:1.45;color:#2c4635"><strong>Select Steadwellian gear &amp; Access</strong><br>CoRA TH-01, Steadwell Sound, accessories, and Steadwell Access (first 12 mos). Through ${esc(data.promoEndsLabel)}.</div>
+              </td>
+              <td style="padding:0 0 10px 12px;vertical-align:top;width:50%;border-left:1px solid #cfe1d1">
+                <div style="font-size:28px;font-weight:800;letter-spacing:-0.04em;color:#14281d;line-height:1.1">10%</div>
+                <div style="margin-top:4px;font-size:13px;line-height:1.45;color:#2c4635"><strong>All Steadwell Robotics</strong><br>Starting today on RP1 &amp; RP1 Pro humanoid orders as we expand our robotics lineup.</div>
+              </td>
+            </tr>
+          </table>
+        </div>
+        <p style="margin:18px 0 8px;font-weight:700;color:#132118;font-size:15.5px">Getting started takes 2 minutes</p>
+        <ol style="margin:0 0 16px;padding-left:20px;font-size:14.5px;line-height:1.65;color:#333f37">
+          <li><strong>Sign up at <a href="${esc(data.heartbadgeUrl)}" style="color:#205e3f;font-weight:700;text-decoration:none">heartbadge.com</a></strong> and create your account.</li>
+          <li><strong>Set up your free HeartBadge</strong> and claim your unique username (for example, <span style="font-family:ui-monospace,Menlo,monospace">@yourname</span>).</li>
+          <li><strong>Start earning right away</strong> — have buyers enter your HeartBadge username at checkout on <a href="${esc(data.shopUrl)}" style="color:#205e3f;font-weight:700;text-decoration:none">shop.steadwell.solutions</a>, or share your direct link: <span style="font-family:ui-monospace,Menlo,monospace">${esc(data.shopUrl)}/?ref=yourname</span>.</li>
+        </ol>
+        <div style="margin:14px 0;padding:13px 15px;border-radius:11px;background:#f7f9f6;border:1px solid #e1e6df;font-size:13.5px;line-height:1.55;color:#47524b">
+          <strong>Fast tracking &amp; HeartBadge Draw payouts:</strong> Every qualifying order is tracked in your Steadwell Shop dashboard. Once payment settles, approved commissions are credited directly into your <strong>HeartBadge Draw</strong> balance — no separate invoicing or waiting on a spreadsheet.
+        </div>
+        <p style="margin:14px 0 0;font-size:13px;line-height:1.55;color:#5c665f"><strong>Program notes:</strong> Commissions apply to qualifying full-price orders only. Steadwell Sight (frames &amp; custom lenses), promo-discounted orders, self-referrals, tax, and shipping are excluded. Please disclose your commission relationship when sharing. Refunded or disputed orders are subject to commission reversal.</p>
+      `;
+      const html = layoutHtml({
+        preheader: 'Up to 25% on select Steadwellian gear and 10% on all Steadwell Robotics starting today. Set up your free HeartBadge to start earning.',
+        eyebrow: 'Sales Partner Program',
+        heading: 'Bring Steadwell to your network — earn up to 25%.',
+        bodyHtml,
+        ctaLabel: 'Set up your free HeartBadge',
+        ctaUrl: data.heartbadgeUrl,
+        footerNote: `Already have a HeartBadge? Open ${data.dashboardUrl} to grab your share link and track commissions.`,
+      });
+      const text = [
+        'Steadwell Solutions — Sales & Partner Program',
+        '',
+        greeting,
+        '',
+        'We are opening up our Steadwellian Sales & Partner Program with a unique opportunity to earn real commission while bringing local-first AI hardware and robotics to your network.',
+        '',
+        'COMMISSION RATES',
+        `• Up to 25% on select Steadwellian gear & Access — CoRA TH-01, Steadwell Sound, accessories, and Steadwell Access (first 12 mos). Through ${data.promoEndsLabel}.`,
+        '• 10% on all Steadwell Robotics orders — starting today as we grow our robotics offering (RP1 & RP1 Pro).',
+        '',
+        'GETTING STARTED IS EASY',
+        `1. Sign up for HeartBadge at ${data.heartbadgeUrl}`,
+        '2. Set up your free badge and choose your HeartBadge username (e.g. @yourname).',
+        `3. Start earning right away — buyers enter your username at checkout on ${data.shopUrl}, or share ${data.shopUrl}/?ref=yourname`,
+        '',
+        'Commissions are managed from the Steadwell Shop dashboard and credited into your HeartBadge Draw balance after payment settles.',
+        `Already have a HeartBadge? Visit ${data.dashboardUrl}`,
+        '',
+        'Program notes: Full-price qualifying orders only. Steadwell Sight (frames & custom lenses), promo-discounted orders, self-referrals, tax, and shipping are excluded. Please disclose your commission relationship when sharing. Refunded or disputed orders are subject to reversal.',
+        '',
+        '— Steadwell Solutions',
+      ].join('\n');
+      return { subject, html, text };
+    },
+  },
 ];
 
 const TEMPLATE_MAP = Object.fromEntries(EMAIL_TEMPLATE_CATALOG.map((t) => [t.id, t]));

@@ -1069,7 +1069,7 @@ test('Steadwell Access ($6.99/mo & $69.99/yr) creates valid Stripe subscription 
 
 test('Transactional email templates render HTML & plain text and support Cloudflare Email Sending binding', async () => {
   const previews = listEmailTemplatePreviews();
-  assert.equal(previews.length, 7);
+  assert.equal(previews.length, 8);
   for (const tpl of previews) {
     assert.ok(tpl.subject.length > 10);
     assert.ok(tpl.html.includes('Steadwell'));
