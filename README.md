@@ -47,7 +47,7 @@ Schema migrations live in `migrations/0001_init.sql`, `migrations/0002_fulfillme
 ### HeartBadge Connect, Customer Orders & Admin Console
 
 - **Members:** Click **Connect** in the top navigation to pair with HeartBadge (QR scan, HeartDash approval link, 8-character HeartCode, shop passkey, or Proof of Pulse OIDC). Orders placed while signed in appear automatically under **My Orders** (`/#orders`), and earlier guest orders can be linked by order number + checkout email. Members can track packages, upload pending Sight prescriptions, add delivery notes, or request holds before shipment.
-- **Admin console (`/admin`):** Restricted to HeartBadge members listed in `ADMIN_HEARTBADGE_USERS` (currently `tank`), enforced server-side on every `/api/admin/*` route via signed `HttpOnly` HeartBadge cookies (with `ADMIN_API_TOKEN` kept as an optional break-glass/CLI fallback).
+- **Admin console (`/admin`):** Restricted to HeartBadge members listed in `ADMIN_HEARTBADGE_USERS` (`tank`, `aipros`, `joinwamb`), enforced server-side on every `/api/admin/*` route via signed `HttpOnly` HeartBadge cookies (with dynamic HeartBadge handle-to-`memberRef` resolution and `ADMIN_API_TOKEN` kept as an optional break-glass/CLI fallback).
 
 ### Required secrets (set in Cloudflare Pages dashboard, never in Git)
 
@@ -63,7 +63,7 @@ Schema migrations live in `migrations/0001_init.sql`, `migrations/0002_fulfillme
 - `SITE_URL` — fallback canonical origin (`https://shop.steadwell.solutions` in production)
 - `HEARTBADGE_API_BASE` — `https://heartbadge.com`
 - `HEARTBADGE_RP_ID` — `steadwell-shop`
-- `ADMIN_HEARTBADGE_USERS` — comma-separated HeartBadge admin handles or `memberRef`s (default: `tank`)
+- `ADMIN_HEARTBADGE_USERS` — comma-separated HeartBadge admin handles or `memberRef`s (e.g. `tank,aipros,joinwamb`)
 - `ALLOWED_SHIPPING_COUNTRIES` — `US`
 - `FLAT_SHIPPING_THRESHOLD_CENTS` — `29900` (orders strictly over `$299.00` pay flat-rate shipping; `$299.00` and under ship free)
 - `FLAT_SHIPPING_AMOUNT_CENTS` — `4900` (`$49.00` flat-rate US shipping using Stripe shipping tax code `txcd_92010001`, `tax_behavior: exclusive`)

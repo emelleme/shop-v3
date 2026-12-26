@@ -25,7 +25,7 @@
     "AMBASSADOR_ROBOTICS_RATE_BPS": "1000",
     "AMBASSADOR_SIGHT_RATE_BPS": "0",
     "AMBASSADOR_STANDARD_RATE_BPS": "0",
-    "ADMIN_HEARTBADGE_USERS": "tank,mr_a287936f9ccf0ca5f36f87875c564b13"
+    "ADMIN_HEARTBADGE_USERS": "tank,mr_a287936f9ccf0ca5f36f87875c564b13,aipros,joinwamb"
   },
   "env": {
     "preview": {
@@ -52,7 +52,7 @@
         "AMBASSADOR_ROBOTICS_RATE_BPS": "1000",
         "AMBASSADOR_SIGHT_RATE_BPS": "0",
         "AMBASSADOR_STANDARD_RATE_BPS": "0",
-        "ADMIN_HEARTBADGE_USERS": "tank,mr_a287936f9ccf0ca5f36f87875c564b13"
+        "ADMIN_HEARTBADGE_USERS": "tank,mr_a287936f9ccf0ca5f36f87875c564b13,aipros,joinwamb"
       }
     }
   }

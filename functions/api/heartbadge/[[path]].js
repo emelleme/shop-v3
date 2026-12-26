@@ -25,6 +25,7 @@ import {
   readHeartBadgeSession,
   sanitizeNextPath,
   sanitizeSessionForClient,
+  sanitizeSessionForClientAsync,
   serializeCookie,
   sha256Base64Url,
   signEnvelope,
@@ -186,7 +187,7 @@ export async function handleHeartBadgeRequest({ request, env, subPath = '', fetc
         {
           ok: true,
           state: 'redeemed',
-          session: sanitizeSessionForClient(upstream.data.session, env, 'heartcode'),
+          session: await sanitizeSessionForClientAsync(upstream.data.session, env, 'heartcode', { fetchImpl }),
         },
         200,
         [cookieHeader]
@@ -235,7 +236,7 @@ export async function handleHeartBadgeRequest({ request, env, subPath = '', fetc
     if (upstream.ok && upstream.data?.ok && upstream.data.session) {
       const cookieHeader = await mintHeartCodeSessionCookie(request, env, upstream.data.session);
       return jsonResponse(
-        { ok: true, session: sanitizeSessionForClient(upstream.data.session, env, 'heartcode') },
+        { ok: true, session: await sanitizeSessionForClientAsync(upstream.data.session, env, 'heartcode', { fetchImpl }) },
         200,
         [cookieHeader]
       );
@@ -279,7 +280,7 @@ export async function handleHeartBadgeRequest({ request, env, subPath = '', fetc
       {
         ok: true,
         purpose,
-        session: sanitizeSessionForClient({ ...session, passkeyCount: passkeys.length }, env, 'passkey'),
+        session: await sanitizeSessionForClientAsync({ ...session, passkeyCount: passkeys.length }, env, 'passkey', { fetchImpl }),
         passkeys,
         registrationOptions,
       },
@@ -350,7 +351,7 @@ export async function handleHeartBadgeRequest({ request, env, subPath = '', fetc
       }).catch(() => undefined);
       const refreshed = await mintPasskeySessionCookie(request, env, envelope, passkeys.length);
       return jsonResponse(
-        { ok: true, passkeys, passkeyCount: passkeys.length, session: sanitizeSessionForClient({ ...envelope, passkeyCount: passkeys.length }, env, 'passkey') },
+        { ok: true, passkeys, passkeyCount: passkeys.length, session: await sanitizeSessionForClientAsync({ ...envelope, passkeyCount: passkeys.length }, env, 'passkey', { fetchImpl }) },
         200,
         [refreshed]
       );
@@ -407,7 +408,7 @@ export async function handleHeartBadgeRequest({ request, env, subPath = '', fetc
       const passkeys = await listMemberPasskeys(env.DB, stored.member_ref);
       const cookieHeader = await mintPasskeySessionCookie(request, env, memberCheck.data.session, passkeys.length);
       return jsonResponse(
-        { ok: true, session: sanitizeSessionForClient({ ...memberCheck.data.session, passkeyCount: passkeys.length }, env, 'passkey') },
+        { ok: true, session: await sanitizeSessionForClientAsync({ ...memberCheck.data.session, passkeyCount: passkeys.length }, env, 'passkey', { fetchImpl }) },
         200,
         [cookieHeader]
       );

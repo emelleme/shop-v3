@@ -146,6 +146,114 @@ export function isHeartBadgeAdmin(session, env) {
   return false;
 }
 
+export async function resolveAdminAuthorization(session, env, { fetchImpl = fetch } = {}) {
+  const baseHandle = extractHandleFromClaims(session);
+  if (!session || typeof session !== 'object' || session.method === 'test_pass') {
+    return { isAdmin: false, handle: baseHandle };
+  }
+  const allowlist = parseAdminHeartBadgeUsers(env);
+  if (!allowlist.length) {
+    return { isAdmin: false, handle: baseHandle };
+  }
+
+  const pickFriendlyHandle = (candidate) => {
+    if (candidate && !/^hb-[fl]-/i.test(candidate)) return candidate;
+    if (baseHandle && !/^hb-[fl]-/i.test(baseHandle)) return baseHandle;
+    return candidate || baseHandle;
+  };
+
+  if (isHeartBadgeAdmin(session, env)) {
+    let enriched = baseHandle;
+    if (env?.DB && session.memberRef && (!baseHandle || /^hb-[fl]-/i.test(baseHandle))) {
+      try {
+        const cached = await env.DB
+          .prepare('SELECT handle FROM ambassador_members WHERE member_ref = ? LIMIT 1')
+          .bind(session.memberRef)
+          .first();
+        if (cached?.handle) enriched = pickFriendlyHandle(cached.handle);
+      } catch {}
+    }
+    return { isAdmin: true, handle: enriched };
+  }
+
+  const memberRef = typeof session.memberRef === 'string' ? session.memberRef.trim() : '';
+  if (!memberRef || !env?.DB) {
+    return { isAdmin: false, handle: baseHandle };
+  }
+
+  const allowSet = new Set(allowlist);
+  try {
+    const cached = await env.DB
+      .prepare('SELECT handle, hb_referral_code, display_id FROM ambassador_members WHERE member_ref = ? LIMIT 1')
+      .bind(memberRef)
+      .first();
+    if (cached) {
+      const cachedCandidates = [
+        normalizeHeartBadgeHandle(cached.handle),
+        normalizeHeartBadgeHandle(cached.hb_referral_code),
+        normalizeHeartBadgeHandle(cached.display_id),
+      ].filter(Boolean);
+      if (cachedCandidates.some((c) => allowSet.has(c))) {
+        return { isAdmin: true, handle: pickFriendlyHandle(cached.handle || cached.display_id) };
+      }
+    }
+  } catch {}
+
+  const rpKey = typeof env?.HEARTBADGE_RP_KEY === 'string' ? env.HEARTBADGE_RP_KEY.trim() : '';
+  if (!rpKey) {
+    return { isAdmin: false, handle: baseHandle };
+  }
+
+  const apiBase = (typeof env?.HEARTBADGE_API_BASE === 'string' && env.HEARTBADGE_API_BASE.trim()
+    ? env.HEARTBADGE_API_BASE.trim()
+    : 'https://heartbadge.com'
+  ).replace(/\/+$/g, '');
+
+  // Resolve allowlisted HeartBadge usernames/referral codes dynamically and cache memberRef <-> handle
+  for (const entry of allowlist) {
+    if (entry.startsWith('mr_') || /^hb-[fl]-/i.test(entry)) continue;
+    try {
+      const res = await fetchImpl(`${apiBase}/api/rp/heartcode/resolve-referrer`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${rpKey}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({ input: entry }),
+      });
+      if (!res.ok) continue;
+      const data = await res.json().catch(() => null);
+      if (!data?.found || !data?.memberRef) continue;
+      const resolvedHandle = data.username || data.displayId || entry;
+      try {
+        await env.DB
+          .prepare(
+            `INSERT INTO ambassador_members (member_ref, referral_code, handle, hb_referral_code, display_id)
+             VALUES (?, ?, ?, ?, ?)
+             ON CONFLICT(member_ref) DO UPDATE SET
+               handle = COALESCE(excluded.handle, ambassador_members.handle),
+               hb_referral_code = COALESCE(excluded.hb_referral_code, ambassador_members.hb_referral_code),
+               display_id = COALESCE(excluded.display_id, ambassador_members.display_id)`
+          )
+          .bind(
+            data.memberRef,
+            crypto.randomUUID().replaceAll('-', ''),
+            resolvedHandle,
+            data.referralCode || null,
+            data.displayId || null
+          )
+          .run();
+      } catch {}
+      if (timingSafeEqual(memberRef, String(data.memberRef).trim())) {
+        return { isAdmin: true, handle: pickFriendlyHandle(resolvedHandle) };
+      }
+    } catch {}
+  }
+
+  return { isAdmin: false, handle: baseHandle };
+}
+
 export async function deriveCookieSecret(env) {
   const explicit = typeof env?.HEARTBADGE_SESSION_SECRET === 'string' ? env.HEARTBADGE_SESSION_SECRET.trim() : '';
   if (explicit) return explicit;
@@ -567,11 +675,12 @@ export function matchesConfiguredTestCode(cfg, code) {
   return null;
 }
 
-export function sanitizeSessionForClient(session, env, methodOverride = null) {
+export function sanitizeSessionForClient(session, env, methodOverride = null, adminOverride = null) {
   if (!session) return null;
   const method = methodOverride || session.method || 'heartcode';
-  const handle = extractHandleFromClaims(session);
+  const handle = adminOverride?.handle || extractHandleFromClaims(session);
   const full = { ...session, method, handle };
+  const isAdmin = typeof adminOverride?.isAdmin === 'boolean' ? adminOverride.isAdmin : isHeartBadgeAdmin(full, env);
   return {
     method,
     memberRef: session.memberRef || null,
@@ -582,8 +691,16 @@ export function sanitizeSessionForClient(session, env, methodOverride = null) {
     group: session.group ?? null,
     passkeyCount: typeof session.passkeyCount === 'number' ? session.passkeyCount : null,
     expiresAt: session.expiresAt || null,
-    isAdmin: isHeartBadgeAdmin(full, env),
+    isAdmin,
   };
+}
+
+export async function sanitizeSessionForClientAsync(session, env, methodOverride = null, { fetchImpl = fetch } = {}) {
+  if (!session) return null;
+  const method = methodOverride || session.method || 'heartcode';
+  const full = { ...session, method, handle: extractHandleFromClaims(session) };
+  const auth = await resolveAdminAuthorization(full, env, { fetchImpl });
+  return sanitizeSessionForClient(session, env, methodOverride, auth);
 }
 
 export async function callHeartCodeRp(cfg, path, { method = 'POST', body = null, query = null, fetchImpl = fetch } = {}) {
@@ -806,7 +923,7 @@ export async function readHeartBadgeSession(request, env, { liveCheck = false, f
           const refreshed = await mintPasskeySessionCookie(request, env, merged, merged.passkeyCount);
           return {
             connected: true,
-            session: sanitizeSessionForClient(merged, env, 'passkey'),
+            session: await sanitizeSessionForClientAsync(merged, env, 'passkey', { fetchImpl }),
             envelope: merged,
             cookieHeader: refreshed,
             reason: null,
@@ -835,7 +952,7 @@ export async function readHeartBadgeSession(request, env, { liveCheck = false, f
           const refreshed = await mintHeartCodeSessionCookie(request, env, check.data.session);
           return {
             connected: true,
-            session: sanitizeSessionForClient(check.data.session, env, 'heartcode'),
+            session: await sanitizeSessionForClientAsync(check.data.session, env, 'heartcode', { fetchImpl }),
             envelope: check.data.session,
             cookieHeader: refreshed,
             reason: null,
@@ -876,7 +993,7 @@ export async function readHeartBadgeSession(request, env, { liveCheck = false, f
 
   return {
     connected: true,
-    session: sanitizeSessionForClient(envelope, env, envelope.method),
+    session: await sanitizeSessionForClientAsync(envelope, env, envelope.method, { fetchImpl }),
     envelope,
     cookieHeader: null,
     reason: null,

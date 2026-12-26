@@ -666,6 +666,47 @@ test('Admin CRM auth fails closed, enforces HeartBadge allowlist (tank), and rej
   const badCookieRes = await requireAdmin(new Request(baseUrl, { headers: { Cookie: tankHeader + 'tampered' } }), hbEnv);
   assert.equal(badCookieRes.status, 401);
 
+  // Dynamic HeartBadge handle -> memberRef resolution unlocks HeartCode logins where session.handle is displayId/null
+  const dynFetchImpl = async (url, init = {}) => {
+    const u = new URL(url);
+    if (u.pathname === '/api/rp/heartcode/resolve-referrer') {
+      const body = JSON.parse(init.body || '{}');
+      if (body.input === 'aipros') {
+        return Response.json({ ok: true, found: true, memberRef: 'mr_aipros_ref_01', username: 'aipros', displayId: null, referralCode: 'HBRKKNAZXR' });
+      }
+      if (body.input === 'joinwamb') {
+        return Response.json({ ok: true, found: true, memberRef: 'mr_joinwamb_ref_02', username: 'joinwamb', displayId: 'HB-F-000000018-IND-ST-I', referralCode: 'HBKL2NUMJG' });
+      }
+      return Response.json({ ok: true, found: false });
+    }
+    throw new Error('Unexpected fetch URL in admin auth test: ' + url);
+  };
+  const dynEnv = {
+    DB: db,
+    HEARTBADGE_SESSION_SECRET: 'unit-test-hb-secret-32chars-minimum',
+    HEARTBADGE_RP_KEY: 'test-rp-key',
+    HEARTBADGE_API_BASE: 'https://heartbadge.com',
+    ADMIN_HEARTBADGE_USERS: 'tank,aipros,joinwamb',
+  };
+  const [, joinwambCookie] = await mintHeartCodeSessionCookie(new Request(baseUrl), dynEnv, {
+    memberRef: 'mr_joinwamb_ref_02',
+    displayId: 'HB-F-000000018-IND-ST-I',
+    badgeTier: 'full',
+    founder: false,
+    expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+  });
+  const joinwambHeader = joinwambCookie.split(';')[0];
+  assert.equal(await requireAdmin(new Request(baseUrl, { headers: { Cookie: joinwambHeader } }), dynEnv, { fetchImpl: dynFetchImpl }), null);
+
+  const [, aiprosCookie] = await mintHeartCodeSessionCookie(new Request(baseUrl), dynEnv, {
+    memberRef: 'mr_aipros_ref_01',
+    displayId: null,
+    badgeTier: null,
+    founder: false,
+    expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+  });
+  assert.equal(await requireAdmin(new Request(baseUrl, { headers: { Cookie: aiprosCookie.split(';')[0] } }), dynEnv, { fetchImpl: dynFetchImpl }), null);
+
   assert.equal(sanitizeTrackingUrl('https://tools.usps.com/go/TrackConfirmAction?tLabels=123'), 'https://tools.usps.com/go/TrackConfirmAction?tLabels=123');
   assert.equal(sanitizeTrackingUrl('javascript:alert(1)'), null);
 });

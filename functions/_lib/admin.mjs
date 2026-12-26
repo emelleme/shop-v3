@@ -14,8 +14,8 @@ export function adminHeaders() {
 
 export async function getAdminActor(request, env) {
   const hb = await readHeartBadgeSession(request, env, { liveCheck: false });
-  if (hb.connected && hb.session && isHeartBadgeAdmin(hb.session, env)) {
-    return `hb:${hb.session.displayId || hb.session.handle || hb.session.memberRef || 'admin'}`;
+  if (hb.connected && hb.session && hb.session.isAdmin) {
+    return `hb:${hb.session.handle || hb.session.displayId || hb.session.memberRef || 'admin'}`;
   }
   return 'admin:token';
 }
@@ -25,10 +25,10 @@ export async function requireAdmin(request, env, { fetchImpl = fetch } = {}) {
     return Response.json({ error: 'Database is not configured.' }, { status: 503, headers: adminHeaders() });
   }
 
-  // 1. Check verified HeartBadge HttpOnly session cookie (only allowlisted handles, default 'tank').
+  // 1. Check verified HeartBadge HttpOnly session cookie against allowlisted admins.
   const hb = await readHeartBadgeSession(request, env, { liveCheck: true, fetchImpl });
   if (hb.connected && hb.session) {
-    if (isHeartBadgeAdmin(hb.session, env)) {
+    if (hb.session.isAdmin || isHeartBadgeAdmin(hb.session, env)) {
       return null;
     }
     return Response.json(
