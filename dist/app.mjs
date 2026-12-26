@@ -1,4 +1,5 @@
 import {robotBuilders} from './robotics.mjs';
+import {initTraining} from './training.mjs';
 import {products as P,interfaces,brains as ALL_BRAINS,extras,purposes,usd,seed,restore,getBrains,changeInterface,estimate,support,required,preset,calculateShipping,SHIPPING_THRESHOLD_CENTS,FLAT_SHIPPING_CENTS,sightLensQuote,ACCESS_PLANS,accessPlanInfo} from './model.mjs';
 import {createSightLensWizard} from './lens-wizard.mjs';
 import {HeartBadgeShopClient,formatHeartCode,renderHeartBadgeConnectMarkup} from './heartbadge-client.mjs';
@@ -350,7 +351,8 @@ function purposePage(){
     <div class="goals">${Object.entries(purposes).map(([key,obj])=>btn('goal',key,`${icon(obj.icon,22)}<span><b>${obj.name}</b>${key===build.purpose?`<small>${obj.note}</small>`:''}</span>${key===build.purpose?check():'<span class="radio"></span>'}`,'goal',pressed(build.purpose===key))+(build.purpose===key?proposal:'')).join('')}</div>
     <label for="note" class="label">In your words <span>Optional</span></label>
     <textarea id="note" rows="3" maxlength="180" placeholder="I want to remember who I met at each event and follow up the next day.">${esc(build.note)}</textarea>
-    <div class="smallrow">${icon('lock',15)}Private unless you choose to share it.</div>`;
+    <div class="smallrow">${icon('lock',15)}Private unless you choose to share it.</div>
+    <button type="button" data-robot="training" class="training-invite">${icon('academy',23)}<span><b>Want help building your project?</b><small>Explore live AI training and private coaching</small></span>${icon('arrow',18)}</button>`;
 }
 const rowMarkup=(r,edit=false,withPromo=false)=>{
   const p=r.amount>0?promos[r.key]:null;
@@ -510,7 +512,7 @@ function about(){
       ${btn('go-robots','','Explore Robots','secondary wide')}
       <a class="about-ext" href="/start/">Become a Steadwell Ambassador →</a>
       <a class="about-ext" href="/ambassador/">Ambassador Dashboard →</a>
-      <a class="about-ext" href="https://steadwell.solutions/start" target="_blank" rel="noopener">Start at Steadwell Academy ${icon('ext',14)}</a>
+      <button class="about-ext" data-robot="training">Explore Steadwell Academy training ${icon('arrow',14)}</button>
       <a class="about-ext" href="https://steadwell.solutions" target="_blank" rel="noopener">Visit steadwell.solutions ${icon('ext',14)}</a>
     </div>`);
   $('#dialog').classList.add('spec-dialog');
@@ -1078,6 +1080,7 @@ function setExpanded(yes){
   $('#expand').focus({preventScroll:true});
 }
 function load(data){
+  if(!$('#trainingApp').hidden)robots.showSystems();
   close();resetSponsor();method='self';promos={};promoOpen={};promoDraft={};promoError={};build=restore(data);focusBrain=getBrains(build)[0]||'smol';go(0);
 }
 function handle(act,v,b){
@@ -1341,6 +1344,7 @@ const lensWizard=createSightLensWizard({
   toast,
 });
 $$('[data-icon]').forEach(el=>el.outerHTML=icon(el.dataset.icon));
+initTraining(toast);
 render(true);
 
 const referralBridge={

@@ -1,4 +1,6 @@
 const paths={
+  academy:'<path d="M1.5 9 12 4l10.5 5L12 14Zm4 2v6c4 3 9 3 13 0v-6M22 9v7"/>',
+  home:'<path d="m3 10 9-7 9 7v11h-7v-7h-4v7H3Z"/>',
   play:'<path fill="currentColor" d="M6 4.5v15L19 12Z"/>',
   pause:'<path stroke-width="4" d="M8 5v14M16 5v14"/>',
   menu:'<path d="M3 6h18M3 12h18M3 18h18"/>',

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#ffffff">
-  <meta name="description" content="Configure and order your Steadwellian or explore Robotics. $49 flat US shipping on orders over $299 (free at $299 and under).">
+  <meta name="description" content="Build a Steadwellian, explore Robotics or learn to automate everyday tasks with live AI training from Steadwell Academy.">
   <title>Build your Steadwellian · Steadwell Solutions</title>
   <link rel="preload" href="./assets/dm-bold.ttf" as="font" type="font/ttf" crossorigin>
   <link rel="preload" href="./assets/terminal.jpg" as="image">
@@ -12,7 +12,8 @@
   <link rel="icon" href="./assets/mark.svg">
   <link rel="stylesheet" href="./style.css?v=20261226sight">
   <link rel="stylesheet" href="./robot.css?v=20261225b">
-  <script type="module" src="./app.mjs?v=20261226sight"></script>
+  <link rel="stylesheet" href="./training.css">
+  <script type="module" src="./app.mjs?v=20261226training"></script>
 </head>
 <body>
   <header class="mast">
@@ -20,9 +21,10 @@
       <div class="brand"><span class="mark"><img src="./assets/mark.svg" alt=""></span><span>Steadwell<span class="brandtail"> Solutions</span></span></div>
       <button type="button" class="about-btn" data-act="about" aria-label="What is Steadwell?" title="What is Steadwell?"><span data-icon="info"></span><span class="about-label">What is Steadwell?</span></button>
     </div>
-    <div class="mode-picker" aria-label="Builder" role="group">
+    <div class="mode-picker" aria-label="Shop sections" role="group">
       <button data-robot="systems" aria-pressed="false"><span data-icon="tablet"></span>Steadwellian</button>
       <button data-robot="robotics" aria-pressed="false"><span data-icon="bot"></span>Robots</button>
+      <button data-robot="training" aria-pressed="false"><span data-icon="academy"></span>Training</button>
     </div>
     <div class="tools">
       <button class="saved" data-act="library" aria-label="Saved builds"><span data-icon="bookmark"></span><span class="long">Saved builds</span><span id="saved-count"></span></button>
@@ -84,6 +86,47 @@
       </nav>
       <div id="r-scroll"><div id="r-page"></div></div>
       <footer id="r-total" aria-label="Robot estimate"></footer>
+    </section>
+  </main>
+  <main id="trainingApp" aria-labelledby="training-title" hidden>
+    <header class="training-intro">
+      <div class="training-kicker"><span data-icon="academy"></span>Steadwell Academy</div>
+      <h1 id="training-title" tabindex="-1">Live AI training</h1>
+      <p>Learn to automate everyday tasks with Steadwell and other AI tools. Bring a project from home or work. No hardware purchase required.</p>
+      <button class="try-project" type="button" aria-controls="project-example">Try a sample project <span data-icon="down"></span></button>
+    </header>
+    <section class="training-programs" aria-label="Training packages">
+      <article>
+        <div class="program-title"><span data-icon="users"></span><h2>Workshop</h2><strong>$500</strong></div>
+        <p>Learn in a small group with Steadwell instructors.</p>
+        <ul>
+          <li>Plan a project using CoRA for voice and Trellis for memory.</li>
+          <li>Join live AI Tank &amp; Robo sessions and see a robotics demo.</li>
+        </ul>
+        <a href="https://steadwell.solutions/start#packages:~:text=Checkout%20Workshop" target="_blank" rel="noopener">View Workshop <span data-icon="ext"></span></a>
+      </article>
+      <article>
+        <div class="program-title"><span data-icon="target"></span><h2>Studio</h2><strong>$1,000</strong></div>
+        <p>Get everything in Workshop plus private coaching.</p>
+        <ul>
+          <li>Work on your project in two one-hour private sessions.</li>
+          <li>Choose a third hour or up to $235 toward your HeartBadge balance if eligible.</li>
+        </ul>
+        <a href="https://steadwell.solutions/start#packages:~:text=Checkout%20Studio" target="_blank" rel="noopener">View Studio <span data-icon="ext"></span></a>
+      </article>
+      <p class="training-terms">Pay once in USD, plus applicable tax. Enroll separately on the Academy page under Live Instructor-Led Programs.</p>
+      <a class="campus-link" href="https://academy.steadwell.solutions/" target="_blank" rel="noopener">Explore free, self-paced courses <span data-icon="ext"></span></a>
+    </section>
+    <section class="project-stage" aria-label="Sample AI projects">
+      <div class="project-inner">
+        <div class="training-kicker">Sample projects</div>
+        <div class="project-picker" role="group" aria-label="Choose a project example">
+          <button data-project="home"><span data-icon="home"></span>Personal</button>
+          <button data-project="work"><span data-icon="case"></span>Work</button>
+          <button data-project="creative"><span data-icon="palette"></span>Creative</button>
+        </div>
+        <div id="project-example" aria-live="polite" aria-atomic="true"></div>
+      </div>
     </section>
   </main>
   <dialog id="dialog" aria-labelledby="modal-title"><div id="modal"></div></dialog>

@@ -1,0 +1,132 @@
+/* Keep the three shop sections clear of the brand and account controls. */
+@media(min-width:701px){
+  .mast{display:grid;grid-template-columns:1fr auto 1fr;gap:12px}
+  .mode-picker{position:static;transform:none}
+  .tools{justify-self:end}
+}
+@media(min-width:701px) and (max-width:1310px){
+  .about-label{display:none}
+  .about-btn{width:34px;height:34px;padding:0;justify-content:center}
+}
+@media(min-width:701px) and (max-width:1020px){
+  .long,#saved-count,.mode-picker .ic{display:none}
+  .tools{gap:6px}
+  .heartbutton{padding-inline:12px}
+}
+@media(max-width:800px){
+  .mode-picker button{padding-inline:9px;gap:5px;font-size:.83rem}
+  .mode-picker .ic{display:none}
+}
+@media(max-width:700px){
+  .mode-picker button{padding-inline:5px;flex:auto}
+}
+@media(max-width:348px){
+  .mast{padding-inline:10px}
+  .brand-wrap,.tools{gap:4px}
+  .brand{font-size:1.08rem;gap:5px}
+  .heartbutton{padding-inline:8px}
+}
+@media(max-height:535px) and (min-width:461px) and (max-width:700px){
+  .about-btn{display:none}
+  .mode-picker{left:calc(var(--pad) + 40px);right:calc(var(--pad) + 123px)}
+}
+.connected #connect-label{max-width:clamp(57px,9vw,145px);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.training-invite{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:#edf5eb;border-radius:13px;padding:16px;color:#163723}
+.training-invite span{flex:1}
+.training-invite small{display:block;margin-top:5px;font-size:.9rem}
+.training-invite:hover{background:#dfefdc}
+
+/* The project preview stays alongside the programs as the list scrolls. */
+#trainingApp{grid-template-columns:minmax(0,1fr) clamp(480px,44vw,750px);grid-template-rows:auto 1fr;overflow:auto;align-content:start}
+.training-intro,.training-programs{grid-column:2;width:100%;max-width:690px;justify-self:center;padding-inline:var(--pad)}
+.training-intro{padding-top:clamp(24px,4.1vh,58px)}
+.try-project{display:none}
+.training-kicker{display:flex;align-items:center;gap:8px;text-transform:uppercase;letter-spacing:.13em;font-size:.75rem;color:#285338;font-weight:700}
+.training-intro h1{margin:10px 0;font-size:clamp(2rem,2.65vw,2.8rem)}
+.training-intro p,.training-programs p,.training-programs li{line-height:1.45;letter-spacing:-.012em;color:#4c564e;text-wrap:pretty}
+.training-programs{padding-block:20px max(32px,env(safe-area-inset-bottom))}
+.training-programs article{border:1px solid #d4dbd5;border-radius:18px;padding:clamp(17px,1.5vw,26px);margin-bottom:15px}
+.program-title{display:flex;align-items:center;gap:10px;margin-bottom:8px;color:#14261b}
+.program-title>.ic{width:36px;height:36px;padding:8px;background:#def3d6;border-radius:11px}
+.training-programs article+article .program-title>.ic{background:#e9e4fc;color:#493b75}
+.program-title h2,.program-title strong{margin:0;font-size:1.45rem;letter-spacing:-.04em}
+.program-title strong{margin-left:auto}
+.training-programs article p{color:#202a22;font-weight:700}
+.training-programs ul{list-style:none;padding:0;margin:9px 0 15px;display:grid;gap:5px;font-size:.94rem}
+.training-programs li{position:relative;padding-left:22px}
+.training-programs li:before{content:'';position:absolute;left:3px;top:.32em;width:5px;height:9px;border:solid #297242;border-width:0 2px 2px 0;transform:rotate(45deg)}
+.training-programs a{display:inline-flex;align-items:center;justify-content:center;gap:9px;font-size:.94rem;font-weight:700;color:#215437;text-underline-offset:4px}
+.training-programs a .ic{height:15px;width:15px}
+.training-programs article a{width:100%;background:#132319;color:white;text-decoration:none;border-radius:11px;min-height:44px}
+.training-programs article a:hover{background:#27583c}
+.training-programs a:focus-visible{outline:3px solid #15814b;outline-offset:3px}
+.training-programs .training-terms{font-size:.87rem}
+.campus-link{margin-top:13px}
+.project-stage{grid-column:1;grid-row:1 / 3;position:sticky;top:0;height:calc(100dvh - var(--bar));min-height:max-content;display:flex;align-items:center;justify-content:center;padding:24px clamp(22px,4vw,72px);background:radial-gradient(#14271e17 .8px,transparent 1px) 0 0 / 19px 19px,linear-gradient(135deg,#e3f6c9,#abd8bd 66%,#cde6c5)}
+.project-stage[data-topic=work]{background-color:#cbe3f5;background-image:radial-gradient(#14271e17 .8px,transparent 1px),linear-gradient(135deg,#deeffc,#accce1 66%,#d0e7ec)}
+.project-stage[data-topic=creative]{background-color:#e9d5ef;background-image:radial-gradient(#14271e17 .8px,transparent 1px),linear-gradient(135deg,#f6e8e0,#cebfeb 66%,#e5cfe1)}
+.project-inner{max-width:565px;width:100%}
+.project-picker{display:flex;width:fit-content;align-items:center;gap:2px;background:#ffffff78;border-radius:30px;padding:4px;margin:14px 0 25px}
+.project-picker button,.project-label,.copy-prompt{display:flex;align-items:center;gap:7px;font-weight:700}
+.project-picker button,.copy-prompt{border-radius:24px;min-height:37px;padding-inline:16px;font-size:.91rem;letter-spacing:-.012em;color:#32453b}
+.project-picker .ic{width:17px;height:17px}
+.project-picker button:hover,.copy-prompt:hover{background:#ffffff8c}
+.project-picker button[aria-pressed=true]{background:white;color:#14241b;box-shadow:0 2px 5px #19382114}
+#project-example h2{font-size:clamp(2rem,3.1vw,3.35rem);letter-spacing:-.055em;line-height:1.08;margin:0;color:#14261b;text-wrap:balance}
+.project-idea{margin:12px 0 21px;font-size:1rem;line-height:1.45;color:#2a4135;text-wrap:pretty}
+.project-prompt,.project-result{width:90%;padding:clamp(17px,1.8vw,30px);border-radius:20px;box-shadow:0 15px 40px -12px #052e2329;position:relative}
+.project-prompt{background:#fffffff2;border:1px solid white}
+.project-prompt p{line-height:1.5;font-size:clamp(1rem,1.22vw,1.18rem);letter-spacing:-.012em;margin-top:11px}
+.project-label{gap:9px;font-size:1rem;letter-spacing:-.02em}
+.copy-prompt{margin-left:auto;background:#eef3ed;color:#245135;min-height:32px;padding-inline:11px;font-size:.82rem}
+.copy-prompt:hover{background:#deebdc}
+.project-result{margin:28px 0 0 auto;background:linear-gradient(120deg,#132e22,#101c19);color:white}
+.project-result:before{content:'';position:absolute;left:12%;top:-28px;height:28px;border-left:2px dashed #3a6552}
+.project-result .project-label{color:#c5f2ba;margin-bottom:12px}
+.project-result dl{margin:0;display:grid}
+.project-result dl div{justify-content:flex-start;gap:14px;align-items:baseline;padding:8px 0 0;border-bottom:0}
+.project-result dd{text-align:left;font-weight:400}
+.project-result dl div+div{margin-top:8px;border-top:1px solid #ffffff20}
+.project-result dt{color:#c4d8cc;min-width:4em;font-size:.87rem;font-weight:bold}
+@media(min-width:901px) and (max-height:800px){
+  .training-intro{padding-top:20px}
+  .training-intro h1{margin:6px 0}
+  .training-programs{padding-top:14px}
+  .training-programs article{padding:16px;margin-bottom:12px}
+  .project-picker{margin-block:10px 16px}
+  .project-prompt,.project-result{padding:17px}
+}
+@media(min-width:901px) and (max-height:730px){
+  .project-stage{position:static;height:auto;padding-block:28px}
+}
+@media(max-width:1100px){
+  .project-prompt,.project-result{width:96%}
+  .project-picker button{padding-inline:10px}
+}
+@media(max-width:900px){
+  #trainingApp{display:flex;flex-direction:column;align-items:center}
+  .project-stage{position:static;height:auto;min-height:0;flex:none;width:100%;padding:28px var(--pad)}
+  .training-intro{padding-top:23px}
+  .try-project{display:inline-flex;align-items:center;gap:6px;min-height:38px;font-size:.93rem;color:#205e3f;font-weight:700;margin-top:6px}
+  .try-project .ic{width:16px}
+  .training-programs{padding-top:10px}
+  .project-inner,.training-intro,.training-programs{max-width:600px}
+  .project-picker{margin:10px 0 17px}
+  #project-example h2{font-size:1.85rem}
+  .project-idea{font-size:.94rem;margin:9px 0 15px}
+  .project-result{margin-top:18px}
+  .project-result:before{height:18px;top:-18px}
+}
+@media(max-width:500px){
+  .project-prompt,.project-result{width:100%;border-radius:15px;padding:15px}
+  .project-picker{width:100%}
+  .project-picker button{justify-content:center;flex:auto;font-size:.85rem;padding-inline:4px;gap:5px}
+  .project-prompt p,.project-result dl{font-size:.91rem}
+  .project-result dl div{padding-top:7px}
+  .project-result dl div+div{margin-top:7px}
+  .project-result .project-label{margin-bottom:6px}
+}
+@media(max-width:360px){
+  .project-picker .ic{display:none}
+  .program-title h2,.program-title strong{font-size:1.28rem}
+}

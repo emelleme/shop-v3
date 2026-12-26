@@ -184,26 +184,39 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
      ${!active?rb('sponsor-old','','Preview part sponsorship','secondary wide'):''}
      ${member?rb('logout','','Disconnect','secondary wide'):''}`);
  }
+ const sections={systems:'',robotics:'#robotics',custom:'#robotics/custom',training:'#training'};
+ let currentSection='systems',beforeTraining='systems';
+ function sectionFromHash(){
+   return Object.keys(sections).find(key=>sections[key]===location.hash)||'systems';
+ }
  function route(which){
-   const hash=which==='systems'?'':which==='robotics'?'#robotics':'#robotics/custom';
+   const hash=sections[which];
    if(location.hash!==hash)history.pushState(null,'',location.pathname+location.search+hash);
    sync();
  }
  function sync(){
    if($('#dialog').open)close();
    if(full)expand(false);
-   const toRobots=location.hash==='#robotics'||location.hash==='#robotics/custom';
-   custom=location.hash==='#robotics/custom';
-   if(toRobots&&!active)systemOn();
-   active=toRobots;
-   if(step===3)receipt=null;
-   if(!active)step=0;
-   groupKey=custom?'finish':isRp1(std)?'finish':'model';
-   $('#systemApp').hidden=active;$('#robotApp').hidden=!active;
+   const next=sectionFromHash();
+   const training=next==='training';
+   const resume=currentSection==='training'&&next===beforeTraining;
+   if(training&&currentSection!=='training')beforeTraining=currentSection;
+   if(currentSection==='systems'&&next!=='systems')systemOn();
+   currentSection=next;
+   custom=next==='custom';
+   active=next==='robotics'||custom;
+   if(!training&&!resume){
+     if(step===3)receipt=null;
+     if(!active)step=0;
+     groupKey=custom?'finish':isRp1(std)?'finish':'model';
+   }
+   $('#systemApp').hidden=next!=='systems';$('#robotApp').hidden=!active;
+   $('#trainingApp').hidden=!training;
    document.body.classList.toggle('robot-mode',active);
-   $('[data-robot="systems"]').setAttribute('aria-pressed',!active);
-   $('[data-robot="robotics"]').setAttribute('aria-pressed',active);
-   document.title=active?'Steadwell Robotics · '+(custom?'Custom concept':'Roboto 01 (RP1 & RP1 Pro)'):'Build your Steadwellian · Steadwell Solutions';
+   $$('.mode-picker button').forEach(button=>button.setAttribute('aria-pressed',button.dataset.robot===(custom?'robotics':next)));
+   if(training)document.title='Live AI training · Steadwell Academy';
+   else if(active)document.title='Steadwell Robotics · '+(custom?'Custom concept':'Roboto 01 (RP1 & RP1 Pro)');
+   else document.title='Build your Steadwellian · Steadwell Solutions';
    counter();
    if(active)render(true);
    else{stageApi?.pause();++serial;}
@@ -852,7 +865,11 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
  }
 
  function handle(act,v,b){
-   if(act==='systems'||act==='robotics'){route(act);return;}
+   if(act==='systems'||act==='robotics'||act==='training'){
+     route(act);
+     if(act==='training'&&!b.closest('.mode-picker'))$('#training-title').focus();
+     return;
+   }
    if(act==='login'){
      setMember(true);close();
      if(active&&custom)render(true);
@@ -996,10 +1013,11 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
  });
  $('#dialog').addEventListener('close',()=>{if(!$('#dialog').open)$('#dialog').classList.remove('catalog-dialog');});
  window.addEventListener('popstate',sync);
- window.addEventListener('hashchange',()=>{if(active!==location.hash.startsWith('#robotics')||custom!==(location.hash==='#robotics/custom'))sync();});
+ window.addEventListener('hashchange',()=>{if(currentSection!==sectionFromHash())sync();});
  membership();sync();
  return {
   active:()=>active,
+  showSystems:()=>route('systems'),
   library,
   connect,
   syncMember:(flag)=>setMember(flag),
