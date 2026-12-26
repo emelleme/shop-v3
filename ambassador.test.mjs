@@ -60,6 +60,8 @@ test('policy: 25% on all retail hardware + Access through Dec 31 ET; Sight, lens
   assert.equal(p.enabled, true);
   assert.equal(p.promo, true);
   assert.equal(p.rateBps, 2500);
+  assert.equal(ambassadorPolicy(config, Date.parse('2026-12-26T04:59:59Z')).enabled, false);
+  assert.equal(ambassadorPolicy(config, Date.parse('2026-12-26T05:00:00Z')).rateBps, 2500);
   assert.equal(ambassadorPolicy(config, Date.parse('2027-01-01T04:59:59Z')).rateBps, 2500);
   assert.equal(ambassadorPolicy(config, Date.parse('2027-01-01T05:00:00Z')).enabled, false);
 
@@ -338,6 +340,18 @@ test('referrer resolution by handle/code, checkout attribution, admin backfill, 
     })
   ).json();
   assert.equal(await readAmbassadorSale(DB, noRefOrder.orderId), null);
+  // Orders created before the midnight ET start (2026-12-26T05:00:00Z) are not eligible.
+  DB.raw.prepare("UPDATE orders SET created_at = '2026-12-26 04:59:59' WHERE id = ?").run(noRefOrder.orderId);
+  const tooEarly = await handleAdminAmbassadors({
+    request: adminReq('PATCH', { action: 'assign_referrer', orderId: noRefOrder.orderNumber, referrer: 'FREE' }),
+    env,
+    nowMs: date,
+    fetchImpl,
+  });
+  assert.equal(tooEarly.status, 409);
+
+  // Orders created at/after midnight ET (2026-12-26T05:00:00Z) backfill cleanly at 25%.
+  DB.raw.prepare("UPDATE orders SET created_at = '2026-12-26 12:00:00' WHERE id = ?").run(noRefOrder.orderId);
   const assigned = await handleAdminAmbassadors({
     request: adminReq('PATCH', { action: 'assign_referrer', orderId: noRefOrder.orderNumber, referrer: 'FREE' }),
     env,

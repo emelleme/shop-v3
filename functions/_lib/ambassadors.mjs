@@ -2,7 +2,7 @@ import { stripeModeFromKey } from './stripe.mjs';
 import { stripeCatalog } from './catalog.mjs';
 import { logOrderEvent } from './crm.mjs';
 
-const PROMO_START = Date.parse('2026-12-25T05:00:00Z');
+const PROMO_START = Date.parse('2026-12-26T05:00:00Z'); // Dec 26, 2026 00:00:00 ET
 const PROMO_END = Date.parse('2027-01-01T05:00:00Z'); // Dec 31, 2026 11:59:59 PM ET
 
 // All retail hardware + Access are eligible at 25% through Dec 31, 2026 ET.
