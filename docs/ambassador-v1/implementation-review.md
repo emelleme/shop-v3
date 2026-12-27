@@ -1,0 +1,31 @@
+# Ambassador V1 implementation review
+Review draft; no production behavior changed.
+
+## Findings on main
+- functions/_lib/commission-registry.mjs currently uses a global time-window schedule (25/20/10 during Dec 26–31, standard fallback 0), not member-specific status. It permanently excludes Sight and lenses; QUACK is classified retail. New Sight eligibility and QUACK robotics classification require explicit SKU/margin review; do not silently enable either. Trellis SKU not present in inspected registry.
+- Registry says immediateAfterPayment and explicitly includes robotics slot deposits. This conflicts with finalized-sale milestone and proposed deposit hold.
+- functions/_lib/ambassadors.mjs quotes per-line rates from the global policy, snapshots rate/version and supports admin backfills based on order creation time. New logic must resolve authoritative referrer status as of attribution, including backfills; never use buyer status or today's status for historical orders.
+- dist/legal/commissions/index.html advertises live 25/20/10, immediate payment credit, deposits and excluded Sight. dist/legal/ambassador/index.html uses ambassador-v0.1-draft and names Emelle Me, LLC d/b/a Steadwell Solutions. Confirm operator before changing.
+- dist/ambassador/model.mjs estimates commission on deposits and reads one rate per SKU. Needs explicit tier and pending deposit treatment.
+- Registry agreement commitment hashes version metadata, not actual agreement text. Bind new acceptance to immutable approved document digest and version.
+- Further inspection required: /start, /ambassador, registry/member/heartdash/admin APIs, checkout and webhook callers, migrations 0009–0014, legal privacy/transparency/credentials/custom/access, all emails and promotional copy. No claim of exhaustive audit.
+
+## Proposed implementation
+1. Add versioned V1 registry behind default-off activation flag and explicit effective timestamp. Preserve historical rate snapshots and old agreement versions; reaccept new ambassador terms only, not general customer terms. Resolve existing promotion transition and +1 bonus with owner.
+2. Add append-only settled commission events in integer cents, deduped by payment/settlement ID, with reversals linked to original events. Reconcile HeartBadge Draw credit versus actual paid compensation; do not count pending or duplicate credited/paid events. Keep annual tax ledger independent.
+3. Atomic first crossing at 200000 cents: persist unique member award, event ID, timestamp, verified membership evidence and track. If membership unavailable, hold award until authoritative historical status resolved. Concurrency-safe outbox for sponsorship and credit issuance with idempotency keys; no on-chain tax data. No conversion or duplicate award. Preserve free acceptance path for Lite; no automatic paid invoice.
+4. Derive Distinguished only when milestone and verified Full status both satisfied and agreement current. Store activation timestamp; apply 2500 bps only to future eligible retail orders. Workstations 1000, robotics 500; standard retail 1500. Fail closed on unverified enhanced status without forfeiting earned amounts. Confirm post-reversal and membership revocation policy.
+5. Hold refundable deposits; commission only finalized qualifying sales; prevent counting deposit twice in final invoice. Subscription first 12 months, rate timing for renewals to be approved (existing snapshot versus new invoice prospective rate). No commission on award-funded value. Preserve historical obligations.
+6. UI: show lifetime paid progress, membership status, locked award track, acceptance action and activation date; distinguish pending/paid/reversed and annual tax records. Display same schedule from API across /start, /ambassador, admin and legal. No live claims before approval. Keep TIN/W-9 out of public records and logs.
+7. Update Trust Center legal pages and separate corporate legal docs only after identifying canonical source and approval. Add versioned terms, privacy disclosures, credit terms and endorsement requirements. Do not publish internal counsel analysis as customer policy.
+
+## Acceptance tests (required, not executed)
+- Lite/Full at 199999 cents both 1500; Full at 200000 -> 2500 after activation; Lite at threshold remains 1500 until acceptance; deferred acceptance free; later purchased/gifted Full unlocks rate but no credit conversion.
+- Concurrent crossing/replayed webhooks produce one award; failed sponsorship retries without duplicate issuance; unknown membership held; no reward-generated referral.
+- Fixed 1000/500 rates regardless of tier; excluded/unapproved SKUs zero; mixed cart, discount, self-referral, tax/shipping, test payment, award credit and refundable deposit excluded.
+- Historical promo and existing order snapshots preserved; admin backfill uses historical eligibility; subscription renewal and reversal cases; annual reset does not reset lifetime.
+- Agreement version/digest and consent checked; no client-provided rates; unauthorized access denied; no private tax data leaked; default-off flag prevents rollout.
+- Run node --test against existing suite and new integration tests; staging checkout and payout reconciliation; legal/CPA approval and SKU margin sign-off before enabling.
+
+## Financial review (illustrative)
+At 15% retail, $2,000 requires $13,333.33 sales. Lite receives $2,000 cash + $235 membership; paid Full receives $1,765 net of purchase + $235 membership + $235 restricted credit. Equal nominal $2,235, not equal liquidity or utility. At $25,000 sales, accepting at milestone yields $4,916.67 vs $3,750 declining (assuming immediate activation and continuous sales). At 45% gross margin and 2.9% fees, pre-award contribution $3,613.33; after $235 intercompany charge $3,378.33; after $129.25 or $188 illustrative incremental credit COGS $3,484.08 or $3,425.33. Credit may displace paid sales; actual economic cost, accounting liability, fixed fees, shipping and taxes require review. 2026 general federal $2,000 reporting threshold assumed from supplied analysis; verify official instructions, state rules and subsequent indexed thresholds. Same-year $2,000 cash plus $235 reportable award potentially $2,235; multi-year milestone is not annual reporting threshold.
