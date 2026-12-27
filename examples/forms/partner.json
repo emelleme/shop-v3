@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "projectId": "sample-partner",
+  "heartBadgeId": null,
+  "creatorAttribution": [
+    "Steadwell Studio example"
+  ],
+  "name": "RP1 welcome study",
+  "foundation": "walking",
+  "formFamily": "partner-humanoids",
+  "baseLayer": "roboparty-rp1",
+  "basePlatform": "RoboParty RP1",
+  "headType": "platform-native",
+  "sensorPack": "platform-native",
+  "prompt": "A humanoid that greets guests with a small wave.",
+  "meshRef": null,
+  "colorway": {
+    "paint": "Pearl",
+    "trim": "Cobalt"
+  },
+  "availability": "digital",
+  "previewId": "rp1"
+}

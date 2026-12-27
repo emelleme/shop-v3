@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "name": "Roo-Roo • rolling study",
+  "foundation": "rolling",
+  "formFamily": "form-roll",
+  "baseLayer": "xiao-robot-v1",
+  "basePlatform": "Seeed XIAO Robot Kit",
+  "availability": "digital",
+  "id": "roo-roll",
+  "assetReview": "pending",
+  "attribution": {
+    "scope": "JET-A-ROO character",
+    "creator": "Jim “Jet” Neilson and Dieter Sturm",
+    "license": "Permission pending",
+    "repoUrl": null,
+    "isSteadwellOriginal": false
+  },
+  "additionalCredits": [
+    {
+      "scope": "Proposed motion platform",
+      "creator": "Seeed Studio",
+      "license": "Review individual files",
+      "repoUrl": "https://wiki.seeedstudio.com/xiao_robot_kit_getting_started/",
+      "isSteadwellOriginal": false
+    }
+  ]
+}

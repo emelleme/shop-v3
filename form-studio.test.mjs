@@ -24,3 +24,18 @@ test('unknown starter values never become redirects or prompts',()=>{
   assert.equal(restoreStudioRoute(new URL('https://shop.steadwell.solutions/?formStudio=other')),undefined);
   assert.equal(studioStarter('#form/studio/other'),undefined);
 });
+
+test('Form project examples match the Studio starters and current presets', async () => {
+  const {readFile} = await import('node:fs/promises');
+  for (const slug of ['desktop', 'rolling', 'walking']) {
+    const file = new URL('./examples/forms/' + slug + '.json', import.meta.url);
+    const project = JSON.parse(await readFile(file, 'utf8'));
+    const starter = studioStarter(studioRoute + '/' + slug);
+    const preview = design(starter.prompt);
+    assert.equal(project.foundation, slug);
+    assert.equal(project.prompt, starter.prompt);
+    assert.equal(project.previewId, preview.id);
+    assert.deepEqual(project.colorway, {paint: preview.paint, trim: preview.trim});
+    assert.equal(project.availability, 'digital');
+  }
+});

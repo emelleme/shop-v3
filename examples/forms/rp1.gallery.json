@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "name": "RP1 welcome study",
+  "foundation": "walking",
+  "formFamily": "partner-humanoids",
+  "baseLayer": "roboparty-rp1",
+  "basePlatform": "RoboParty RP1",
+  "availability": "digital",
+  "id": "rp1-study",
+  "assetReview": "pending",
+  "attribution": {
+    "scope": "RP1 root repository",
+    "creator": "RoboParty",
+    "license": "GPL-3.0 (root only)",
+    "repoUrl": "https://github.com/Roboparty/RP1",
+    "isSteadwellOriginal": false
+  }
+}

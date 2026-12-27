@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "projectId": "sample-roo-roll",
+  "heartBadgeId": null,
+  "creatorAttribution": [
+    "JET-A-ROO character by Jim “Jet” Neilson and Dieter Sturm",
+    "Proposed rolling integration by Steadwell"
+  ],
+  "name": "Roo-Roo • rolling study",
+  "foundation": "rolling",
+  "formFamily": "form-roll",
+  "baseLayer": "xiao-robot-v1",
+  "basePlatform": "Seeed XIAO Robot Kit",
+  "headType": "round-display",
+  "sensorPack": "none",
+  "prompt": "Roll up, pause for a beat and light the chest display in time with the music.",
+  "meshRef": null,
+  "colorway": {
+    "paint": "Honey",
+    "trim": "Ocean"
+  },
+  "availability": "digital"
+}

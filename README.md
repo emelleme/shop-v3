@@ -2,6 +2,38 @@
 
 The Steadwellian and Robotics builders run on Cloudflare Pages with Pages Functions, D1 order storage, and Stripe Checkout (US shipping, automatic Stripe Tax, and webhook order tracking). Robotics now features open-source **RoboParty Roboto 01 (`RP1` & `RP1 Pro`)** humanoids for live turnkey purchase, production slot deposit reservations, and institutional PO/wire quotations.
 
+## Steadwell Form
+
+**Characters that build character.** Form Studio lets creators explore a robot on screen. The [Form Base v1 working draft](FORM-BASE-V1.md) describes how a saved design could target a physical platform. The contracts and examples here are for implementation review. The branch still uses the existing browser save format.
+
+| Intent | Entry point | Status on this branch |
+| --- | --- | --- |
+| Introduce Form | `/#form` | Opens Studio today. Planned home for the four foundations and two pilots |
+| Browse reviewed designs | `/#form/gallery` | Planned |
+| Create a preview | `/#form/studio` | Available with `/desktop`, `/rolling` and `/walking` starter suffixes. Digital is the default project target when hardware is undecided |
+| Reopen a design | `/#form/my-forms` | Planned. Use Saved builds today |
+| Configure hardware | `/#robotics` | Existing robot builder. Keep `/#robotics/custom` as a Studio alias and preserve checkout links |
+
+### Implementation sequence
+
+1. **One storefront.** Keep routing, HeartBadge sign-in, Stripe products, referrals and fulfillment in shop-v3. Use [form-studio.mjs](dist/form-studio.mjs) for route parsing and [app.mjs](dist/app.mjs) for session return. Keep private prompts and account IDs out of links. Preserve applicable referral query parameters before the hash.
+2. **Project saves.** Integrate the [project schema](schemas/form-project-v1.schema.json) at the save and import boundary in [robotics.mjs](dist/robotics.mjs). Follow the [migration rules](FORM-BASE-V1.md#saving-and-migration). Preserve orders, quotes and existing builds. A saved creation never grants access to a SKU.
+3. **Curated Gallery.** Map [robot-model.mjs](dist/robot-model.mjs) catalog IDs to reviewed [Gallery entries](schemas/form-gallery-v1.schema.json). Render scope-specific attribution and availability in the robotics UI. Keep pending assets private. Start with [rolling Roo-Roo](examples/forms/roo.gallery.json) and [RoboParty RP1](examples/forms/rp1.gallery.json) for review.
+4. **Short URL.** After testing, a proposed `form.steadwell.solutions` redirect can lead to `https://shop.steadwell.solutions/#form`. Use a reversible redirect and test scans, sign-in return and referral continuity before printing QR codes. No DNS or redirect is configured here.
+5. **Developer hub.** When hardware is qualified, publish versioned CAD, printable kits, pinouts, firmware interfaces, simulations and a community registry on the Form domain. Keep printed URLs stable and deep-link products and orders to the shop.
+
+### Validate the draft contracts
+
+Use Python 3.10+ in a development environment. The validator runs offline once its dependency is installed. It adds no storefront dependency.
+
+```sh
+python3 -m pip install 'jsonschema>=4.18,<5'
+python3 tools/check-forms.py
+node --test form-studio.test.mjs
+```
+
+The checker validates both schemas, all [sample files](examples/forms) and rejected inputs. Compare the [screen-only project](examples/forms/digital.json) with the [rolling study](examples/forms/roo-roll.json). Both are digital previews. Only the latter declares a hardware target. The Gallery samples remain pending and contain no publishable media.
+
 ## Local preview and tests
 
 Use Node.js 22 or newer.
