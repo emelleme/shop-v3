@@ -25,7 +25,7 @@ export const catalog=[
  {id:'mini',name:'Pip',type:'Companion',form:'friendly',base:890,paint:'Mint',title:'A friendly companion concept for the desk or classroom.'},
  {id:'x2',name:'X2 Ultra',type:'Humanoid · Concept',form:'humanoid',base:12500,paint:'Pearl',glb:'./models/x2.glb',title:'A full-size concept humanoid for rehearsing greetings and stage gestures.'}
 ];
-export const roo={id:'roo',name:'Roo Roo',type:'Kangaroo',form:'roo',base:1200,paint:'Honey',glb:'./models/roo.glb',title:'Based on the articulated Open Roo model.'};
+export const roo={id:'roo',name:'Roo Roo',type:'Kangaroo',form:'roo',base:1200,paint:'Honey',glb:'./models/open-roo.glb',title:'Based on the articulated Open Roo model.'};
 
 export const palette={
  Pearl:'#ebeff0',Cobalt:'#1450eb',Graphite:'#353d48',Silver:'#adb8c6',

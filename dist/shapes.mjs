@@ -480,15 +480,16 @@ export function applyRig(data,r){
    scene.traverse(o=>{
      if(!o.isMesh)return;
      const paint=m=>{
-       if(m.name==='Sunflower armor')return shell;
-       if(m.name==='Cobalt armor')return finish(palette[r.trim]);
+       if(m.name==='Sunflower armor'||m.name==='Printed_Yellow_PLA')return shell;
+       if(m.name==='Cobalt armor'||m.name==='Printed_Cobalt_PETG')return finish(palette[r.trim]);
        return m;
      };
      o.material=Array.isArray(o.material)?o.material.map(paint):paint(o.material);
    });
    const bone=s=>scene.getObjectByName(s.replaceAll('.',''));
    if(r.pose==='Wave'&&data.animations?.length){
-      const mixer=new T.AnimationMixer(scene);const clip=data.animations[0];mixer.clipAction(clip).play();mixer.setTime(clip.duration*.46);
+      const clip=data.animations.find(a=>/hello/i.test(a.name))||data.animations[0];
+      const mixer=new T.AnimationMixer(scene);mixer.clipAction(clip).play();mixer.setTime(clip.duration*.46);
    }else if(r.pose==='Reach'){
       bone('Shoulder.L')?.rotateX(-1.35);bone('Shoulder.R')?.rotateX(-1.35);
    }
