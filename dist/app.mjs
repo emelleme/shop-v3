@@ -1,4 +1,5 @@
-import {robotBuilders} from './robotics.mjs';
+import {robotBuilders} from './robotics.mjs?v=form1';
+import {studioReturnPath,restoreStudioRoute,isStudio} from './form-studio.mjs';
 import {initTraining} from './training.mjs';
 import {products as P,interfaces,brains as ALL_BRAINS,extras,purposes,usd,seed,restore,getBrains,changeInterface,estimate,support,required,preset,calculateShipping,SHIPPING_THRESHOLD_CENTS,FLAT_SHIPPING_CENTS,sightLensQuote,ACCESS_PLANS,accessPlanInfo,trainingPackages as TP,TRAINING_BADGE_NAME} from './model.mjs';
 import {createSightLensWizard} from './lens-wizard.mjs';
@@ -874,9 +875,9 @@ function paintHeartBadgeHub(){
   const snap=hbClient.getSnapshot();
   if(!snap.connected||!snap.session){
     const body=renderHeartBadgeConnectMarkup(snap,{
-      nextPath:'/#orders',
+      nextPath:studioReturnPath(location.hash),
       heading:'Connect your HeartBadge',
-      subtitle:'Sign in with HeartBadge to view and manage your Steadwell orders, track shipments, upload Sight prescriptions, and unlock Prompt Studio.',
+      subtitle:'Sign in with HeartBadge to view and manage your Steadwell orders, track shipments, upload Sight prescriptions, and unlock Steadwell Form Studio.',
       esc,
     });
     const extra=`<div class="hb-secondary-links">${btn('sponsor-preview','','Preview HeartBadge gift sponsorship','textlink')}</div>`;
@@ -941,7 +942,7 @@ function paintHeartBadgeHub(){
     <div class="hb-claim-wrap">${claimForm}</div>
     <p class="hb-privacy-note">Private to your HeartBadge · Threads are organized by topic &amp; SHA-256 chained for future CoRA assistance.</p>
     <div class="hb-member-foot">
-      <button type="button" class="textlink" data-hb="open-prompt-studio">Open Robotics Prompt Studio</button>
+      <button type="button" class="textlink" data-hb="open-prompt-studio">Open Form Studio</button>
       ${btn('sponsor-preview','','Preview part sponsorship','textlink')}
     </div>`;
   modal(`${icon('heart',22)} HeartBadge · Member Hub`,body,'hb-dialog');
@@ -1482,7 +1483,7 @@ function applyProductDeepLink(){
   let url;
   try{url=new URL(location.href);}catch{return;}
   const raw=url.searchParams.get('product');
-  if(!raw||url.searchParams.has('checkout'))return;
+  if(!raw||url.searchParams.has('checkout')||isStudio(url.hash))return;
   const link=resolveProductLink(raw);
   if(!link){toast(`That product link wasn’t recognized. See all products at ${location.origin}/products/.`);return;}
   if(raw.trim().toLowerCase()!==link.slug){
@@ -1509,6 +1510,8 @@ const referralBridge={
     try{sessionStorage.removeItem('steadwell.referral');sessionStorage.removeItem('steadwell.referralSource');}catch{}
   }
 };
+const studioReturn=restoreStudioRoute(new URL(location.href));
+if(studioReturn)history.replaceState(null,'',studioReturn);
 const robots=robotBuilders({modal,close,esc,toast,colors,heart,updateCount,openHeartBadge:openHeartBadgeHub,getCatalogState:()=>catalogState,referral:referralBridge,systemOn:()=>{
   if(view==='motion')view='part';
   if(expanded)setExpanded(false);
