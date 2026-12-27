@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "projectId": "sample-rolling",
+  "heartBadgeId": null,
+  "creatorAttribution": [
+    "Steadwell Studio example"
+  ],
+  "name": "Gallery guide",
+  "foundation": "rolling",
+  "formFamily": "form-roll",
+  "baseLayer": "xiao-robot-v1",
+  "basePlatform": "Seeed XIAO Robot Kit",
+  "headType": "none",
+  "sensorPack": "dtof-ring",
+  "prompt": "A blue gallery rover with wheels and a camera to guide visitors.",
+  "meshRef": null,
+  "colorway": {
+    "paint": "Ocean",
+    "trim": "Graphite"
+  },
+  "availability": "digital",
+  "previewId": "rover"
+}

@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "projectId": "sample-digital",
+  "heartBadgeId": null,
+  "creatorAttribution": [
+    "Steadwell Studio example"
+  ],
+  "name": "Virtual greeter",
+  "foundation": "digital",
+  "formFamily": "digital-forms",
+  "baseLayer": "none",
+  "basePlatform": null,
+  "headType": "none",
+  "sensorPack": "none",
+  "prompt": "A screen-only greeter with a gentle wave.",
+  "meshRef": null,
+  "colorway": {
+    "paint": "Violet",
+    "trim": "Silver"
+  },
+  "availability": "digital",
+  "previewId": "mini",
+  "personality": {
+    "coraProfileId": "example-greeter",
+    "trellisFrameId": "example-wave"
+  }
+}

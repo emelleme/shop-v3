@@ -1,0 +1,126 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://steadwell.solutions/schemas/form-project-v1.schema.json",
+  "title": "Steadwell Form Project v1",
+  "description": "A private design draft. Never a SKU, license grant, identity proof or order.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion", "projectId", "heartBadgeId", "creatorAttribution",
+    "foundation", "formFamily", "baseLayer", "basePlatform", "headType",
+    "sensorPack", "prompt", "meshRef", "colorway", "availability"
+  ],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "projectId": { "$ref": "#/$defs/id" },
+    "heartBadgeId": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/id" }] },
+    "creatorAttribution": { "$ref": "#/$defs/credits" },
+    "name": { "$ref": "#/$defs/label" },
+    "foundation": { "enum": ["desktop", "rolling", "walking", "digital"] },
+    "formFamily": { "type": "string" },
+    "baseLayer": { "type": "string" },
+    "basePlatform": { "type": ["string", "null"] },
+    "headType": { "enum": ["round-display", "animatronic", "none", "platform-native"] },
+    "sensorPack": { "enum": ["lidar-collar", "dtof-ring", "none", "platform-native"] },
+    "prompt": { "type": "string", "maxLength": 400 },
+    "meshRef": {
+      "description": "Optional bundle-relative GLB. Resolve only in an inventoried package.",
+      "type": ["string", "null"],
+      "maxLength": 128,
+      "pattern": "^models/[A-Za-z0-9][A-Za-z0-9_-]*[.]glb$"
+    },
+    "previewId": { "$ref": "#/$defs/id" },
+    "colorway": {
+      "type": "object",
+      "required": ["paint", "trim"],
+      "additionalProperties": false,
+      "properties": {
+        "paint": { "$ref": "#/$defs/label" },
+        "trim": { "$ref": "#/$defs/label" }
+      }
+    },
+    "availability": { "enum": ["digital", "prototype"] },
+    "personality": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "coraProfileId": { "$ref": "#/$defs/id" },
+        "trellisFrameId": { "$ref": "#/$defs/id" }
+      }
+    }
+  },
+  "allOf": [
+    { "$ref": "#/$defs/target" },
+    {
+      "if": { "properties": { "baseLayer": { "const": "none" } } },
+      "then": {
+        "properties": {
+          "headType": { "const": "none" }, "sensorPack": { "const": "none" },
+          "availability": { "const": "digital" }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "foundation": { "const": "walking" } } },
+      "then": {
+        "properties": {
+          "headType": { "enum": ["none", "platform-native"] },
+          "sensorPack": { "enum": ["none", "platform-native"] }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "baseLayer": { "const": "xiao-robot-v1" } } },
+      "then": {
+        "properties": {
+          "headType": { "enum": ["none", "round-display", "animatronic"] },
+          "sensorPack": { "enum": ["none", "lidar-collar", "dtof-ring"] }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$" },
+    "label": { "type": "string", "minLength": 1, "maxLength": 120, "pattern": "\\S" },
+    "credits": {
+      "type": "array", "minItems": 1, "maxItems": 16, "uniqueItems": true,
+      "items": { "$ref": "#/$defs/label" }
+    },
+    "target": {
+      "type": "object",
+      "required": ["foundation", "formFamily", "baseLayer", "basePlatform"],
+      "oneOf": [
+        {
+          "properties": {
+            "foundation": { "const": "digital" }, "formFamily": { "const": "digital-forms" },
+            "baseLayer": { "const": "none" }, "basePlatform": { "type": "null" }
+          }
+        },
+        {
+          "properties": {
+            "foundation": { "const": "desktop" }, "formFamily": { "const": "form-mini" },
+            "baseLayer": { "const": "xiao-robot-v1" }, "basePlatform": { "const": "Seeed XIAO Robot Board" }
+          }
+        },
+        {
+          "properties": {
+            "foundation": { "const": "rolling" }, "formFamily": { "const": "form-roll" },
+            "baseLayer": { "const": "xiao-robot-v1" }, "basePlatform": { "const": "Seeed XIAO Robot Kit" }
+          }
+        },
+        {
+          "properties": {
+            "foundation": { "const": "walking" }, "formFamily": { "const": "micro-forms" },
+            "baseLayer": { "const": "micro-biped-v1" }, "basePlatform": { "enum": ["Open Duck Mini v2", "Microduck"] }
+          }
+        },
+        {
+          "properties": {
+            "foundation": { "const": "walking" }, "formFamily": { "const": "partner-humanoids" },
+            "baseLayer": { "const": "roboparty-rp1" }, "basePlatform": { "enum": ["RoboParty RP1", "RoboParty RP1 Pro"] }
+          }
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "projectId": "sample-desktop",
+  "heartBadgeId": null,
+  "creatorAttribution": [
+    "Steadwell Studio example"
+  ],
+  "name": "Desk companion",
+  "foundation": "desktop",
+  "formFamily": "form-mini",
+  "baseLayer": "xiao-robot-v1",
+  "basePlatform": "Seeed XIAO Robot Board",
+  "headType": "round-display",
+  "sensorPack": "none",
+  "prompt": "A mint desktop companion with a screen on its chest to greet visitors.",
+  "meshRef": null,
+  "colorway": {
+    "paint": "Mint",
+    "trim": "Graphite"
+  },
+  "availability": "digital",
+  "previewId": "mini"
+}

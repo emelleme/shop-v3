@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "projectId": "sample-walking",
+  "heartBadgeId": null,
+  "creatorAttribution": [
+    "Steadwell Studio example"
+  ],
+  "name": "Waving duck",
+  "foundation": "walking",
+  "formFamily": "micro-forms",
+  "baseLayer": "micro-biped-v1",
+  "basePlatform": "Microduck",
+  "headType": "platform-native",
+  "sensorPack": "none",
+  "prompt": "A yellow duck that walks on two legs and waves hello.",
+  "meshRef": null,
+  "colorway": {
+    "paint": "Honey",
+    "trim": "Tangerine"
+  },
+  "availability": "digital",
+  "previewId": "duck"
+}

@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://steadwell.solutions/schemas/form-gallery-v1.schema.json",
+  "title": "Steadwell Form Gallery entry v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion", "id", "name", "foundation", "formFamily", "baseLayer",
+    "basePlatform", "availability", "attribution", "assetReview"
+  ],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "id": { "$ref": "form-project-v1.schema.json#/$defs/id" },
+    "name": { "$ref": "form-project-v1.schema.json#/$defs/label" },
+    "foundation": {}, "formFamily": {}, "baseLayer": {}, "basePlatform": {},
+    "availability": { "enum": ["digital", "prototype", "purchase-ready"] },
+    "sku": { "enum": ["roboparty-rp1", "roboparty-rp1-pro"] },
+    "attribution": { "$ref": "#/$defs/credit" },
+    "additionalCredits": {
+      "type": "array", "maxItems": 16,
+      "items": { "$ref": "#/$defs/credit" }
+    },
+    "assetReview": { "enum": ["pending", "cleared"] },
+    "reviewRef": { "$ref": "form-project-v1.schema.json#/$defs/id" }
+  },
+  "allOf": [
+    { "$ref": "form-project-v1.schema.json#/$defs/target" },
+    {
+      "if": { "properties": { "assetReview": { "const": "cleared" } } },
+      "then": { "required": ["reviewRef"] }
+    },
+    {
+      "if": { "properties": { "foundation": { "const": "digital" } } },
+      "then": { "properties": { "availability": { "const": "digital" } } }
+    },
+    {
+      "if": { "properties": { "availability": { "const": "purchase-ready" } } },
+      "then": {
+        "required": ["sku"],
+        "properties": { "assetReview": { "const": "cleared" } },
+        "oneOf": [
+          { "properties": { "basePlatform": { "const": "RoboParty RP1" }, "sku": { "const": "roboparty-rp1" } } },
+          { "properties": { "basePlatform": { "const": "RoboParty RP1 Pro" }, "sku": { "const": "roboparty-rp1-pro" } } }
+        ]
+      },
+      "else": { "not": { "required": ["sku"] } }
+    }
+  ],
+  "$defs": {
+    "credit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["scope", "creator", "license", "repoUrl", "isSteadwellOriginal"],
+      "properties": {
+        "scope": { "$ref": "form-project-v1.schema.json#/$defs/label" },
+        "creator": { "$ref": "form-project-v1.schema.json#/$defs/label" },
+        "license": { "$ref": "form-project-v1.schema.json#/$defs/label" },
+        "repoUrl": { "type": ["string", "null"], "pattern": "^https://[^\\s]+$", "maxLength": 512 },
+        "isSteadwellOriginal": { "type": "boolean" }
+      }
+    }
+  }
+}
