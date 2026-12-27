@@ -129,6 +129,7 @@ dialog::backdrop{background:#0f171366}
 .drawer-section.optical{background:#f3faf5;border-color:#c6dfc9}
 .drawer-section.robotics{background:#f4f5fb;border-color:#ced3ea}
 .drawer-section.access{background:#eef6fa;border-color:#c4dce9}
+.drawer-section.training{background:#fdf4f6;border-color:#eccdd4}
 .quick-status{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 
 .form-grid{display:grid;gap:12px}

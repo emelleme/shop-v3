@@ -8,6 +8,7 @@ import {
   validateShippingAddressFormat,
 } from '../../../_lib/trellis-thread.mjs';
 import { buildOpticalAgentPayload, sanitizeSightLens } from '../../../../dist/sight-lenses.mjs';
+import { getTrainingEnrollmentForOrder } from '../../../_lib/training.mjs';
 import { formatMemberOrder, orderBelongsToMember, parseBuildSafe } from '../orders.js';
 
 const MEMBER_HEADERS = {
@@ -245,6 +246,7 @@ export async function handleUpdateMemberOrder({ request, env, orderId, fetchImpl
     .run();
 
   const messages = await listOrderMessages(env.DB, row.id, { includeInternal: false });
+  const trainingEnrollment = await getTrainingEnrollmentForOrder(env.DB, row.id);
   return Response.json(
     {
       ok: true,
@@ -261,7 +263,8 @@ export async function handleUpdateMemberOrder({ request, env, orderId, fetchImpl
           internal_notes: nextInternalNotes,
         },
         [],
-        messages
+        messages,
+        trainingEnrollment
       ),
     },
     { headers: MEMBER_HEADERS }

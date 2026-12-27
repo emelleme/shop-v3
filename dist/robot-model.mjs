@@ -1,4 +1,5 @@
 // Open-source RoboParty RP1 & RP1 Pro live turnkey pricing + Steadwell concept lineup.
+import { trainingIds } from './model.mjs';
 export const DEPOSIT_PER_UNIT_USD=2500;
 export const FLEET_TIERS={1:0,2:4,3:6,4:8,5:10};
 
@@ -180,6 +181,7 @@ export function start(id='rp1'){
   name:p.name,
   task:'',
   purpose:'',
+  training:'',
   custom:id==='roo',
   prompt:'',
   scene:1
@@ -233,6 +235,7 @@ export function clean(raw){
   if(typeof raw.name==='string'&&raw.name.trim())o.name=raw.name.slice(0,48);
  }
  if(typeof raw.purpose==='string')o.purpose=raw.purpose.slice(0,240);
+ o.training=trainingIds.includes(raw.training)?raw.training:'';
  if(!poses(o).includes(o.pose))o.pose='Rest';
  return o;
 }

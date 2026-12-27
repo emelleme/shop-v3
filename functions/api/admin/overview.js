@@ -3,6 +3,7 @@ import { DEFAULT_TAX_CODE } from '../../_lib/catalog.mjs';
 import { resolveEmailProviderStatus } from '../../_lib/email-templates.mjs';
 import { deriveCookieSecret, getHeartBadgeConfig } from '../../_lib/heartbadge.mjs';
 import { parseAllowedCountries, resolveShippingPolicy, stripeModeFromKey } from '../../_lib/stripe.mjs';
+import { listTrainingAvailability } from '../../_lib/training.mjs';
 import { listOpenMessageThreads, inspectShippingAddress } from '../../_lib/trellis-thread.mjs';
 
 export async function onRequestGet({ request, env }) {
@@ -31,6 +32,7 @@ export async function onRequestGet({ request, env }) {
     opticalOrders: 0,
     roboticsOrders: 0,
     accessOrders: 0,
+    trainingOrders: 0,
     revenueCents: 0,
     taxCents: 0,
     shippingCents: 0,
@@ -46,6 +48,7 @@ export async function onRequestGet({ request, env }) {
     const hasLens = items.some((i) => i.key === 'sight-lens' || i.sku === 'steadwell-sight-lens');
     const isRobotics = build?.kind === 'robotics' || items.some((i) => i.key === 'rp1' || i.key === 'rp1-pro');
     const hasAccess = Boolean(build?.accessSubscription) || items.some((i) => i.key === 'access' || String(i.sku || '').startsWith('steadwell-access'));
+    const hasTraining = Boolean(build?.trainingPackage) || items.some((i) => i.key === 'training' || String(i.sku || '').startsWith('steadwell-training-'));
     const rxMode = build?.sightLens?.rxMode || build?.opticalAgentOrder?.rxMode || '';
 
     const hasShippable = items.some((i) => i.shippable !== false);
@@ -69,6 +72,7 @@ export async function onRequestGet({ request, env }) {
         }
       }
       if (hasAccess) summary.accessOrders += 1;
+      if (hasTraining) summary.trainingOrders += 1;
       for (const item of items) {
         const key = item.key || item.sku || 'unknown';
         summary.bySku[key] = (summary.bySku[key] || 0) + (item.quantity || 1);
@@ -106,6 +110,7 @@ export async function onRequestGet({ request, env }) {
   const hbCfg = getHeartBadgeConfig(env, request);
   const sessionSecretConfigured = Boolean(await deriveCookieSecret(env));
   const email = resolveEmailProviderStatus(env);
+  const training = await listTrainingAvailability(env.DB);
 
   return Response.json(
     {
@@ -137,6 +142,7 @@ export async function onRequestGet({ request, env }) {
         siteUrl: env?.SITE_URL || 'https://shop.steadwell.solutions',
       },
       catalog: catalogRes.results || [],
+      training,
       recentWebhooks,
     },
     { headers: adminHeaders() }

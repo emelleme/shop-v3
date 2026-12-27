@@ -130,3 +130,37 @@
   .project-picker .ic{display:none}
   .program-title h2,.program-title strong{font-size:1.28rem}
 }
+
+/* Steadwell Academy training add-on: build flow cards, training tab CTA & member hub badge */
+.art-training .shape{--ar:1;display:grid;place-items:center;border-radius:23%;background:linear-gradient(145deg,#7a3550,#3d1526 68%);box-shadow:inset 0 1px 2px #fff5,inset 0 -2px 3px #2a0713,0 4px 7px #0002;color:#ffd3de}
+.training-option{margin-top:15px;border:1px solid #d4dbd5;border-radius:16px;padding:14px 15px;background:#fbfdfb}
+.training-option-head{display:flex;align-items:center;gap:12px;margin-bottom:11px}
+.training-option-head>span:nth-child(2){flex:1;min-width:0}
+.training-option-head b{display:block;font-size:.98rem;letter-spacing:-.02em;color:#14261b}
+.training-option-head small{display:block;margin-top:2px;font-size:.82rem;color:#4c564e}
+.training-option-head .row-price{font-weight:700;font-size:.9rem;color:#215437;white-space:nowrap}
+.training-packages{display:grid;gap:8px}
+.training-card{display:flex;align-items:flex-start;gap:10px;width:100%;text-align:left;border:1px solid #d4dbd5;border-radius:13px;padding:11px 12px;background:#fff;color:#1b2a20;cursor:pointer}
+.training-card:hover{border-color:#9ec5a8;background:#f6fbf5}
+.training-card[aria-pressed=true]{border-color:#297242;background:#eef8ec;box-shadow:inset 0 0 0 1px #297242}
+.training-card[disabled]{opacity:.62;cursor:not-allowed}
+.training-card .radio{flex:none;width:20px;height:20px;margin-top:1px;border-radius:50%;border:2px solid #9db3a3;display:flex;align-items:center;justify-content:center;color:#fff}
+.training-card[aria-pressed=true] .radio{background:#297242;border-color:#297242}
+.training-card-body{display:block;min-width:0;flex:1}
+.training-card-body b{display:flex;align-items:baseline;gap:8px;font-size:.95rem;letter-spacing:-.02em}
+.training-card-body b strong{font-size:.92rem;color:#215437}
+.training-card-body small{display:block;margin-top:3px;font-size:.82rem;line-height:1.35;color:#4c564e}
+.training-card-body em{display:block;margin-top:5px;font-style:normal;font-size:.76rem;font-weight:700;color:#2f6a45}
+.training-card-body em.is-sold,.training-programs .training-seats.is-sold{color:#a4362f}
+.training-badge-note{display:flex;gap:8px;align-items:flex-start;margin:10px 0 0;font-size:.82rem;line-height:1.4;color:#33463a}
+.training-badge-note .ic{flex:none;margin-top:2px;color:#c04a63}
+.training-detail-list{margin:10px 0 14px;padding-left:20px;display:grid;gap:5px;font-size:.93rem;color:#2b382f}
+.training-programs .training-seats{margin:0 0 10px;font-size:.83rem;font-weight:700;letter-spacing:-.01em;color:#2f6a45}
+.training-add{display:flex;align-items:center;justify-content:center;gap:9px;width:100%;min-height:44px;border-radius:11px;background:#132319;color:#fff;font-weight:700;font-size:.94rem;cursor:pointer}
+.training-add:hover{background:#27583c}
+.training-add:disabled{background:#8aa094;cursor:not-allowed}
+.training-add:focus-visible{outline:3px solid #15814b;outline-offset:3px}
+.hb-ord-banner.is-training{background:#fdf3f5;border-color:#e9c9d0;color:#7c2638}
+.hb-ord-banner.is-training code{font-size:.72rem}
+.training-programs article.is-spotlight{border-color:#297242;box-shadow:0 0 0 2px #29724240;background:#f6fbf5}
+

@@ -1,8 +1,10 @@
 import { logOrderEvent, upsertCustomerForOrder } from '../_lib/crm.mjs';
 import { extractSessionDetails, stripeModeFromKey, stripeRequest } from '../_lib/stripe.mjs';
 import { sightLensQuote } from '../../dist/sight-lenses.mjs';
+import { TRAINING_BADGE_NAME } from '../../dist/model.mjs';
+import { confirmTrainingEnrollment, getTrainingEnrollmentForOrder } from '../_lib/training.mjs';
 
-function formatOrder(row) {
+function formatOrder(row, trainingEnrollment = null) {
   let items = [];
   let laterItems = [];
   let promoCodes = [];
@@ -24,6 +26,23 @@ function formatOrder(row) {
         label: build.accessSubscription.label,
       }
     : null;
+  const trainingPkg = build?.trainingPackage || null;
+  const trainingSummary = trainingPkg
+    ? {
+        packageId: trainingPkg.id || trainingPkg.packageId || null,
+        name: trainingPkg.name || trainingPkg.packageName || null,
+        priceCents: trainingPkg.priceCents || 0,
+        status: trainingEnrollment?.status || 'held',
+        badge: trainingEnrollment?.credentialId
+          ? {
+              name: TRAINING_BADGE_NAME,
+              credentialId: trainingEnrollment.credentialId,
+              badgeHash: trainingEnrollment.badgeHash,
+              issuedAt: trainingEnrollment.badgeIssuedAt || trainingEnrollment.completedAt || null,
+            }
+          : null,
+      }
+    : null;
   return {
     orderNumber: row.order_number,
     status: row.status,
@@ -32,6 +51,7 @@ function formatOrder(row) {
     laterItems,
     sightLensSummary,
     accessSummary,
+    trainingSummary,
     promoCode: row.promo_code || null,
     promoCodes,
     currency: row.currency,
@@ -159,8 +179,14 @@ export async function handleGetOrder({ request, env, fetchImpl = fetch }) {
     }
   }
 
+  // If the return redirect beat the webhook, confirm the held training seat for paid orders.
+  if (row.status === 'paid') {
+    await confirmTrainingEnrollment(env.DB, row.id).catch(() => null);
+  }
+  const trainingEnrollment = await getTrainingEnrollmentForOrder(env.DB, row.id);
+
   return Response.json(
-    { order: formatOrder(row) },
+    { order: formatOrder(row, trainingEnrollment) },
     { headers: { 'Cache-Control': 'no-store' } }
   );
 }

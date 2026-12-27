@@ -1,6 +1,8 @@
 import { readHeartBadgeSession } from '../../_lib/heartbadge.mjs';
 import { inspectShippingAddress, listOrderMessages, summarizeOpenLoopState } from '../../_lib/trellis-thread.mjs';
 import { sightLensQuote } from '../../../dist/sight-lenses.mjs';
+import { TRAINING_BADGE_NAME } from '../../../dist/model.mjs';
+import { getTrainingEnrollmentForOrder } from '../../_lib/training.mjs';
 
 const MEMBER_HEADERS = {
   'Cache-Control': 'no-store',
@@ -22,7 +24,7 @@ export function orderBelongsToMember(row, memberRef) {
   return Boolean(build?.heartbadge?.memberRef && build.heartbadge.memberRef === memberRef);
 }
 
-export function formatMemberOrder(row, events = [], messages = []) {
+export function formatMemberOrder(row, events = [], messages = [], trainingEnrollment = null) {
   let items = [];
   let laterItems = [];
   let shippingAddress = null;
@@ -78,6 +80,25 @@ export function formatMemberOrder(row, events = [], messages = []) {
       }
     : null;
 
+  const trainingPkg = build?.trainingPackage || null;
+  const trainingSummary = trainingPkg
+    ? {
+        packageId: trainingPkg.id || trainingPkg.packageId || null,
+        name: trainingPkg.name || trainingPkg.packageName || null,
+        priceCents: trainingPkg.priceCents || 0,
+        status: trainingEnrollment?.status || 'held',
+        badgeName: TRAINING_BADGE_NAME,
+        badge: trainingEnrollment?.credentialId
+          ? {
+              name: TRAINING_BADGE_NAME,
+              credentialId: trainingEnrollment.credentialId,
+              badgeHash: trainingEnrollment.badgeHash,
+              issuedAt: trainingEnrollment.badgeIssuedAt || trainingEnrollment.completedAt || null,
+            }
+          : null,
+      }
+    : null;
+
   return {
     id: row.id,
     orderNumber: row.order_number,
@@ -110,6 +131,7 @@ export function formatMemberOrder(row, events = [], messages = []) {
     sightLensSummary,
     accessSummary,
     roboticsSummary,
+    trainingSummary,
     customerUpdates,
     messages: sharedMessages,
     openLoop,
@@ -184,7 +206,8 @@ export async function handleListMemberOrders({ request, env, fetchImpl = fetch }
       events = evRes.results || [];
     } catch {}
     const messages = await listOrderMessages(env.DB, row.id, { includeInternal: false });
-    orders.push(formatMemberOrder(row, events, messages));
+    const trainingEnrollment = await getTrainingEnrollmentForOrder(env.DB, row.id);
+    orders.push(formatMemberOrder(row, events, messages, trainingEnrollment));
   }
 
   return Response.json(

@@ -42,7 +42,7 @@ STRIPE_WEBHOOK_SECRET=whsec_...
 - Production (`DB`): `steadwell-shop-v3` (`d570c953-894f-45d9-be8b-8d850273c636`)
 - Preview (`DB`): `steadwell-shop-v3-preview` (`ab23f5b9-e074-4e81-8475-21b65264708a`)
 
-Schema migrations live in `migrations/0001_init.sql`, `migrations/0002_fulfillment_crm.sql`, `migrations/0003_add_bluetooth_mic.sql`, `migrations/0004_promo_codes.sql`, `migrations/0005_robotics_rp1.sql`, `migrations/0006_steadwell_access.sql`, and `migrations/0007_heartbadge_auth.sql` (`orders`, `customers`, `order_events`, `webhook_events`, `catalog_items`, `promo_codes`, `member_passkeys`, `webauthn_challenges`).
+Schema migrations live in `migrations/0001_init.sql`, `migrations/0002_fulfillment_crm.sql`, `migrations/0003_add_bluetooth_mic.sql`, `migrations/0004_promo_codes.sql`, `migrations/0005_robotics_rp1.sql`, `migrations/0006_steadwell_access.sql`, `migrations/0007_heartbadge_auth.sql`, and `migrations/0015_training_packages.sql` (`orders`, `customers`, `order_events`, `webhook_events`, `catalog_items`, `promo_codes`, `member_passkeys`, `webauthn_challenges`, `training_packages`, `training_enrollments`). Apply `0015_training_packages.sql` before enabling the Steadwell Academy training add-on.
 
 ### HeartBadge Connect, Customer Orders & Admin Console
 
@@ -68,6 +68,7 @@ Schema migrations live in `migrations/0001_init.sql`, `migrations/0002_fulfillme
 - `FLAT_SHIPPING_THRESHOLD_CENTS` — `29900` (orders strictly over `$299.00` pay flat-rate shipping; `$299.00` and under ship free)
 - `FLAT_SHIPPING_AMOUNT_CENTS` — `4900` (`$49.00` flat-rate US shipping using Stripe shipping tax code `txcd_92010001`, `tax_behavior: exclusive`)
 - `STRIPE_TAX_CODE` — `txcd_10000000` (Stripe Tax `automatic_tax: { enabled: true }`, default `exclusive`)
+- `TRAINING_TAX_CODE` — optional; overrides the Steadwell Academy training line-item tax code (default `txcd_20060045`)
 
 ## Commerce status
 
@@ -75,7 +76,29 @@ Schema migrations live in `migrations/0001_init.sql`, `migrations/0002_fulfillme
 - **Coupon codes:** Each priced product supports product-scoped coupon codes (starting with `FOUNDER37` on CoRA TH-01: $200 off, reducing $499 → $299, synced with Stripe coupon `itUWBWUl` / promotion code `promo_1UqLBOEXI0uHuSUF2pQXbLHG`). Manage or create new product codes in `/admin` → **Promo codes**.
 - **HeartBadge sponsorship:** Remains a client-side preview in this release; self-pay Stripe Checkout is live on `steadwell-shop-v3` with `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` configured.
 - **Steadwell Academy:** Free self-guided Open Campus (HeartBadge Wallet Academy, MIT 6.186 MASLab robotics, Starter Playbooks) and live **Workshop ($500)** / **Studio ($1,000)** cohorts are hosted at [`https://steadwell.solutions/start`](https://steadwell.solutions/start) with live Stripe Tax (`txcd_20060045`) and webhook receipts.
+- **Steadwell Academy training add-on (in-shop):** Workshop ($500) or Studio ($1,000) can be attached to any Steadwellian (Build → Accessories) or RoboParty RP1 / RP1 Pro (Training tab) order — one package per order, priced server-side in `training_packages` and taxed as training (`TRAINING_TAX_CODE`, default `txcd_20060045`). Seats are **limited and first come, first served**: a seat is atomically reserved in D1 (`training_enrollments`, status `held`) when the Stripe Checkout session is created, confirmed (`enrolled`) by `checkout.session.completed` once payment settles, and released back to inventory if the session expires, payment fails, or the order is fully refunded before completion. Seats remaining are published on `/api/catalog` (`training.packages`) and shown live in the build flow. When an admin marks the cohort complete in `/admin` → order drawer (**Mark training complete**), the buyer is awarded the **Steadwell Heart Badge** — a deterministic `SW-HB-…` credential with a `sha256:` receipt that appears in **My Orders** (`/#orders`) and the admin drawer. Completed trainings keep their seat and badge. Adjust cohort size with `UPDATE training_packages SET seats_total = …` in D1.
 - **Robotics (For Sale Now):** Open-source **RoboParty Roboto 01 (`RP1` starting at $45,000 · `RP1 Pro` starting at $55,000)** with real-time 3D customization (two-tone armor & ROMOMO joint livery, Simple 0-DoF / OLED Screen 2-DoF / VLA Perception 2-DoF heads, 5-finger RP Hands & parallel grippers, Party OS + CoRA/Keystone stacks, 1–5 unit mixed fleet discounts) and three live checkout paths: $2,500/unit Stripe build-slot reservation deposit, full turnkey Stripe Checkout, and D1-backed institutional PO/wire quotations (`/api/robotics/inquiry`).
+
+## Shareable product links
+
+Every product has a clean, static URL at `/products/<slug>` (canonical slug = SKU), handled by `functions/products/[slug].js`:
+
+| Product | Link |
+| --- | --- |
+| CoRA TH-01 | `/products/cora-th-01` |
+| Steadwell Sight | `/products/steadwell-sight` |
+| Steadwell Sound Pocket | `/products/steadwell-sound` |
+| Local Trellis | `/products/local-trellis` |
+| Steadwell Access | `/products/steadwell-access` |
+| VITA Edge / VITA Studio / Foundry GX1 | `/products/vita-edge` · `/products/vita-studio` · `/products/foundry-gx1` |
+| Bluetooth Mic / Pocket / Creator Pack / QUACK | `/products/steadwell-mic` · `/products/steadwell-pocket` · `/products/model-pack-creator` · `/products/quack` |
+| Roboto 01 RP1 / RP1 Pro | `/products/roboparty-rp1` · `/products/roboparty-rp1-pro` |
+| Steadwell Academy Workshop / Studio | `/products/steadwell-training-workshop` · `/products/steadwell-training-studio` |
+
+- `/products/<slug>` 302-redirects to `/?product=<canonical-slug>` while preserving `ref`, `utm_*` and other query params, so ambassador links like `/products/steadwell-sight?ref=anna` keep attribution. Unknown slugs fall back to the `/products/` directory.
+- The storefront reads `?product=` on load (`dist/product-links.mjs` + `app.mjs`): Steadwellian links pre-select the product and open the matching Build group (Pocket/Creator Pack auto-enable their required VITA brain), robotics links open the RP1/RP1 Pro 3D configurator, and training links open the Training tab spotlighting the package. Aliases like `?product=sight`, `?product=rp1`, `?product=workshop` resolve and are canonicalized in the URL bar.
+- `dist/products/index.html` is a static, crawlable directory of every product link (reusing the legal shell); `dist/robots.txt` and `dist/sitemap.xml` list the directory and every product URL.
+- Product specs modals and the Robotics build/review screens include **Copy product link**. `products` is reserved in `functions/[handle].js` so it is never treated as an ambassador handle.
 
 ## Steadwell Ambassador dashboard
 

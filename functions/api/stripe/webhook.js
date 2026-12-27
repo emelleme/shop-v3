@@ -1,6 +1,7 @@
 import { reconcileInitialAccess, recordAccessRenewal, applyAmbassadorPaymentReview } from '../../_lib/ambassador-access.mjs';
 import { logOrderEvent, upsertCustomerForOrder } from '../../_lib/crm.mjs';
 import { extractSessionDetails, verifyStripeSignature } from '../../_lib/stripe.mjs';
+import { confirmTrainingEnrollment, releaseTrainingEnrollment, TRAINING_BADGE_NAME } from '../../_lib/training.mjs';
 
 export async function handleStripeWebhook({ request, env, nowSeconds = Math.floor(Date.now() / 1000), fetchImpl = fetch }) {
   if (!env?.DB) {
@@ -127,6 +128,19 @@ export async function handleStripeWebhook({ request, env, nowSeconds = Math.floo
           shippingCountry: details.shippingCountry,
         });
       }
+      // Confirm the held Steadwell Academy training seat once payment settles.
+      if (isPaid && !wasPaid) {
+        const enrolled = await confirmTrainingEnrollment(env.DB, orderId);
+        if (enrolled) {
+          await logOrderEvent(env.DB, {
+            orderId,
+            actor: 'training',
+            eventType: 'training_enrolled',
+            summary: `Steadwell Academy ${enrolled.packageName} training seat confirmed — complete the program to earn the ${TRAINING_BADGE_NAME}.`,
+            data: { enrollmentId: enrolled.id, packageId: enrolled.packageId, priceCents: enrolled.priceCents },
+          });
+        }
+      }
       await logOrderEvent(env.DB, {
         orderId,
         actor: 'stripe_webhook',
@@ -170,6 +184,16 @@ export async function handleStripeWebhook({ request, env, nowSeconds = Math.floo
       )
         .bind(orderId)
         .run();
+      const released = await releaseTrainingEnrollment(env.DB, orderId);
+      if (released) {
+        await logOrderEvent(env.DB, {
+          orderId,
+          actor: 'training',
+          eventType: 'training_seat_released',
+          summary: `${released.packageName} training seat released after failed payment.`,
+          data: { enrollmentId: released.id, packageId: released.packageId },
+        });
+      }
     }
   } else if (event.type === 'checkout.session.expired') {
     const row = await env.DB.prepare(
@@ -184,6 +208,16 @@ export async function handleStripeWebhook({ request, env, nowSeconds = Math.floo
       )
         .bind(orderId)
         .run();
+      const released = await releaseTrainingEnrollment(env.DB, orderId);
+      if (released) {
+        await logOrderEvent(env.DB, {
+          orderId,
+          actor: 'training',
+          eventType: 'training_seat_released',
+          summary: `${released.packageName} training seat returned to inventory after the checkout session expired.`,
+          data: { enrollmentId: released.id, packageId: released.packageId },
+        });
+      }
     }
   } else if (event.type === 'invoice.payment_succeeded' && stripeMode==='live') {
     try{orderId=await recordAccessRenewal({env,invoice:obj,fetchImpl});}
@@ -241,6 +275,19 @@ export async function handleStripeWebhook({ request, env, nowSeconds = Math.floo
           summary: fullyRefunded ? 'Order fully refunded in Stripe.' : `Partial refund recorded (${amountRefunded} cents).`,
           data: { chargeId: obj.id || null, amountRefunded },
         });
+        if (fullyRefunded) {
+          // Completed trainings keep their seat and Heart Badge; unpaid/enrolled seats return to inventory.
+          const released = await releaseTrainingEnrollment(env.DB, orderId, { status: 'refunded' });
+          if (released) {
+            await logOrderEvent(env.DB, {
+              orderId,
+              actor: 'training',
+              eventType: 'training_seat_released',
+              summary: `${released.packageName} training seat returned to inventory after a full refund.`,
+              data: { enrollmentId: released.id, packageId: released.packageId, reason: 'refund' },
+            });
+          }
+        }
       }
     }
   }

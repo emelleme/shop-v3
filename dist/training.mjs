@@ -24,9 +24,36 @@ const projects = {
   },
 };
 
-export function initTraining(toast) {
+export function initTraining(toast, options = {}) {
   const picker = document.querySelector('.project-picker');
   const example = document.querySelector('#project-example');
+  const root = document.querySelector('#trainingApp');
+
+  function refreshAvailability(training) {
+    const packages = training?.packages || [];
+    for (const button of document.querySelectorAll('[data-add-training]')) {
+      const id = button.dataset.addTraining;
+      const pkg = packages.find((p) => p.id === id);
+      const sold = Boolean(pkg && (pkg.soldOut || pkg.seatsRemaining <= 0));
+      const seats = document.querySelector(`[data-training-seats="${id}"]`);
+      if (seats) {
+        seats.textContent = !pkg || typeof pkg.seatsRemaining !== 'number'
+          ? 'Limited seats · first come, first served'
+          : sold
+            ? 'Sold out · cohort full'
+            : `${pkg.seatsRemaining} of ${pkg.seatsTotal} seat${pkg.seatsTotal === 1 ? '' : 's'} left · first come, first served`;
+        seats.classList.toggle('is-sold', sold);
+      }
+      button.disabled = sold;
+      button.textContent = sold ? 'Sold out' : 'Add training to your build';
+    }
+  }
+
+  root?.addEventListener('click', (event) => {
+    const add = event.target.closest('[data-add-training]');
+    if (!add || add.disabled) return;
+    options.addTraining?.(add.dataset.addTraining);
+  });
   function showProject(key) {
     const project = projects[key];
     picker.querySelectorAll('button').forEach(button => {
@@ -47,7 +74,7 @@ export function initTraining(toast) {
         <dl>${project.steps.map(([when, task]) => `<div><dt>${when}</dt><dd>${task}</dd></div>`).join('')}</dl>
       </div>`;
   }
-  document.querySelector('.try-project').addEventListener('click', () => {
+  document.querySelector('.try-project')?.addEventListener('click', () => {
     picker.querySelector('[aria-pressed="true"]').focus({preventScroll: true});
     picker.closest('section').scrollIntoView({block: 'start'});
   });
@@ -67,4 +94,6 @@ export function initTraining(toast) {
     }
   });
   showProject('home');
+  refreshAvailability(null);
+  return { refreshAvailability };
 }

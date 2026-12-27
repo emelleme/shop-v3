@@ -422,6 +422,8 @@ function renderReadiness() {
   const email = r?.email || {};
   const adminLabels = (r?.heartbadge?.adminUsers || ['tank']).map(formatIdentity);
 
+  const trainingPkgs = state.overview?.training?.packages || [];
+
   return `<div class="grid-2">
     <div class="card">
       <h2>Payments, shipping &amp; email</h2>
@@ -468,6 +470,21 @@ function renderReadiness() {
           </tr>`;
         }).join('')}</tbody></table>
       </div>
+    </div>
+
+    <div class="card">
+      <h2>Steadwell Academy training seats (${trainingPkgs.length})</h2>
+      ${trainingPkgs.length ? `<div style="overflow:auto">
+        <table><thead><tr><th>Package</th><th>Price</th><th>Claimed</th><th>Remaining</th><th>Status</th></tr></thead>
+        <tbody>${trainingPkgs.map((p) => `<tr>
+          <td><strong>${esc(p.name)}</strong></td>
+          <td style="white-space:nowrap">${usd(p.priceCents || 0)}</td>
+          <td>${typeof p.seatsClaimed === 'number' ? `${p.seatsClaimed} / ${p.seatsTotal}` : '—'}</td>
+          <td>${typeof p.seatsRemaining === 'number' ? p.seatsRemaining : '—'}</td>
+          <td><span class="pill ${p.soldOut ? 'bad' : 'ok'}">${p.soldOut ? 'Sold out' : 'Open'}</span></td>
+        </tr>`).join('')}</tbody></table>
+        <p class="muted" style="margin:8px 0 0;font-size:.8rem">Seats are stored in D1 (<span class="mono">training_packages.seats_total</span>) and claimed first come, first served at checkout. Completed trainings keep their seat and earn the Steadwell Heart Badge.</p>
+      </div>` : '<p class="muted" style="margin:0">Run migration <span class="mono">0015_training_packages.sql</span> to enable Steadwell Academy training seats.</p>'}
     </div>
 
     <div class="card">
@@ -721,6 +738,33 @@ function renderRoboticsSheet(order) {
   </div>`;
 }
 
+function renderTrainingSheet(order) {
+  const tp = order.build?.trainingPackage || null;
+  const enr = order.training || null;
+  if (!tp && !enr) return '';
+  const name = enr?.packageName || tp?.name || tp?.packageName || 'Training';
+  const price = enr?.priceCents ?? tp?.priceCents ?? 0;
+  const status = enr?.status || 'held';
+  const badge = enr?.credentialId
+    ? `<div class="pill-row"><span class="pill ok">♥ Steadwell Heart Badge</span><span class="mono">${esc(enr.credentialId)}</span></div>
+       ${enr.badgeHash ? `<div class="mono muted" style="font-size:.74rem;word-break:break-all">${esc(enr.badgeHash)}</div>` : ''}`
+    : '';
+  return `<div class="drawer-section training">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+      <div>
+        <strong>Steadwell Academy training · ${esc(name)}</strong>
+        <div class="muted" style="font-size:.82rem">${usd(price)} · Limited seat · First come, first served</div>
+      </div>
+      <span class="pill ${status === 'completed' ? 'ok' : ['held', 'enrolled'].includes(status) ? 'test' : 'bad'}">${esc(status)}</span>
+    </div>
+    ${enr?.handle ? `<div class="muted" style="font-size:.82rem">HeartBadge member: <strong>${esc(formatIdentity(enr.handle))}</strong></div>` : ''}
+    ${enr?.completedAt ? `<div class="muted" style="font-size:.82rem">Completed ${fmtDate(enr.completedAt)} by ${esc(enr.completedBy || 'admin')}</div>` : ''}
+    ${badge}
+    ${status === 'enrolled' ? `<button type="button" class="btn primary sm" style="width:fit-content" id="training-complete-btn">Mark training complete &amp; issue Steadwell Heart Badge</button>` : ''}
+    ${status === 'held' ? '<div class="muted" style="font-size:.82rem">Seat is held until payment settles. Completion unlocks once enrolled.</div>' : ''}
+  </div>`;
+}
+
 function renderOpticalLensSheet(order) {
   const lens = order.build?.sightLens;
   const agent = order.build?.opticalAgentOrder;
@@ -797,6 +841,7 @@ async function openOrder(id, { focusThread = false } = {}) {
   const addrText = formatAddress(order.shippingAddress, order.shipping_name || order.customer_name);
   const opticalSheetHtml = renderOpticalLensSheet(order);
   const roboticsSheetHtml = renderRoboticsSheet(order);
+  const trainingSheetHtml = renderTrainingSheet(order);
   const accessSub = order.build?.accessSubscription;
   const accessSheetHtml = accessSub
     ? `<div class="drawer-section access">
@@ -948,6 +993,7 @@ async function openOrder(id, { focusThread = false } = {}) {
     ${accessSheetHtml}
     ${roboticsSheetHtml}
     ${opticalSheetHtml}
+    ${trainingSheetHtml}
 
     <form id="fulfill-form" class="form-grid" data-id="${esc(order.id)}">
       <div class="quick-status">
@@ -1071,6 +1117,27 @@ async function openOrder(id, { focusThread = false } = {}) {
   }
   const jumpBtn = $('#jump-customer');
   if (jumpBtn) jumpBtn.onclick = () => openCustomer(order.customer_id);
+  const trainingBtn = $('#training-complete-btn');
+  if (trainingBtn) {
+    trainingBtn.onclick = async () => {
+      if (!confirm('Mark this Steadwell Academy training complete and issue the Steadwell Heart Badge?')) return;
+      trainingBtn.disabled = true;
+      trainingBtn.textContent = 'Issuing Heart Badge…';
+      try {
+        const res = await api(`/api/admin/orders/${encodeURIComponent(order.id)}/training`, {
+          method: 'POST',
+          body: JSON.stringify({ action: 'complete' }),
+        });
+        toast(`Training complete — Steadwell Heart Badge ${res.badge?.credentialId || 'issued'}.`);
+        await loadAll();
+        await openOrder(order.id);
+      } catch (err) {
+        trainingBtn.disabled = false;
+        trainingBtn.textContent = 'Mark training complete & issue Steadwell Heart Badge';
+        toast(err.message);
+      }
+    };
+  }
   const copyLensBtn = $('#copy-lens-json');
   if (copyLensBtn) {
     copyLensBtn.onclick = () => {

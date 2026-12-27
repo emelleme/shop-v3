@@ -70,6 +70,8 @@ export async function onRequestGet({ request, env }) {
       balanceDueCents: build?.balanceDueCents ?? null,
       hasAccess: Boolean(build?.accessSubscription) || items.some((i) => i.key === 'access' || String(i.sku || '').startsWith('steadwell-access')),
       accessPlan: build?.accessSubscription?.planId || null,
+      hasTraining: Boolean(build?.trainingPackage) || items.some((i) => i.key === 'training' || String(i.sku || '').startsWith('steadwell-training-')),
+      trainingPackage: build?.trainingPackage?.name || null,
       hasShippable,
       addressComplete: shipCheck.complete,
       missingAddressFields: shipCheck.missingFields,

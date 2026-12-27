@@ -164,6 +164,20 @@ export const ACCESS_PLANS = {
   monthly: { id: 'monthly', interval: 'month', priceCents: 699, shortLabel: '$6.99/mo', label: 'Monthly · $6.99/mo' },
   yearly: { id: 'yearly', interval: 'year', priceCents: 6999, shortLabel: '$69.99/yr', label: 'Yearly · $69.99/yr (Save 17%)' },
 };
+export const TRAINING_BADGE_NAME='Steadwell Heart Badge';
+export const trainingPackages={
+  workshop:{
+    id:'workshop',sku:'steadwell-training-workshop',name:'Workshop',price:50000,seats:24,
+    blurb:'Learn in a small group with Steadwell instructors.',
+    includes:['Plan a project using CoRA for voice and Trellis for memory.','Join live AI Tank & Robo sessions and see a robotics demo.']
+  },
+  studio:{
+    id:'studio',sku:'steadwell-training-studio',name:'Studio',price:100000,seats:6,
+    blurb:'Get everything in Workshop plus private coaching.',
+    includes:['Work on your project in two one-hour private sessions.','Choose a third hour or up to $235 toward your HeartBadge balance if eligible.']
+  }
+};
+export const trainingIds=Object.keys(trainingPackages);
 export const purposes = {
   people:{name:'Remember conversations', icon:'users', note:'Keep track of who you met and what you promised to do next.', main:'terminal',brain:'smol',extras:[]},
   work:{name:'Run a front desk', icon:'case', note:'Help a team find answers and work with private documents.',main:'terminal',brain:'edge',extras:[]},
@@ -172,7 +186,7 @@ export const purposes = {
   wear:{name:'Work hands-free',icon:'glasses',note:'Pair live heads-free captions (Sight) with screenless all-day audio capture (Sound Pocket).',main:'sight',brain:'smol',extras:['sound']}
 };
 export const usd = n => (n/100).toLocaleString('en-US',{style:'currency',currency:'USD',minimumFractionDigits:n%100?2:0});
-export const seed = () => ({main:'terminal',brain:'smol',brains:['smol'],extras:[],owned:false,edition:'Kit',purpose:'',note:'',color:0,sightLens:null,accessPlan:'monthly',accessAddOn:false});
+export const seed = () => ({main:'terminal',brain:'smol',brains:['smol'],extras:[],owned:false,edition:'Kit',purpose:'',note:'',color:0,sightLens:null,accessPlan:'monthly',accessAddOn:false,training:null});
 export const getBrains = (source) => {
   if(Array.isArray(source)) return brains.filter(k=>source.includes(k));
   if(source&&typeof source==='object'){
@@ -212,6 +226,7 @@ export function restore(v){
   if(Number.isInteger(v.color)&&v.color>=0&&v.color<5)data.color=v.color;
   data.accessPlan=v.accessPlan==='yearly'?'yearly':'monthly';
   data.accessAddOn=Boolean(v.accessAddOn)&&!data.brains.includes('access');
+  data.training=Object.hasOwn(trainingPackages,v.training)?v.training:null;
   const hasSight=data.main==='sight'||data.extras.includes('sight');
   data.sightLens=hasSight?sanitizeSightLens(v.sightLens):null;
   return data;
@@ -262,6 +277,11 @@ export function estimate(build){
     ? {key:'sight-lens',name:sightLens.title,detail:sightLens.shortSummary,rxBadge:sightLens.rxBadge,amount:sightLens.totalCents,label:usd(sightLens.totalCents),category:'Optical lenses',owned:false,isLens:true,shippable:true}
     : null;
   if(lensRow)rows.push(lensRow);
+  const trainingPkg=build.training?trainingPackages[build.training]:null;
+  const trainingRow=trainingPkg
+    ? {key:'training',name:`${trainingPkg.name} training`,amount:trainingPkg.price,label:usd(trainingPkg.price),category:'Training',owned:false,isTraining:true,packageId:trainingPkg.id,shippable:false}
+    : null;
+  if(trainingRow)rows.push(trainingRow);
   const priced=rows.filter(r=>r.amount>0),later=rows.filter(r=>r.amount===null);
   const total=priced.reduce((sum,r)=>sum+r.amount,0);
   const recurringRow=priced.find(r=>r.recurring)||null;
@@ -275,6 +295,7 @@ export function estimate(build){
   if(ids.includes('sound')&&!ids.includes('terminal'))notes.push('Sound Pocket includes the screenless dual-mount puck (magnetic lapel clip + pendant loop), hardware mute slider, offline microSD slot, and USB-C charging.');
   if(selectedBrains.length===1&&selectedBrains[0]==='smol'&&!ids.includes('terminal')&&!recurringRow)notes.push('Local Trellis needs a compatible host. Add Steadwell Access ($6.99/mo) or pair with TH-01 or a VITA / Foundry brain.');
   if(ids.includes('pocket'))notes.push('Confirm a translation model is installed on your VITA before ordering Pocket.');
+  if(trainingPkg)notes.push(`${trainingPkg.name} training seats are limited and confirmed first come, first served when checkout completes. Complete your program to earn the ${TRAINING_BADGE_NAME}.`);
   return {ids,brains:selectedBrains,visible,rows,priced,later,total,oneTimeTotal,shippableTotal,recurringCents,recurringInterval:recurringRow?.interval||null,recurringPlan:recurringRow?plan:null,notes,sightLens,lensRow};
 }
 export const SHIPPING_THRESHOLD_CENTS = 29900;

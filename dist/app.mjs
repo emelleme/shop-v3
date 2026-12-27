@@ -1,7 +1,8 @@
 import {robotBuilders} from './robotics.mjs';
 import {initTraining} from './training.mjs';
-import {products as P,interfaces,brains as ALL_BRAINS,extras,purposes,usd,seed,restore,getBrains,changeInterface,estimate,support,required,preset,calculateShipping,SHIPPING_THRESHOLD_CENTS,FLAT_SHIPPING_CENTS,sightLensQuote,ACCESS_PLANS,accessPlanInfo} from './model.mjs';
+import {products as P,interfaces,brains as ALL_BRAINS,extras,purposes,usd,seed,restore,getBrains,changeInterface,estimate,support,required,preset,calculateShipping,SHIPPING_THRESHOLD_CENTS,FLAT_SHIPPING_CENTS,sightLensQuote,ACCESS_PLANS,accessPlanInfo,trainingPackages as TP,TRAINING_BADGE_NAME} from './model.mjs';
 import {createSightLensWizard} from './lens-wizard.mjs';
+import {resolveProductLink,buildDeepLinkState,productPath} from './product-links.mjs';
 import {HeartBadgeShopClient,formatHeartCode,renderHeartBadgeConnectMarkup} from './heartbadge-client.mjs';
 import {icon} from './icons.mjs';
 import {commissionLabels,referralLinks} from './ambassador/model.mjs';
@@ -55,7 +56,8 @@ const hbClient=new HeartBadgeShopClient({label:'Steadwell Shop'});
 let catalogState={
   configured:null,
   stripeMode:null,
-  shipping:{thresholdCents:SHIPPING_THRESHOLD_CENTS,flatRateCents:FLAT_SHIPPING_CENTS,label:'$49 flat US shipping on orders over $299'}
+  shipping:{thresholdCents:SHIPPING_THRESHOLD_CENTS,flatRateCents:FLAT_SHIPPING_CENTS,label:'$49 flat US shipping on orders over $299'},
+  training:null
 };
 try{
   const stored=JSON.parse(localStorage.getItem(storageKey));
@@ -89,6 +91,9 @@ function art(k){
   }
   if(k==='access'){
     return `<span aria-hidden="true" class="art art-access"><span class="shape">${icon('cloud',58)}</span></span>`;
+  }
+  if(k==='training'){
+    return `<span aria-hidden="true" class="art art-training"><span class="shape">${icon('academy',54)}</span></span>`;
   }
   return `<span aria-hidden="true" class="art art-${k}"><span class="shape">${k==='smol'?icon('chip',60):k==='creator'?icon('wave',60):k==='mic'?icon('mic',60):''}</span></span>`;
 }
@@ -125,6 +130,43 @@ function promoBox(k,triggerLabel='Have a coupon code?'){
     <button type="submit" class="promo-apply" ${busy?'disabled':''}>${busy?'Checking…':'Apply'}</button>
     ${btn('promo-close',k,'Cancel','promo-cancel','type="button"')}
   </form>${promoError[k]?`<div class="promo-err" role="alert">${esc(promoError[k])}</div>`:''}</div>`;
+}
+function trainingAvail(id){
+  return catalogState.training?.packages?.find(p=>p.id===id)||null;
+}
+function trainingIsSoldOut(id){
+  const a=trainingAvail(id);
+  return Boolean(a&&(a.soldOut||a.seatsRemaining<=0));
+}
+function trainingSeatText(id){
+  const a=trainingAvail(id);
+  if(!a||typeof a.seatsRemaining!=='number')return 'Limited seats · first come, first served';
+  if(a.soldOut||a.seatsRemaining<=0)return 'Sold out · cohort full';
+  return `${a.seatsRemaining} of ${a.seatsTotal} seat${a.seatsTotal===1?'':'s'} left · first come, first served`;
+}
+function trainingPickerMarkup(){
+  const cards=Object.values(TP).map(p=>{
+    const on=build.training===p.id,sold=trainingIsSoldOut(p.id);
+    return `<button type="button" class="training-card${on?' is-selected':''}" data-act="training" data-value="${p.id}" ${pressed(on)} ${sold?'disabled':''}>
+      <span class="radio">${on?icon('check',14):''}</span>
+      <span class="training-card-body"><b>${esc(p.name)} <strong>${usd(p.price)}</strong></b><small>${esc(p.blurb)}</small><em class="${sold?'is-sold':''}">${esc(trainingSeatText(p.id))}</em></span></button>`;
+  }).join('');
+  return `<div class="training-option">
+    <div class="training-option-head"><span class="mini training-mini">${art('training')}</span><span><b>Steadwell Academy training</b><small>Optional add-on · choose one package with your order</small></span><span class="row-price">${build.training?usd(TP[build.training].price):'Optional'}</span></div>
+    <div class="training-packages" role="group" aria-label="Steadwell Academy training package">${cards}</div>
+    <p class="training-badge-note">${icon('heart',14)}<span>Complete your training to earn the ${esc(TRAINING_BADGE_NAME)}. Seats are limited and confirmed first come, first served at checkout.</span></p>
+  </div>`;
+}
+function trainingDetails(id){
+  const p=TP[id];
+  if(!p)return;
+  modal(`Steadwell Academy · ${esc(p.name)}`,`<div class="spec-art">${art('training')}</div>
+    <p>${esc(p.blurb)}</p>
+    <ul class="training-detail-list">${p.includes.map(i=>`<li>${esc(i)}</li>`).join('')}</ul>
+    ${noteBox(trainingSeatText(id))}
+    ${noteBox(`Upon completion you are awarded the ${esc(TRAINING_BADGE_NAME)} — a verifiable Steadwell credential with a SHA-256 receipt.`)}
+    <p class="smallrow">Training is an optional add-on to any Steadwell or Robotics purchase — one package per order.</p>
+    ${btn('close','','Done','primary wide')}`);
 }
 function updateBuild(next,key,mode='part'){
   if(JSON.stringify(next)!==JSON.stringify(build))resetSponsor();
@@ -338,10 +380,10 @@ function addOns(){
       ${chosen?promoBox(k,'+ Coupon code'):''}
       ${chosen&&k==='pocket'?noteBox('Your VITA needs an installed translation model.'):''}
       </div>`;
-  }).join('')}</div>`;
+  }).join('')}</div>${trainingPickerMarkup()}`;
 }
 function buildPage(){
-  const {rows,lensRow,recurringPlan,brains:selectedBrains}=estimate(build),n=build.extras.length;
+  const {rows,lensRow,recurringPlan,brains:selectedBrains}=estimate(build),n=build.extras.length+(build.training?1:0);
   const rowNet=r=>r.amount>0&&promos[r.key]?promos[r.key].finalPriceCents:(r.amount||0);
   const rowLabel=r=>r.amount>0&&promos[r.key]?usd(promos[r.key].finalPriceCents):r.label;
   const extraRows=rows.filter(r=>r.category!=='Interface'&&r.category!=='Brain'&&r.category!=='Private cloud'&&!r.isLens&&!r.isAccessAddOn);
@@ -394,6 +436,10 @@ const rowMarkup=(r,edit=false,withPromo=false)=>{
   const amt=p?`<span class="amt amt-wrap"><s class="amt-old">${r.label}</s><span class="amt-new">${usd(p.finalPriceCents)}</span></span>`:`<span class="amt">${r.label}</span>`;
   if(r.isLens){
     const inner=`<div class="order-row">${btn('lens-open','',`<span class="mini">${art('sight-lens')}</span><span><small>${r.category}${r.rxBadge?' · '+esc(r.rxBadge):''}</small><b>${esc(r.name)}</b><small class="lens-row-sub">${esc(r.detail)}</small></span>`,'row-info',`aria-label="Edit custom Sight lenses"`)}${amt}${edit?btn('lens-open','','Edit','textlink'):''}</div>`;
+    return withPromo?`<div class="order-item">${inner}</div>`:inner;
+  }
+  if(r.isTraining){
+    const inner=`<div class="order-row">${btn('training-info',r.packageId,`<span class="mini">${art('training')}</span><span><small>${r.category} · Steadwell Academy</small><b>${esc(r.name)}</b><small class="lens-row-sub">Complete your session to earn the ${esc(TRAINING_BADGE_NAME)}</small></span>`,'row-info',`aria-label="${esc(r.name)} details"`)}${amt}${edit?btn('edit','training','Edit','textlink'):''}</div>`;
     return withPromo?`<div class="order-item">${inner}</div>`:inner;
   }
   if(r.recurring){
@@ -530,7 +576,8 @@ function specs(k){
     ${galleryHtml}
     <dl class="spec-list">${p.specs.map(([a,b])=>`<div><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl>
     <p class="smallrow">Final appearance and delivery timing may vary.</p>
-    ${btn('close','','Done','primary wide')}`);
+    ${btn('close','','Done','primary wide')}
+    ${btn('copy-product',k,icon('copy',16)+' Copy product link','secondary wide')}`);
   $('#dialog').classList.add('spec-dialog');
 }
 function about(){
@@ -548,6 +595,7 @@ function about(){
       <a class="about-ext" href="/start/">Become a Steadwell Ambassador →</a>
       <a class="about-ext" href="/ambassador/">Ambassador Dashboard →</a>
       <button class="about-ext" data-robot="training">Explore Steadwell Academy training ${icon('arrow',14)}</button>
+      <a class="about-ext" href="/products/">All product links →</a>
       <a class="about-ext" href="https://steadwell.solutions" target="_blank" rel="noopener">Visit steadwell.solutions ${icon('ext',14)}</a>
     </div>`);
   $('#dialog').classList.add('spec-dialog');
@@ -704,6 +752,11 @@ function renderMemberOrderCard(o){
   const robotHtml=o.roboticsSummary
     ? `<div class="hb-ord-banner is-robot">${icon('bot',15)}<span><b>${esc((o.roboticsSummary.modelId||'RP1').toUpperCase())}</b> · ${esc(o.roboticsSummary.paint||'')} / ${esc(o.roboticsSummary.trim||'')} · ${esc(o.roboticsSummary.head||'')} head${o.roboticsSummary.balanceDueCents>0?` · Balance due ${usd(o.roboticsSummary.balanceDueCents)}`:''}</span></div>`
     : '';
+  const trainingHtml=o.trainingSummary
+    ? (o.trainingSummary.status==='completed'&&o.trainingSummary.badge
+        ? `<div class="hb-ord-banner is-training"><b>${icon('heart',15)} ${esc(o.trainingSummary.badge.name)} earned</b><span>${esc(o.trainingSummary.name)} training complete · <code>${esc(o.trainingSummary.badge.credentialId)}</code>${o.trainingSummary.badge.badgeHash?` · <code>${esc(String(o.trainingSummary.badge.badgeHash).replace('sha256:','').slice(0,10))}</code>`:''}</span></div>`
+        : `<div class="hb-ord-banner is-training">${icon('academy',15)}<span><b>Steadwell Academy:</b> ${esc(o.trainingSummary.name)} training · ${o.trainingSummary.status==='enrolled'?'seat confirmed — complete your session to earn the Steadwell Heart Badge':'seat reserved until payment completes'}</span></div>`)
+    : '';
   const loopTag=loop.hasOpenLoop
     ? `<span class="hb-ord-pill ${loop.awaiting==='member'?'is-loop-you':'is-loop-us'}">${loop.awaiting==='member'?'Action needed':'Awaiting Steadwell'}</span>`
     : (loop.status==='resolved'?`<span class="hb-ord-pill is-paid">Resolved</span>`:'');
@@ -795,7 +848,7 @@ function renderMemberOrderCard(o){
   const overviewPane=`<div class="hb-pane">
     <ul class="hb-ord-items">${(o.items||[]).map(i=>`<li><span>${esc(i.name)}${i.quantity>1?' × '+i.quantity:''}</span><b>${usd((i.finalUnitAmountCents??i.unitAmountCents??0)*(i.quantity||1))}</b></li>`).join('')}</ul>
     <div class="hb-ord-total"><span>Total (${o.shippingCents?usd(o.shippingCents)+' shipping':'Free shipping'})</span><strong>${usd(o.totalCents)}</strong></div>
-    ${addrLine}${trackHtml}${lensHtml}${accessHtml}${robotHtml}
+    ${addrLine}${trackHtml}${lensHtml}${accessHtml}${robotHtml}${trainingHtml}
     ${o.editable&&!cancelTag?`<div class="hb-ord-foot-actions"><button type="button" class="hb-link-btn is-danger" data-hb="request-cancel" data-id="${esc(o.id)}">Request hold / cancellation</button></div>`:''}
   </div>`;
 
@@ -1038,11 +1091,14 @@ async function startCheckout(){
     });
     const data=await res.json().catch(()=>({}));
     if(!res.ok||!data.url){
-      throw new Error(data.error||'Checkout is unavailable right now. Please try again.');
+      const err=new Error(data.error||'Checkout is unavailable right now. Please try again.');
+      err.code=data.code||null;
+      throw err;
     }
     window.location.assign(data.url);
   }catch(err){
     checkingOut=false;totals();
+    if(err.code==='training_sold_out')loadCatalogState();
     toast(err.message||'Could not start checkout.');
   }
 }
@@ -1054,11 +1110,19 @@ async function loadCatalogState(){
     catalogState={
       configured:Boolean(data.checkoutConfigured),
       stripeMode:data.stripeMode||null,
-      shipping:data.shipping||{thresholdCents:SHIPPING_THRESHOLD_CENTS,flatRateCents:FLAT_SHIPPING_CENTS,label:'$49 flat US shipping on orders over $299'}
+      shipping:data.shipping||{thresholdCents:SHIPPING_THRESHOLD_CENTS,flatRateCents:FLAT_SHIPPING_CENTS,label:'$49 flat US shipping on orders over $299'},
+      training:data.training||null
     };
-    if(step===2)render();
+    trainingUI?.refreshAvailability?.(data.training);
+    if(step===2||(step===0&&section===2))render();
     robots?.refresh?.();
   }catch{}
+}
+function trainingReceiptStatus(t){
+  if(t.status==='completed'&&t.badge)return `— complete! ${esc(t.badge.name)} earned (${esc(t.badge.credentialId)}).`;
+  if(t.status==='enrolled')return `— seat confirmed with your order. Complete your session to earn the ${esc(TRAINING_BADGE_NAME)}.`;
+  if(t.status==='held')return '— seat reserved; it confirms as soon as payment settles.';
+  return '— seat released.';
 }
 function showOrderReceipt(order){
   const labels={paid:'Order confirmed',pending:'Payment processing',payment_failed:'Payment failed',expired:'Checkout expired',refunded:'Refunded'};
@@ -1076,6 +1140,7 @@ function showOrderReceipt(order){
     <div class="twocol sum-line"><b>Total</b><strong>${usd(order.totalCents)}</strong></div>
     ${order.accessSummary?`<div class="lw-concierge lw-receipt-note">${icon('cloud',18)}<span><b>Steadwell Access Private Cloud Active:</b> ${esc(order.accessSummary.label)}. Manage or cancel your subscription anytime via Stripe billing.</span></div>`:''}
     ${order.sightLensSummary?`<div class="lw-concierge lw-receipt-note">${icon('glasses',18)}<span><b>Custom Halo lenses queued:</b> ${esc(order.sightLensSummary.summary)} (${esc(order.sightLensSummary.rxBadge)}). Steadwell’s autonomous optical agent handles lens ordering &amp; installation so your Sight arrives ready to wear in one package.</span></div>`:''}
+    ${order.trainingSummary?`<div class="lw-concierge lw-receipt-note">${icon('academy',18)}<span><b>Steadwell Academy training:</b> ${esc(order.trainingSummary.name)} ${trainingReceiptStatus(order.trainingSummary)}</span></div>`:''}
     ${order.laterItems?.length?`<p class="smallrow">Not included in this charge: ${order.laterItems.map(i=>esc(i.name)).join(', ')}.</p>`:''}
     ${btn('close','','Back to builder','primary wide')}`);
 }
@@ -1140,6 +1205,25 @@ function handle(act,v,b){
     case 'access-plan':updateBuild(restore({...build,accessPlan:v==='yearly'?'yearly':'monthly'}),part,view);break;
     case 'access-addon':updateBuild(restore({...build,accessAddOn:!build.accessAddOn}),part,view);break;
     case 'extra':toggleExtra(v);break;
+    case 'training':{
+      const pkg=TP[v];
+      if(!pkg)break;
+      if(trainingIsSoldOut(v)){toast(`${pkg.name} seats just sold out. Choose another package or check back soon.`);break;}
+      const on=build.training===v;
+      updateBuild(restore({...build,training:on?null:v}),part,view);
+      toast(on?'Training removed from your build.':`${pkg.name} training added — ${usd(pkg.price)}. Seats are confirmed first come, first served at checkout.`);
+      break;
+    }
+    case 'training-info':trainingDetails(v);break;
+    case 'copy-product':{
+      const link=resolveProductLink(v);
+      if(!link)break;
+      const url=location.origin+productPath(link);
+      const done=()=>toast(`Product link copied — ${url}`);
+      if(navigator.clipboard?.writeText)navigator.clipboard.writeText(url).then(done,()=>toast(url));
+      else toast(url);
+      break;
+    }
     case 'edition':build.edition=v;render();break;
     case 'owned':resetSponsor();build.owned=!build.owned;prunePromos(build);render();break;
     case 'clear-referral':incomingReferral=null;referralResolved=null;referralDraft='';referralError='';clearRefCookie();try{sessionStorage.removeItem('steadwell.referral');sessionStorage.removeItem('steadwell.referralSource');}catch{}render();robots?.refresh?.();break;
@@ -1383,8 +1467,36 @@ const lensWizard=createSightLensWizard({
   toast,
 });
 $$('[data-icon]').forEach(el=>el.outerHTML=icon(el.dataset.icon));
-initTraining(toast);
+function addTrainingFromTab(id){
+  const pkg=TP[id];
+  if(!pkg)return;
+  if(trainingIsSoldOut(id)){toast(`${pkg.name} seats just sold out. Choose another package or check back soon.`);return;}
+  if(!$('#trainingApp').hidden)robots.showSystems();
+  updateBuild(restore({...build,training:id}),build.main,'setup');
+  go(0);openGroup(2);
+  toast(`${pkg.name} training added — ${usd(pkg.price)}. Seats are confirmed first come, first served at checkout.`);
+}
+const trainingUI=initTraining(toast,{addTraining:addTrainingFromTab});
 render(true);
+function applyProductDeepLink(){
+  let url;
+  try{url=new URL(location.href);}catch{return;}
+  const raw=url.searchParams.get('product');
+  if(!raw||url.searchParams.has('checkout'))return;
+  const link=resolveProductLink(raw);
+  if(!link){toast(`That product link wasn’t recognized. See all products at ${location.origin}/products/.`);return;}
+  if(raw.trim().toLowerCase()!==link.slug){
+    url.searchParams.set('product',link.slug);
+    history.replaceState(null,'',url.pathname+url.search+url.hash);
+  }
+  if(link.kind==='training'){robots.openTraining(link.key);return;}
+  if(link.kind==='robotics'){robots.openProduct(link.key);return;}
+  const state=buildDeepLinkState(build,link);
+  if(!state)return;
+  robots.showSystems();
+  build=state.build;focusBrain=state.focusBrain;highlight=null;
+  go(0);openGroup(state.group);
+}
 
 const referralBridge={
   get:()=>({code:incomingReferral,source:referralSource,resolved:referralResolved}),
@@ -1423,3 +1535,4 @@ hbClient.init().then((snap)=>{
 });
 loadCatalogState();
 checkCheckoutReturn();
+applyProductDeepLink();

@@ -35,6 +35,8 @@ import { onRequestGet as handleAdminOrders } from './functions/api/admin/orders.
 import { onRequestPatch as handleAdminOrderPatch } from './functions/api/admin/orders/[id].js';
 import { handleAdminOrderMessagesPost } from './functions/api/admin/orders/[id]/messages.js';
 import { onRequestGet as handleAdminMessages } from './functions/api/admin/messages.js';
+import { onRequestGet as handleCatalogGet } from './functions/api/catalog.js';
+import { handleOrderTrainingComplete } from './functions/api/admin/orders/[id]/training.js';
 
 function createMockDb() {
   const orders = new Map();
@@ -59,6 +61,16 @@ function createMockDb() {
       expires_at: null,
     }],
   ]);
+
+  const trainingPackages = new Map([
+    ['workshop', { id: 'workshop', name: 'Workshop', price_cents: 50000, seats_total: 24, active: 1 }],
+    ['studio', { id: 'studio', name: 'Studio', price_cents: 100000, seats_total: 6, active: 1 }],
+  ]);
+  const trainingEnrollments = new Map(); // order_id -> enrollment row
+  const trainingClaimed = (packageId) =>
+    [...trainingEnrollments.values()].filter(
+      (e) => e.package_id === packageId && ['held', 'enrolled', 'completed'].includes(e.status)
+    ).length;
 
   function matchOrder(query, params) {
     if (query.includes('WHERE stripe_session_id = ? OR id = ?')) {
@@ -103,6 +115,8 @@ function createMockDb() {
     orderEvents,
     orderMessages,
     promoCodes,
+    trainingPackages,
+    trainingEnrollments,
     prepare(sql) {
       const normalized = sql.replace(/\s+/g, ' ').trim();
       return {
@@ -128,6 +142,17 @@ function createMockDb() {
             const [oid] = this.params;
             const list = orderMessages.filter((m) => m.order_id === oid);
             return list.length ? { content_hash: list[list.length - 1].content_hash } : null;
+          }
+          if (normalized.includes('FROM training_packages WHERE id = ? LIMIT 1')) {
+            const pkg = trainingPackages.get(this.params[0]);
+            return pkg ? { ...pkg } : null;
+          }
+          if (normalized.includes('SELECT COUNT(*) AS n FROM training_enrollments WHERE package_id = ?')) {
+            return { n: trainingClaimed(this.params[0]) };
+          }
+          if (normalized.includes('FROM training_enrollments WHERE order_id = ? LIMIT 1')) {
+            const row = trainingEnrollments.get(this.params[0]);
+            return row ? { ...row } : null;
           }
           if (normalized.includes('FROM orders')) {
             return matchOrder(normalized, this.params);
@@ -174,6 +199,9 @@ function createMockDb() {
           }
           if (normalized.includes('FROM webhook_events ORDER BY processed_at DESC')) {
             return { results: [...webhookEvents.values()].slice(0, 10) };
+          }
+          if (normalized.includes('FROM training_packages ORDER BY')) {
+            return { results: [...trainingPackages.values()].map((p) => ({ ...p })) };
           }
           if (normalized.includes('FROM orders') && !normalized.includes('WHERE heartbadge_member_ref')) {
             return { results: [...orders.values()].map((r) => ({ ...r })) };
@@ -353,6 +381,61 @@ function createMockDb() {
             const [id, order_id, actor, event_type, summary, data_json] = this.params;
             orderEvents.push({ id, order_id, actor, event_type, summary, data_json });
             return { success: true };
+          }
+          if (normalized.startsWith('INSERT INTO training_enrollments')) {
+            const [id, orderId, packageId, packageName, priceCents, memberRef, handle, , seatPackageId] = this.params;
+            const pkg = trainingPackages.get(seatPackageId);
+            if (!pkg || !pkg.active) return { success: true, meta: { changes: 0 } };
+            if (trainingClaimed(packageId) >= pkg.seats_total) return { success: true, meta: { changes: 0 } };
+            trainingEnrollments.set(orderId, {
+              id,
+              order_id: orderId,
+              package_id: packageId,
+              package_name: packageName,
+              price_cents: priceCents,
+              status: 'held',
+              member_ref: memberRef || null,
+              handle: handle || null,
+              credential_id: null,
+              badge_hash: null,
+              completed_at: null,
+              badge_issued_at: null,
+              completed_by: null,
+              created_at: '2026-12-25T10:00:00Z',
+            });
+            return { success: true, meta: { changes: 1 } };
+          }
+          if (normalized.startsWith("UPDATE training_enrollments SET status = 'enrolled'")) {
+            const [orderId] = this.params;
+            const row = trainingEnrollments.get(orderId);
+            if (row && row.status === 'held') {
+              row.status = 'enrolled';
+              return { success: true, meta: { changes: 1 } };
+            }
+            return { success: true, meta: { changes: 0 } };
+          }
+          if (normalized.startsWith("UPDATE training_enrollments SET status = 'completed'")) {
+            const [completedAt, badgeIssuedAt, credentialId, badgeHash, actor, orderId] = this.params;
+            const row = trainingEnrollments.get(orderId);
+            if (row && row.status === 'enrolled') {
+              row.status = 'completed';
+              row.completed_at = completedAt;
+              row.badge_issued_at = badgeIssuedAt;
+              row.credential_id = credentialId;
+              row.badge_hash = badgeHash;
+              row.completed_by = actor;
+              return { success: true, meta: { changes: 1 } };
+            }
+            return { success: true, meta: { changes: 0 } };
+          }
+          if (normalized.startsWith('UPDATE training_enrollments SET status = ?')) {
+            const [next, orderId] = this.params;
+            const row = trainingEnrollments.get(orderId);
+            if (row && ['held', 'enrolled'].includes(row.status)) {
+              row.status = next;
+              return { success: true, meta: { changes: 1 } };
+            }
+            return { success: true, meta: { changes: 0 } };
           }
           if (normalized.startsWith('INSERT OR IGNORE INTO webhook_events')) {
             const [id, event_type, stripe_mode, order_id, payload_json] = this.params;
@@ -1790,6 +1873,236 @@ test('Light address verification validates format + US ZIP/city/state without se
   assert.equal(mismatchJson.suggested.city, 'Orleans');
   assert.equal(mismatchJson.suggested.state, 'MA');
 });
+
+test('Steadwell Academy training reserves limited first-come seats, releases them, and awards the Steadwell Heart Badge on completion', async () => {
+  const db = createMockDb();
+  db.trainingPackages.set('studio', { id: 'studio', name: 'Studio', price_cents: 100000, seats_total: 1, active: 1 });
+  const env = {
+    DB: db,
+    STRIPE_SECRET_KEY: 'sk_live_fake_for_unit_test',
+    STRIPE_WEBHOOK_SECRET: 'whsec_training_123',
+    HEARTBADGE_RP_KEY: 'rp_live_mock_key',
+    HEARTBADGE_SESSION_SECRET: 'test-session-secret-hb-shop-v3',
+    ADMIN_API_TOKEN: 'test-admin-token',
+    ALLOWED_SHIPPING_COUNTRIES: 'US',
+    FLAT_SHIPPING_THRESHOLD_CENTS: '29900',
+    FLAT_SHIPPING_AMOUNT_CENTS: '4900',
+    SITE_URL: 'https://shop.steadwell.solutions',
+  };
+
+  // Server-side resolution: training is priced by the server, non-shippable, and taxed as training.
+  const resolved = resolveOrderFromBuild({ ...seed(), training: 'workshop' }, 'live');
+  assert.deepEqual(resolved.items.map((i) => i.key), ['terminal', 'training']);
+  assert.equal(resolved.items[1].unitAmountCents, 50000);
+  assert.equal(resolved.items[1].shippable, false);
+  assert.equal(resolved.items[1].taxCode, 'txcd_20060045');
+  assert.equal(resolved.training.priceCents, 50000);
+  assert.equal(resolved.subtotalCents, 99900);
+
+  // Robotics orders accept one training package too, charged with today's payment.
+  const robotResolved = resolveRoboticsOrderFromBuild({ id: 'rp1', training: 'workshop' }, 'deposit', 'live');
+  assert.deepEqual(robotResolved.items.map((i) => i.key), ['rp1', 'training']);
+  assert.equal(robotResolved.subtotalCents, 250000 + 50000);
+  assert.equal(robotResolved.balanceDueCents, robotResolved.configuredTotalCents - 250000);
+  assert.equal(robotResolved.training.id, 'workshop');
+
+  // Public catalog exposes live seat availability.
+  const catalog = await (await handleCatalogGet({ env })).json();
+  const studioCat = catalog.training.packages.find((p) => p.id === 'studio');
+  assert.equal(studioCat.seatsTotal, 1);
+  assert.equal(studioCat.seatsRemaining, 1);
+
+  // Pair Alice with HeartBadge so the enrollment and badge attach to her member account.
+  const hbFetch = async (url) => {
+    if (String(url).includes('/api/rp/heartcode/pair/poll')) {
+      return new Response(JSON.stringify({
+        ok: true,
+        state: 'redeemed',
+        session: {
+          sessionToken: 'hcs_live_alice_train',
+          memberRef: 'mr_alice1234567890abcdef12345678',
+          displayId: 'alice',
+          badgeTier: 'full',
+          founder: false,
+          expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+        },
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    return new Response(JSON.stringify({ ok: true, valid: true }), { status: 200 });
+  };
+  const pollRes = await handleHeartBadgeRequest({
+    request: new Request('https://shop.steadwell.solutions/api/heartbadge/pair/poll?claimId=c1&fingerprint=fp1&code=2345-6789'),
+    env,
+    subPath: 'pair/poll',
+    fetchImpl: hbFetch,
+  });
+  const aliceCookie = pollRes.headers.get('set-cookie').split(';')[0];
+
+  let sessionCounter = 0;
+  const stripeBodies = [];
+  const stripeFetch = async (url, init) => {
+    if (String(url).includes('/api/rp/heartcode/')) {
+      return new Response(JSON.stringify({ ok: true, found: false, valid: true }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    sessionCounter += 1;
+    stripeBodies.push(new URLSearchParams(init.body));
+    return new Response(
+      JSON.stringify({ id: `cs_live_train${sessionCounter}`, url: `https://checkout.stripe.com/pay/train${sessionCounter}` }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } }
+    );
+  };
+  const checkout = (build, cookie = aliceCookie) => handleCreateCheckout({
+    request: new Request('https://shop.steadwell.solutions/api/checkout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', origin: 'https://shop.steadwell.solutions', ...(cookie ? { Cookie: cookie } : {}) },
+      body: JSON.stringify({ build }),
+    }),
+    env,
+    fetchImpl: stripeFetch,
+    nowMs: Date.parse('2027-02-01T12:00:00-05:00'),
+  });
+
+  // 1) First buyer holds the only Studio seat.
+  const first = await checkout({ main: 'terminal', brain: 'smol', training: 'studio' });
+  assert.equal(first.status, 200);
+  const firstData = await first.json();
+  assert.equal(firstData.training.packageId, 'studio');
+  assert.equal(db.trainingEnrollments.get(firstData.orderId).status, 'held');
+  assert.equal(db.trainingEnrollments.get(firstData.orderId).member_ref, 'mr_alice1234567890abcdef12345678');
+  // Training goes to Stripe as a dynamic-priced, training-taxed line item.
+  const firstStripe = stripeBodies.at(-1);
+  assert.equal(firstStripe.get('line_items[1][price_data][unit_amount]'), '100000');
+  assert.equal(firstStripe.get('line_items[1][price_data][product_data][tax_code]'), 'txcd_20060045');
+  // $499 TH-01 + $1,000 Studio + $49 flat shipping (training is non-shippable; hardware crosses $299)
+  assert.equal(firstData.totalCents, 49900 + 100000 + 4900);
+  assert.ok(db.orderEvents.some((e) => e.event_type === 'training_seat_reserved'));
+
+  // 2) Second buyer is refused — first come, first served.
+  const second = await checkout({ main: 'terminal', brain: 'smol', training: 'studio' });
+  assert.equal(second.status, 409);
+  const secondData = await second.json();
+  assert.equal(secondData.code, 'training_sold_out');
+  assert.match(secondData.error, /sold out/i);
+
+  // 3) Expiring checkout 1 releases the seat back to inventory.
+  const now = 1798150000;
+  const expireEvent = JSON.stringify({
+    id: 'evt_train_expire_1',
+    type: 'checkout.session.expired',
+    livemode: true,
+    data: { object: { id: 'cs_live_train1', metadata: { order_id: firstData.orderId } } },
+  });
+  const expireSig = await computeStripeSignature(env.STRIPE_WEBHOOK_SECRET, String(now), expireEvent);
+  const expireRes = await handleStripeWebhook({
+    request: new Request('https://shop.steadwell.solutions/api/stripe/webhook', {
+      method: 'POST',
+      headers: { 'stripe-signature': `t=${now},v1=${expireSig}` },
+      body: expireEvent,
+    }),
+    env,
+    nowSeconds: now,
+  });
+  assert.equal(expireRes.status, 200);
+  assert.equal(db.trainingEnrollments.get(firstData.orderId).status, 'released');
+  assert.ok(db.orderEvents.some((e) => e.event_type === 'training_seat_released'));
+  const afterRelease = await (await handleCatalogGet({ env })).json();
+  assert.equal(afterRelease.training.packages.find((p) => p.id === 'studio').seatsRemaining, 1);
+
+  // 4) Seat is free again — the next buyer checks out and pays.
+  const third = await checkout({ main: 'terminal', brain: 'smol', training: 'studio' });
+  assert.equal(third.status, 200);
+  const thirdData = await third.json();
+  assert.equal(db.trainingEnrollments.get(thirdData.orderId).status, 'held');
+
+  const paidEvent = JSON.stringify({
+    id: 'evt_train_paid_1',
+    type: 'checkout.session.completed',
+    livemode: true,
+    data: {
+      object: {
+        id: 'cs_live_train3',
+        payment_intent: 'pi_train_3',
+        payment_status: 'paid',
+        amount_total: 154800,
+        total_details: { amount_shipping: 4900, amount_tax: 0 },
+        customer_details: { email: 'alice@example.com', name: 'Alice' },
+        collected_information: {
+          shipping_details: { name: 'Alice', address: { country: 'US', state: 'PA', city: 'King of Prussia', postal_code: '19406' } },
+        },
+        metadata: { order_id: thirdData.orderId },
+      },
+    },
+  });
+  const paidSig = await computeStripeSignature(env.STRIPE_WEBHOOK_SECRET, String(now), paidEvent);
+  const paidRes = await handleStripeWebhook({
+    request: new Request('https://shop.steadwell.solutions/api/stripe/webhook', {
+      method: 'POST',
+      headers: { 'stripe-signature': `t=${now},v1=${paidSig}` },
+      body: paidEvent,
+    }),
+    env,
+    nowSeconds: now,
+  });
+  assert.equal(paidRes.status, 200);
+  assert.equal(db.trainingEnrollments.get(thirdData.orderId).status, 'enrolled');
+  assert.ok(db.orderEvents.some((e) => e.event_type === 'training_enrolled'));
+
+  // 5) Admin marks the training complete → Steadwell Heart Badge issued with a SHA-256 receipt.
+  const completeRequest = () => new Request(`https://shop.steadwell.solutions/api/admin/orders/${thirdData.orderId}/training`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer test-admin-token' },
+    body: JSON.stringify({ action: 'complete' }),
+  });
+  const completeRes = await handleOrderTrainingComplete({ request: completeRequest(), env, orderId: thirdData.orderId });
+  assert.equal(completeRes.status, 200);
+  const completeData = await completeRes.json();
+  assert.equal(completeData.training.status, 'completed');
+  assert.equal(completeData.badge.name, 'Steadwell Heart Badge');
+  assert.match(completeData.badge.credentialId, /^SW-HB-[0-9A-F]{12}$/);
+  assert.match(completeData.badge.badgeHash, /^sha256:[0-9a-f]{64}$/);
+  assert.ok(db.orderEvents.some((e) => e.event_type === 'training_completed'));
+
+  // Repeating completion is idempotent and never reissues a different credential.
+  const repeatData = await (await handleOrderTrainingComplete({ request: completeRequest(), env, orderId: thirdData.orderId })).json();
+  assert.equal(repeatData.alreadyCompleted, true);
+  assert.equal(repeatData.badge.credentialId, completeData.badge.credentialId);
+
+  // 6) Alice sees her Steadwell Heart Badge in My Orders.
+  const memberRes = await handleListMemberOrders({
+    request: new Request('https://shop.steadwell.solutions/api/member/orders', { headers: { Cookie: aliceCookie } }),
+    env,
+    fetchImpl: async () => new Response(JSON.stringify({ ok: true, valid: true }), { status: 200 }),
+  });
+  assert.equal(memberRes.status, 200);
+  const memberData = await memberRes.json();
+  const trainedOrder = memberData.orders.find((o) => o.id === thirdData.orderId);
+  assert.equal(trainedOrder.trainingSummary.name, 'Studio');
+  assert.equal(trainedOrder.trainingSummary.status, 'completed');
+  assert.equal(trainedOrder.trainingSummary.badge.credentialId, completeData.badge.credentialId);
+  assert.equal(trainedOrder.trainingSummary.badge.name, 'Steadwell Heart Badge');
+
+  // 7) Completed trainings keep their seat and badge even after a full refund.
+  const refundEvent = JSON.stringify({
+    id: 'evt_train_refund_1',
+    type: 'charge.refunded',
+    livemode: true,
+    data: { object: { id: 'ch_train_3', payment_intent: 'pi_train_3', amount: 154800, amount_refunded: 154800, refunded: true } },
+  });
+  const refundSig = await computeStripeSignature(env.STRIPE_WEBHOOK_SECRET, String(now), refundEvent);
+  const refundRes = await handleStripeWebhook({
+    request: new Request('https://shop.steadwell.solutions/api/stripe/webhook', {
+      method: 'POST',
+      headers: { 'stripe-signature': `t=${now},v1=${refundSig}` },
+      body: refundEvent,
+    }),
+    env,
+    nowSeconds: now,
+  });
+  assert.equal(refundRes.status, 200);
+  assert.equal(db.trainingEnrollments.get(thirdData.orderId).status, 'completed');
+});
+
+
 
 test('Server order resolution supports builds with multiple selected brains', () => {
   const resolved = resolveOrderFromBuild(

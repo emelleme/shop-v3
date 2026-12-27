@@ -1,10 +1,12 @@
 import { DEFAULT_TAX_CODE, publicCatalogSnapshot, roboticsCatalogSnapshot } from '../_lib/catalog.mjs';
 import { parseAllowedCountries, resolveShippingPolicy, stripeModeFromKey } from '../_lib/stripe.mjs';
+import { defaultTrainingSnapshot, listTrainingAvailability } from '../_lib/training.mjs';
 
-export function onRequestGet({ env }) {
+export async function onRequestGet({ env }) {
   const stripeMode = stripeModeFromKey(env?.STRIPE_SECRET_KEY);
   const shipping = resolveShippingPolicy(env);
   const allowedShippingCountries = parseAllowedCountries(env);
+  const training = env?.DB ? await listTrainingAvailability(env.DB) : defaultTrainingSnapshot();
 
   return Response.json(
     {
@@ -23,6 +25,7 @@ export function onRequestGet({ env }) {
       stripeMode,
       products: publicCatalogSnapshot(),
       robotics: roboticsCatalogSnapshot(),
+      training,
     },
     {
       headers: {
@@ -32,7 +35,7 @@ export function onRequestGet({ env }) {
   );
 }
 
-export function onRequestHead(context) {
-  const res = onRequestGet(context);
+export async function onRequestHead(context) {
+  const res = await onRequestGet(context);
   return new Response(null, { status: res.status, headers: res.headers });
 }

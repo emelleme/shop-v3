@@ -2,6 +2,7 @@ import { adminHeaders, getAdminActor, requireAdmin } from '../../../_lib/admin.m
 import { readAmbassadorSale, serializeSale } from '../../../_lib/ambassadors.mjs';
 import { FULFILLMENT_STATUSES, logOrderEvent, sanitizeTrackingUrl } from '../../../_lib/crm.mjs';
 import { sendSteadwellEmail } from '../../../_lib/email-templates.mjs';
+import { getTrainingEnrollmentForOrder } from '../../../_lib/training.mjs';
 import {
   buildShippingLabelPayload,
   formatShippingAddressLines,
@@ -49,10 +50,11 @@ export async function onRequestGet({ request, env, params }) {
   const shippingLabel = buildShippingLabelPayload({ ...row, items }, shippingAddress);
   const rawSale = await readAmbassadorSale(env.DB, row.id).catch(() => null);
   const ambassadorSale = rawSale ? serializeSale(rawSale, Date.now(), true) : null;
+  const training = await getTrainingEnrollmentForOrder(env.DB, row.id);
 
   return Response.json(
     {
-      order: { ...row, items, laterItems, shippingAddress, build, shippingEditable, shippingCheck, shippingLabel },
+      order: { ...row, items, laterItems, shippingAddress, build, shippingEditable, shippingCheck, shippingLabel, training },
       events: eventsRes.results || [],
       messages,
       openLoop,

@@ -4,6 +4,8 @@ import {
  labels,rp1Labels,isRp1,configuredDof,FLEET_TIERS,DEPOSIT_PER_UNIT_USD,
  poses,quote,money,traits,phrases,tasks
 } from './robot-model.mjs';
+import {trainingPackages as TP,TRAINING_BADGE_NAME} from './model.mjs';
+import {resolveProductLink,productPath} from './product-links.mjs';
 
 const $=s=>document.querySelector(s),$$=s=>Array.from(document.querySelectorAll(s));
 const rb=(a,k,t,cls='',attrs='')=>`<button type="button" data-robot="${a}" data-key="${k}" class="${cls}" ${attrs}>${t}</button>`;
@@ -160,6 +162,30 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
    return Math.min(q.total,Math.max(0,d));
  }
 
+ // Steadwell Academy training add-on helpers (limited first-come-first-served seats).
+ function trainingAvail(id){
+   return getCatalogState?.()?.training?.packages?.find(p=>p.id===id)||null;
+ }
+ function trainingSoldOut(id){
+   const a=trainingAvail(id);
+   return Boolean(a&&(a.soldOut||a.seatsRemaining<=0));
+ }
+ function trainingSeatText(id){
+   const a=trainingAvail(id);
+   if(!a||typeof a.seatsRemaining!=='number')return 'Limited seats · first come, first served';
+   if(a.soldOut||a.seatsRemaining<=0)return 'Sold out · cohort full';
+   return `${a.seatsRemaining} of ${a.seatsTotal} seats left · first come, first served`;
+ }
+ function trainingPanel(r){
+   const cards=Object.values(TP).map(p=>{
+     const on=r.training===p.id,sold=trainingSoldOut(p.id);
+     return rb('r-training',p.id,`<span class="radio">${on?icon('check',14):''}</span><span class="training-card-body"><b>${esc(p.name)} <strong>${money(p.price/100)}</strong></b><small>${esc(p.blurb)}</small><em class="${sold?'is-sold':''}">${esc(trainingSeatText(p.id))}</em></span>`,'training-card',`${pressed(on)} ${sold?'disabled':''}`);
+   }).join('');
+   return `<p class="smallrow fleet-lede">Optional add-on with any Roboto 01 order — choose one Steadwell Academy package. Complete your training to earn the ${esc(TRAINING_BADGE_NAME)}.</p>
+     <div class="training-packages" role="group" aria-label="Steadwell Academy training package">${cards}</div>
+     <p class="training-badge-note">${icon('heart',14)}<span>Seats are limited and confirmed first come, first served at checkout. One package per order.</span></p>`;
+ }
+
  function membership(){
   if(openHeartBadge)return;
   $('#connect-label').textContent=member?'Connected':'Connect';
@@ -312,10 +338,12 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
   const hwUpgrades=hwKeys.filter(k=>option(r,k)[2]>0).length;
   const swUpgrades=['stack','brain'].filter(k=>option(r,k)[2]>0).length;
   const fleetTag=r.qty>1?`×${r.qty} · −${q.tierPercent}%`:swUpgrades?`+${swUpgrades}`:'';
+  const trainingTag=r.training?`<span class="rp-tab-pill">${esc(TP[r.training].name)}</span>`:'';
   const tabs=[
    ['style','Style',`<span class="dual-dot sm" style="--c1:${palette[r.paint]};--c2:${palette[r.trim]}"></span>`],
    ['hardware','Hardware',hwUpgrades?`<span class="rp-tab-pill">${hwUpgrades}</span>`:''],
-   ['fleet','Compute & Fleet',fleetTag?`<span class="rp-tab-pill">${fleetTag}</span>`:'']
+   ['fleet','Compute & Fleet',fleetTag?`<span class="rp-tab-pill">${fleetTag}</span>`:''],
+   ['training','Training',trainingTag]
   ];
   const tabBar=`<div class="rp-cfg-tabs" role="tablist" aria-label="Customization categories">${tabs.map(([id,lbl,meta])=>rb('cfg-tab',id,`${esc(lbl)}${meta}`,'rp-cfg-tab',`role="tab" aria-selected="${cfgTab===id}"`)).join('')}</div>`;
   let body='';
@@ -323,6 +351,16 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
    body=`<div class="rp-tab-panel" role="tabpanel" aria-label="Style and pose">${finishPanel(r,esc)}</div>`;
   }else if(cfgTab==='hardware'){
    body=`<div class="rp-tab-panel" role="tabpanel" aria-label="Hardware options">${hwKeys.map(k=>rp1SectionBlock(r,k,rp1Labels[k])).join('')}</div>`;
+  }else if(cfgTab==='training'){
+   body=`<div class="rp-tab-panel" role="tabpanel" aria-label="Steadwell Academy training">
+     <section class="rp-sec" id="r-training">
+       <div class="rp-sec-head">
+         <span class="rp-sec-title">${icon('academy',17)}<b>Steadwell Academy training</b></span>
+         <span class="rp-sec-badge${r.training?' is-paid':''}">${r.training?esc(TP[r.training].name):'Optional'}</span>
+       </div>
+       <div class="rp-sec-body">${trainingPanel(r)}</div>
+     </section>
+   </div>`;
   }else{
    body=`<div class="rp-tab-panel" role="tabpanel" aria-label="Compute, software and fleet">
      ${rp1SectionBlock(r,'stack',rp1Labels.stack)}
@@ -385,6 +423,7 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
   if(rp){
    return top+model+rp1Configurator(r)+`<div class="robot-note">
      <div class="twocol">${rb('export','',icon('cube',16)+'Export configured 3D (.glb)','textlink')}
+     ${rb('copy-product',r.id,icon('link',15)+'Copy product link','import-link')}
      ${rb('download-brief','','Download spec brief (.txt)','import-link')}</div>
      <p class="smallrow">100% open-source mechanical STEP/CAD, schematics &amp; Party OS included. Custom shell colors &amp; heads are fabricated and bench-calibrated to order.</p>
    </div>`;
@@ -447,7 +486,10 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
   const q=quote(r),m=lookup(r.id),dof=configuredDof(r);
   const catState=getCatalogState?getCatalogState():{};
   const promoDollars=effectivePromoDiscountDollars(q);
-  const netTurnkey=Math.max(0,q.total-promoDollars);
+  const tSel=r.training?TP[r.training]:null;
+  const trainingCost=tSel?tSel.price/100:0;
+  const netTurnkey=Math.max(0,q.total-promoDollars)+trainingCost;
+  const todayDeposit=q.depositTotal+trainingCost;
   const tagTxt=catState.stripeMode==='test'?'Stripe Test Mode':'Turnkey US Sale';
   const balanceAfterDeposit=Math.max(0,q.total-q.depositTotal);
 
@@ -465,6 +507,7 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
      </div>
      <div class="rp-manifest-actions">
        ${rb('export','',icon('cube',15)+'Download 3D (.glb)','textlink')}
+       ${rb('copy-product',r.id,icon('link',15)+'Copy product link','textlink')}
        ${rb('download-brief','',icon('copy',15)+'Download BOM brief','textlink')}
      </div>
    </div>
@@ -472,7 +515,8 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
    <div class="estimate rp-estimate">
      ${q.lines.map(([label,value,amount])=>`<div class="${amount<0?'discount-line':''}"><span>${label}</span><b>${esc(value)}</b><strong>${amount===0?'Included':money(amount)}</strong></div>`).join('')}
      ${promoDollars>0?`<div class="discount-line"><span>Promo</span><b>${esc(rPromo.code)}</b><strong>−${money(promoDollars)}</strong></div>`:''}
-     <div class="total-line"><span>Turnkey total</span><b>US customs, crated freight &amp; 48-hr burn-in included</b><strong>${money(netTurnkey)}</strong></div>
+     ${tSel?`<div><span>Steadwell Academy training</span><b>${esc(tSel.name)} · ${esc(trainingSeatText(tSel.id))}</b><strong>${money(trainingCost)}</strong></div>`:''}
+     <div class="total-line"><span>${tSel?'Order total':'Turnkey total'}</span><b>${tSel?'Hardware turnkey + Steadwell Academy training':'US customs, crated freight &amp; 48-hr burn-in included'}</b><strong>${money(netTurnkey)}</strong></div>
    </div>
    ${rp1PromoMarkup(r)}
    ${rp1ReferralMarkup()}
@@ -492,11 +536,11 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
    <h3>Choose how to order</h3>
    <div class="pay-cards" role="group" aria-label="Payment plan">
      ${rb('pay-plan','deposit',`<span class="radio">${paymentPlan==='deposit'?icon('check',14):''}</span>
-       <div><div class="twocol"><b>Reserve Q1 2027 Build Slot</b><strong class="plan-amt">${money(q.depositTotal)} today</strong></div>
-       <small>${money(DEPOSIT_PER_UNIT_USD)}/unit refundable deposit via Stripe Checkout · Credited 100% toward ${money(q.total)} turnkey total (${money(balanceAfterDeposit)} balance due before US dispatch).</small></div>`,'pay-card',pressed(paymentPlan==='deposit'))}
+       <div><div class="twocol"><b>Reserve Q1 2027 Build Slot</b><strong class="plan-amt">${money(todayDeposit)} today</strong></div>
+       <small>${money(DEPOSIT_PER_UNIT_USD)}/unit refundable deposit${trainingCost?` + ${money(trainingCost)} ${esc(tSel.name)} training charged today`:''} via Stripe Checkout · Credited 100% toward ${money(q.total)} turnkey total (${money(balanceAfterDeposit)} balance due before US dispatch).</small></div>`,'pay-card',pressed(paymentPlan==='deposit'))}
      ${rb('pay-plan','full',`<span class="radio">${paymentPlan==='full'?icon('check',14):''}</span>
        <div><div class="twocol"><b>Pay Full Turnkey Total</b><strong class="plan-amt">${money(netTurnkey)}</strong></div>
-       <small>Complete payment now via Stripe Checkout · Priority Q1 2027 build queue &amp; consolidated crated US delivery included.</small></div>`,'pay-card',pressed(paymentPlan==='full'))}
+       <small>Complete payment now via Stripe Checkout · Priority Q1 2027 build queue &amp; consolidated crated US delivery included.${trainingCost?` Includes ${money(trainingCost)} ${esc(tSel.name)} training.`:''}</small></div>`,'pay-card',pressed(paymentPlan==='full'))}
      ${rb('pay-plan','po',`<span class="radio">${paymentPlan==='po'?icon('check',14):''}</span>
        <div><div class="twocol"><b>University / Enterprise PO &amp; Wire</b><strong class="plan-amt">Formal Quote</strong></div>
        <small>Receive an official Steadwell Robotics quotation for purchase orders, wire/ACH, or custom target delivery dates.</small></div>`,'pay-card',pressed(paymentPlan==='po'))}
@@ -540,6 +584,7 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
       ${row('Platform',esc(lookup(r.id).name))}
       ${isPo?row('Organization',esc([receipt.po?.name,receipt.po?.organization].filter(Boolean).join(' · '))):row('Type',r.custom?'Custom · HeartBadge':'Concept')}
       ${isPo&&receipt.po?.targetDate?row('Target window',esc(receipt.po.targetDate)):''}
+      ${r.training&&TP[r.training]?row('Academy training',esc(`${TP[r.training].name} · ${money(TP[r.training].price/100)}`)):''}
       ${row(isPo?'Turnkey total':'Sample subtotal',money(q.total))}
       ${isPo?row('Slot deposit option',money(q.depositTotal)+' ('+money(DEPOSIT_PER_UNIT_USD)+'/unit)'):''}
     </div>
@@ -559,14 +604,16 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
    }
    if(commercial&&step===2){
      const promoDollars=effectivePromoDiscountDollars(q);
-     const netTurnkey=Math.max(0,q.total-promoDollars);
+     const trainingCost=r.training&&TP[r.training]?TP[r.training].price/100:0;
+     const trainingLabel=trainingCost?` + ${money(trainingCost)} training`:'';
+     const netTurnkey=Math.max(0,q.total-promoDollars)+trainingCost;
      if(paymentPlan==='deposit'){
-       return `<div class="sum" aria-live="polite"><small>Slot deposit due today</small><strong>${money(q.depositTotal)}</strong><span>Turnkey total ${money(q.total)} · Credited 100%</span></div>${rb('next','',busyCheckout?'Redirecting…':`Reserve slot · ${money(q.depositTotal)}`,'primary',busyCheckout?'disabled':'')}`;
+       return `<div class="sum" aria-live="polite"><small>${trainingCost?'Due today':'Slot deposit due today'}</small><strong>${money(q.depositTotal+trainingCost)}</strong><span>Turnkey total ${money(q.total)}${trainingLabel} · Credited 100%</span></div>${rb('next','',busyCheckout?'Redirecting…':`Reserve slot · ${money(q.depositTotal+trainingCost)}`,'primary',busyCheckout?'disabled':'')}`;
      }
      if(paymentPlan==='full'){
-       return `<div class="sum" aria-live="polite"><small>Turnkey total</small><strong>${money(netTurnkey)}</strong><span>${q.discount>0?`Includes −${q.tierPercent}% fleet tier`:'Customs & 48-hr burn-in included'}</span></div>${rb('next','',busyCheckout?'Redirecting…':'Proceed to checkout','primary',busyCheckout?'disabled':'')}`;
+       return `<div class="sum" aria-live="polite"><small>${trainingCost?'Order total':'Turnkey total'}</small><strong>${money(netTurnkey)}</strong><span>${q.discount>0?`Includes −${q.tierPercent}% fleet tier`:'Customs & 48-hr burn-in included'}${trainingCost?' · + training':''}</span></div>${rb('next','',busyCheckout?'Redirecting…':'Proceed to checkout','primary',busyCheckout?'disabled':'')}`;
      }
-     return `<div class="sum" aria-live="polite"><small>Quoted turnkey total</small><strong>${money(q.total)}</strong><span>PO / Wire · Consolidated freight</span></div>${rb('next','',busyCheckout?'Submitting…':'Request formal PO quote','primary',busyCheckout?'disabled':'')}`;
+     return `<div class="sum" aria-live="polite"><small>Quoted turnkey total</small><strong>${money(q.total+trainingCost)}</strong><span>PO / Wire · Consolidated freight${trainingLabel}</span></div>${rb('next','',busyCheckout?'Submitting…':'Request formal PO quote','primary',busyCheckout?'disabled':'')}`;
    }
    const btnText=step===2?'Save concept order':step===1?(commercial?'Proceed to order':'Review robot'):'Choose mission';
    const subLabel=commercial?(r.qty>1?`${r.qty}-unit fleet (−${q.tierPercent}%)`:`Or ${money(DEPOSIT_PER_UNIT_USD)} slot deposit`):'Concept estimate';
@@ -648,6 +695,7 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
     '',
     'CONFIGURATION & PRICING',
     ...q.lines.map(([k,name,amt])=>`  • ${k}: ${name}  [${amt===0?'Included':money(amt)}]`),
+    r.training&&TP[r.training]?`  • Training: Steadwell Academy ${TP[r.training].name}  [${money(TP[r.training].price/100)}]`:undefined,
     '',
     'Turnkey Total: '+money(q.total)+(commercial?` (or ${money(q.depositTotal)} Q1 2027 Build Slot Deposit)`:''),
     '',
@@ -858,6 +906,7 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
      fresh.pose=prev.pose;
      fresh.qty=prev.qty;
      fresh.proQty=targetId==='rp1-pro'?prev.qty:0;
+     fresh.training=prev.training;
      if(prev.head==='perception')fresh.head='perception';
    }else{
      Object.assign(fresh,{brain:prev.brain,vision:prev.vision,tool:prev.tool,power:prev.power});
@@ -914,6 +963,14 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
    if(act==='next'){next();return;}
    if(act==='order'){place();return;}
    if(act==='download-brief'){fileSave(brief(r,receipt?.id||'DRAFT'),'Steadwell-'+(receipt?.id||'RP1-brief')+'.txt','text/plain');return;}
+   if(act==='copy-product'){
+     const link=resolveProductLink(v);
+     const url=link?location.origin+productPath(link):location.origin+'/products/';
+     const done=()=>toast(`Product link copied — ${url}`);
+     if(navigator.clipboard?.writeText)navigator.clipboard.writeText(url).then(done,()=>toast(url));
+     else toast(url);
+     return;
+   }
    if(act==='export'){exportGlb(b);return;}
    if(act==='task'){r.task=r.task===v?'':v;render();return;}
    if(act==='pay-plan'){paymentPlan=v;poError='';render();return;}
@@ -938,7 +995,17 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
      render(act==='pick-model');return;
    }
    if(act==='group'){showGroup(v);return;}
-   if(act==='cfg-tab'&&['style','hardware','fleet'].includes(v)){cfgTab=v;render();return;}
+   if(act==='cfg-tab'&&['style','hardware','fleet','training'].includes(v)){cfgTab=v;render();return;}
+   if(act==='r-training'){
+     const pkg=TP[v];
+     if(!pkg)return;
+     if(trainingSoldOut(v)){toast(`${pkg.name} seats just sold out. Choose another package or check back soon.`);return;}
+     const on=r.training===v;
+     r.training=on?'':v;
+     render();
+     toast(on?'Training removed from your order.':`${pkg.name} training added — ${money(pkg.price/100)}. Seats are confirmed first come, first served at checkout.`);
+     return;
+   }
    if(act==='color-preset'){
      const [p,t]=v.split('__');
      if(palette[p])r.paint=p;
@@ -1024,8 +1091,22 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
   connect,
   syncMember:(flag)=>setMember(flag),
   openCustom:()=>route('custom'),
+  openProduct:(id)=>{
+   if(!isRp1(id))return;
+   std=start(id);step=0;receipt=null;
+   route('robotics');
+  },
+  openTraining:(pkgId)=>{
+   route('training');
+   requestAnimationFrame(()=>{
+    const add=document.querySelector(`[data-add-training="${pkgId}"]`);
+    const card=add?.closest('article');
+    if(card){card.classList.add('is-spotlight');card.scrollIntoView({block:'center'});}
+    add?.focus?.({preventScroll:true});
+   });
+  },
   goCheckout:()=>{if(!active)route('robotics');step=2;render(true);},
-  refresh:()=>{if(active&&step===2)render();},
+  refresh:()=>{if(active&&(step===2||(step===0&&cfgTab==='training')))render();},
   escape:()=>{if(full)expand(false);}
  };
 }

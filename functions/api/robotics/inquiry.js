@@ -1,7 +1,9 @@
 import { resolveRoboticsOrderFromBuild } from '../../_lib/catalog.mjs';
 import { logOrderEvent, upsertCustomerForOrder } from '../../_lib/crm.mjs';
 import { readHeartBadgeSession } from '../../_lib/heartbadge.mjs';
+import { resolveTrainingSelection } from '../../_lib/training.mjs';
 import { sanitizeShippingAddress } from '../../_lib/trellis-thread.mjs';
+import { clean as cleanRobot } from '../../../dist/robot-model.mjs';
 
 function makeQuoteNumber() {
   const bytes = new Uint8Array(4);
@@ -36,9 +38,35 @@ export async function handleCreateRoboticsInquiry({ request, env }) {
     ? body.shippingName.trim().slice(0, 120)
     : name;
 
+  let trainingPackage = null;
+  const requestedTraining = body?.robotBuild ? (cleanRobot(body.robotBuild)?.training || null) : null;
+  if (requestedTraining) {
+    let selection;
+    try {
+      selection = await resolveTrainingSelection(env?.DB || null, requestedTraining);
+    } catch {
+      return Response.json(
+        { error: 'Steadwell Academy training availability is temporarily unavailable. Please try again shortly.' },
+        { status: 503 }
+      );
+    }
+    if (!selection.ok) {
+      return Response.json(
+        {
+          error: selection.reason === 'sold_out'
+            ? `Sorry — ${selection.package?.name || 'that'} training seats are currently sold out.`
+            : 'The selected Steadwell Academy training package is not available. Choose another package or remove it.',
+          code: selection.reason === 'sold_out' ? 'training_sold_out' : null,
+        },
+        { status: selection.reason === 'sold_out' ? 409 : 400 }
+      );
+    }
+    trainingPackage = selection.package;
+  }
+
   let resolved;
   try {
-    resolved = resolveRoboticsOrderFromBuild(body?.robotBuild, 'full', 'live');
+    resolved = resolveRoboticsOrderFromBuild(body?.robotBuild, 'full', 'live', null, { trainingPackage });
   } catch (err) {
     return Response.json({ error: err.message || 'Invalid robot configuration.' }, { status: 400 });
   }

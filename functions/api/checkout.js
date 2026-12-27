@@ -1,8 +1,11 @@
 import { DEFAULT_TAX_CODE, resolveOrderFromBuild, resolveRoboticsOrderFromBuild } from '../_lib/catalog.mjs';
+import { restore } from '../../dist/model.mjs';
+import { clean as cleanRobot } from '../../dist/robot-model.mjs';
 import { ambassadorPolicy, resolveAmbassadorAttribution, recordAmbassadorAttribution } from '../_lib/ambassadors.mjs';
 import { logOrderEvent } from '../_lib/crm.mjs';
 import { readHeartBadgeSession } from '../_lib/heartbadge.mjs';
 import { resolvePromosForOrder } from '../_lib/promos.mjs';
+import { claimTrainingSeat, resolveTrainingSelection } from '../_lib/training.mjs';
 import {
   buildCheckoutSessionParams,
   computeShippingQuote,
@@ -41,11 +44,52 @@ export async function handleCreateCheckout({ request, env, fetchImpl = fetch, no
   }
 
   const taxCode = env?.STRIPE_TAX_CODE || DEFAULT_TAX_CODE;
+
+  // Optional Steadwell Academy training add-on: DB-authoritative price + seat availability.
+  const requestedTraining = body?.robotBuild
+    ? (cleanRobot(body.robotBuild)?.training || null)
+    : (restore(body?.build)?.training || null);
+  let trainingPackage = null;
+  if (requestedTraining) {
+    let selection;
+    try {
+      selection = await resolveTrainingSelection(env.DB, requestedTraining);
+    } catch {
+      return Response.json(
+        { error: 'Steadwell Academy training enrollment is temporarily unavailable. Please try again shortly.' },
+        { status: 503 }
+      );
+    }
+    if (!selection.ok) {
+      if (selection.reason === 'sold_out') {
+        return Response.json(
+          {
+            error: `Sorry — ${selection.package?.name || 'that'} training seats just sold out. Seats are first come, first served — remove the training add-on or choose another package.`,
+            code: 'training_sold_out',
+            trainingPackage: requestedTraining,
+          },
+          { status: 409 }
+        );
+      }
+      return Response.json(
+        { error: 'The selected Steadwell Academy training package is not available. Choose another package or remove it.' },
+        { status: 400 }
+      );
+    }
+    trainingPackage = selection.package;
+  }
+  const trainingOpts = {
+    trainingPackage,
+    trainingTaxCode: typeof env?.TRAINING_TAX_CODE === 'string' && env.TRAINING_TAX_CODE.trim()
+      ? env.TRAINING_TAX_CODE.trim()
+      : null,
+  };
+
   let order;
   try {
     order = body?.robotBuild
-      ? resolveRoboticsOrderFromBuild(body.robotBuild, body.paymentPlan, stripeMode, taxCode)
-      : resolveOrderFromBuild(body?.build, stripeMode, taxCode);
+      ? resolveRoboticsOrderFromBuild(body.robotBuild, body.paymentPlan, stripeMode, taxCode, trainingOpts)
+      : resolveOrderFromBuild(body?.build, stripeMode, taxCode, trainingOpts);
   } catch (err) {
     return Response.json({ error: err.message || 'Invalid build configuration.' }, { status: 400 });
   }
@@ -91,7 +135,7 @@ export async function handleCreateCheckout({ request, env, fetchImpl = fetch, no
   const freeShippingApplied = order.hasShippable && shippingQuote.freeShippingApplied ? 1 : 0;
 
   // Attribute the order to the connected HeartBadge member when signed in
-  const hb = await readHeartBadgeSession(request, env, { liveCheck: false }).catch(() => ({ connected: false, session: null }));
+  const hb = await readHeartBadgeSession(request, env, { liveCheck: false, fetchImpl }).catch(() => ({ connected: false, session: null }));
   const policy = ambassadorPolicy(env, nowMs);
   const rawReferrer = typeof body?.referrer === 'string' && body.referrer.trim()
     ? body.referrer.trim()
@@ -192,6 +236,57 @@ export async function handleCreateCheckout({ request, env, fetchImpl = fetch, no
     }
   }
 
+  // Reserve a limited Steadwell Academy training seat first come, first served.
+  // The conditional INSERT is atomic, so concurrent checkouts can never oversell a cohort.
+  let trainingEnrollment = null;
+  if (order.training) {
+    let claim;
+    try {
+      claim = await claimTrainingSeat(env.DB, {
+        orderId,
+        packageId: order.training.id,
+        memberRef: hb.session?.memberRef || null,
+        handle: hb.session?.handle || hb.session?.displayId || null,
+      });
+    } catch (err) {
+      await env.DB.prepare(`UPDATE orders SET status = 'payment_failed' WHERE id = ?`).bind(orderId).run().catch(() => {});
+      console.error(JSON.stringify({ event: 'training_seat_claim_failed', orderId, message: err.message }));
+      return Response.json(
+        { error: 'Steadwell Academy training enrollment is temporarily unavailable. Please try again shortly.' },
+        { status: 503 }
+      );
+    }
+    if (!claim.ok) {
+      await env.DB.prepare(`UPDATE orders SET status = 'payment_failed' WHERE id = ?`).bind(orderId).run().catch(() => {});
+      if (claim.reason === 'sold_out') {
+        return Response.json(
+          {
+            error: `Sorry — ${claim.package?.name || order.training.name} training seats just sold out. Seats are first come, first served — remove the training add-on or choose another package.`,
+            code: 'training_sold_out',
+            trainingPackage: order.training.id,
+          },
+          { status: 409 }
+        );
+      }
+      return Response.json(
+        { error: 'The selected Steadwell Academy training package is no longer available.' },
+        { status: 400 }
+      );
+    }
+    trainingEnrollment = claim.enrollment;
+    await logOrderEvent(env.DB, {
+      orderId,
+      actor: 'customer',
+      eventType: 'training_seat_reserved',
+      summary: `Reserved one ${order.training.name} training seat (held until payment completes).`,
+      data: {
+        packageId: order.training.id,
+        priceCents: order.training.priceCents,
+        enrollmentId: trainingEnrollment?.id || null,
+      },
+    });
+  }
+
   // Record versioned legal policy acceptance metadata per order (non-breaking default).
   const policyVersion = typeof body?.legalPolicyVersion === 'string' && body.legalPolicyVersion.trim()
     ? body.legalPolicyVersion.trim().slice(0, 40)
@@ -279,6 +374,13 @@ export async function handleCreateCheckout({ request, env, fetchImpl = fetch, no
         shippingCents,
         totalCents: orderTotalCents,
         freeShippingApplied: Boolean(freeShippingApplied),
+        training: trainingEnrollment
+          ? {
+              packageId: trainingEnrollment.packageId,
+              packageName: trainingEnrollment.packageName,
+              status: trainingEnrollment.status,
+            }
+          : null,
       },
       { headers: { 'Cache-Control': 'no-store' } }
     );

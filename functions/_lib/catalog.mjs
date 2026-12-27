@@ -9,6 +9,7 @@ import {
   configuredDof,
   DEPOSIT_PER_UNIT_USD,
 } from '../../dist/robot-model.mjs';
+import { TRAINING_TAX_CODE, defaultTrainingPackage } from './training.mjs';
 
 export const DEFAULT_TAX_CODE = 'txcd_10000000';
 export const DEFAULT_SAAS_TAX_CODE = 'txcd_10103001';
@@ -131,7 +132,33 @@ function hasLivePrice(meta) {
   return Boolean(meta?.stripePriceId || (meta?.forceDynamicPrice && meta.stripeProductId));
 }
 
-export function resolveOrderFromBuild(rawBuild, stripeMode = 'live', taxCodeOverride = null) {
+// Builds the Steadwell Academy training line item from the DB-authoritative package
+// snapshot (or published defaults when no database is attached).
+function resolveTrainingItem(trainingId, opts = {}) {
+  if (!trainingId) return null;
+  const pkg = opts?.trainingPackage || defaultTrainingPackage(trainingId);
+  if (!pkg || pkg.id !== trainingId || typeof pkg.priceCents !== 'number' || pkg.priceCents <= 0) {
+    throw new Error('The selected Steadwell Academy training package is not available. Choose another package or remove it.');
+  }
+  return {
+    snapshot: { id: pkg.id, name: pkg.name, priceCents: pkg.priceCents },
+    item: {
+      key: 'training',
+      sku: pkg.sku || `steadwell-training-${pkg.id}`,
+      name: `Steadwell Academy · ${pkg.name} Training`,
+      category: 'Steadwell Academy Training',
+      unitAmountCents: pkg.priceCents,
+      quantity: 1,
+      shippable: false,
+      forceDynamicPrice: true,
+      stripeProductId: null,
+      stripePriceId: null,
+      taxCode: opts?.trainingTaxCode || TRAINING_TAX_CODE,
+    },
+  };
+}
+
+export function resolveOrderFromBuild(rawBuild, stripeMode = 'live', taxCodeOverride = null, opts = {}) {
   if (!rawBuild || typeof rawBuild !== 'object') {
     throw new Error('Invalid build payload.');
   }
@@ -143,8 +170,16 @@ export function resolveOrderFromBuild(rawBuild, stripeMode = 'live', taxCodeOver
   let hasShippable = false;
   let hasRecurring = false;
   let accessSubscription = null;
+  let trainingPackage = null;
 
   for (const row of quote.priced) {
+    if (row.key === 'training') {
+      const training = resolveTrainingItem(build.training, opts);
+      if (!training) continue;
+      trainingPackage = training.snapshot;
+      items.push(training.item);
+      continue;
+    }
     if (row.key === 'access') {
       const plan = accessPlanInfo(build.accessPlan);
       hasRecurring = true;
@@ -224,12 +259,14 @@ export function resolveOrderFromBuild(rawBuild, stripeMode = 'live', taxCodeOver
     ...build,
     ...(opticalAgentOrder ? { opticalAgentOrder } : {}),
     ...(accessSubscription ? { accessSubscription } : {}),
+    ...(trainingPackage ? { trainingPackage } : {}),
   };
 
   return {
     checkoutMode: hasRecurring ? 'subscription' : 'payment',
     accessPlan: accessSubscription?.planId || null,
     accessSubscription,
+    training: trainingPackage,
     build: persistedBuild,
     items,
     laterItems,
@@ -286,7 +323,7 @@ export function summarizeRobotConfig(robot, q) {
   return `${mix} · ${dof.bodyDof}${dof.handDof ? '+' + dof.handDof : ''} DoF · ${robot.paint}/${robot.trim}${robot.callsign ? ` "${robot.callsign}"` : ''} · ${headLabel} · ${handLabel}`;
 }
 
-export function resolveRoboticsOrderFromBuild(rawRobotBuild, paymentPlan = 'deposit', stripeMode = 'live', taxCodeOverride = null) {
+export function resolveRoboticsOrderFromBuild(rawRobotBuild, paymentPlan = 'deposit', stripeMode = 'live', taxCodeOverride = null, opts = {}) {
   if (!rawRobotBuild || typeof rawRobotBuild !== 'object') {
     throw new Error('Invalid robotics build payload.');
   }
@@ -335,6 +372,12 @@ export function resolveRoboticsOrderFromBuild(rawRobotBuild, paymentPlan = 'depo
     },
   ];
 
+  // Optional Steadwell Academy training add-on (one package per order, charged with today's payment).
+  const training = robot.training ? resolveTrainingItem(robot.training, opts) : null;
+  const trainingPackage = training?.snapshot || null;
+  if (training) items.push(training.item);
+  const trainingCents = trainingPackage ? trainingPackage.priceCents : 0;
+
   const balanceDueCents = Math.max(0, configuredTotalCents - chargeCents);
   const laterItems = balanceDueCents > 0
     ? [{
@@ -362,6 +405,7 @@ export function resolveRoboticsOrderFromBuild(rawRobotBuild, paymentPlan = 'depo
     checkoutMode: 'payment',
     paymentPlan: plan,
     stripeMode,
+    training: trainingPackage,
     build: {
       kind: 'robotics',
       paymentPlan: plan,
@@ -372,13 +416,14 @@ export function resolveRoboticsOrderFromBuild(rawRobotBuild, paymentPlan = 'depo
       fleetDiscountCents: Math.round((q.discount || 0) * 100),
       robot,
       lines: q.lines,
+      ...(trainingPackage ? { trainingPackage } : {}),
     },
     items,
     laterItems,
     hasShippable: true,
     customShippingOption,
     returnHash: '#robotics',
-    subtotalCents: chargeCents,
+    subtotalCents: chargeCents + trainingCents,
     configuredTotalCents,
     balanceDueCents,
     purpose: robot.task || '',

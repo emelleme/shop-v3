@@ -149,6 +149,26 @@ test('Steadwell Access Private Cloud supports $6.99/mo and $69.99/yr as brain or
   assert.equal(estimate(switched).total,56899);
 });
 
+test('Steadwell Academy training is an optional one-package add-on that never changes shippable totals',()=>{
+  const base=seed();
+  assert.equal(base.training,null);
+  const q0=estimate(base);
+  const workshop=restore({...base,training:'workshop'});
+  const q1=estimate(workshop);
+  assert.equal(q1.total,q0.total+50000);
+  assert.equal(q1.shippableTotal,q0.shippableTotal);
+  assert.equal(q1.priced.at(-1).isTraining,true);
+  assert.equal(q1.priced.at(-1).packageId,'workshop');
+  assert.ok(q1.notes.some(n=>n.includes('Steadwell Heart Badge')));
+  const studio=restore({...base,training:'studio'});
+  assert.equal(estimate(studio).total,q0.total+100000);
+  // One package per order: unknown or multi-package values are dropped.
+  assert.equal(restore({...base,training:'bogus'}).training,null);
+  assert.equal(restore({...base,training:['workshop','studio']}).training,null);
+  assert.deepEqual(restore(JSON.parse(JSON.stringify(studio))),studio);
+});
+
+
 test('Selecting multiple brains preserves requirements, totals, Access deduplication, and round trips',()=>{
   const multi=restore({
     main:'terminal',

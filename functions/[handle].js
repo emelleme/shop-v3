@@ -12,6 +12,7 @@ const RESERVED_SLUGS = new Set([
   'cdn-cgi',
   'index',
   'shop',
+  'products',
   'robotics',
   'orders',
   'cart',
