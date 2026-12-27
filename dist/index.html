@@ -10,10 +10,10 @@
   <link rel="preload" href="./assets/terminal.jpg" as="image">
   <link rel="preload" href="./assets/sound-pocket.png?v=20261226sp2" as="image">
   <link rel="icon" href="./assets/mark.svg">
-  <link rel="stylesheet" href="./style.css?v=20261226sight">
+  <link rel="stylesheet" href="./style.css?v=20261227gallery">
   <link rel="stylesheet" href="./robot.css?v=20261225b">
   <link rel="stylesheet" href="./training.css">
-  <script type="module" src="./app.mjs?v=20261226training"></script>
+  <script type="module" src="./app.mjs?v=20261227gallery"></script>
 </head>
 <body>
   <header class="mast">
@@ -38,7 +38,9 @@
         <div class="views" aria-label="Choose preview" role="group">
           <button data-act="view" data-value="part"><span data-icon="cube"></span>Part</button>
           <button data-act="view" data-value="setup"><span data-icon="layout"></span>Full setup</button>
-          <button data-act="view" data-value="motion" id="sight-motion" hidden><span data-icon="play"></span>In motion</button>
+          <button data-act="view" data-value="hand" class="media-view" id="terminal-hand" hidden><span data-icon="hand"></span>In hand</button>
+          <button data-act="view" data-value="photo" class="media-view" id="sight-photo" hidden><span data-icon="photo"></span>Photos</button>
+          <button data-act="view" data-value="motion" class="media-view" id="sight-motion" hidden><span data-icon="play"></span>In motion</button>
         </div>
         <button class="circle" data-act="expand" id="expand" aria-label="Expand preview"><span data-icon="expand"></span></button>
       </div>
@@ -54,7 +56,10 @@
         <button data-act="step" data-value="0">Build</button>
         <button data-act="step" data-value="1">Purpose</button>
         <button data-act="step" data-value="2">Checkout</button>
-        <button class="save-icon" data-act="save" title="Save this build" aria-label="Save this build"><span data-icon="save"></span></button>
+        <div class="builder-actions">
+          <a class="ar-launch" href="https://steadwell.solutions/playground?robot=quack-v2" target="_blank" rel="noopener" aria-label="Play in AR with QUACK in Steadwell Playground (opens in a new tab)"><span class="ar-portal"></span><span>Play in </span>AR<span data-icon="ext"></span></a>
+          <button class="save-icon" data-act="save" title="Save this build" aria-label="Save this build"><span data-icon="save"></span></button>
+        </div>
       </nav>
       <div id="scroll"><div id="page"></div></div>
       <footer id="total" aria-label="Build subtotal"></footer>
@@ -82,7 +87,10 @@
         <button data-robot="step" data-key="0">Build</button>
         <button data-robot="step" data-key="1">Purpose</button>
         <button data-robot="step" data-key="2">Checkout</button>
-        <button class="save-icon" data-robot="save" aria-label="Save this robot" title="Save this robot"><span data-icon="save"></span></button>
+        <div class="builder-actions">
+          <a class="ar-launch" href="https://steadwell.solutions/playground" target="_blank" rel="noopener" aria-label="Play in AR in Steadwell Playground (opens in a new tab)"><span class="ar-portal"></span><span>Play in </span>AR<span data-icon="ext"></span></a>
+          <button class="save-icon" data-robot="save" aria-label="Save this robot" title="Save this robot"><span data-icon="save"></span></button>
+        </div>
       </nav>
       <div id="r-scroll"><div id="r-page"></div></div>
       <footer id="r-total" aria-label="Robot estimate"></footer>

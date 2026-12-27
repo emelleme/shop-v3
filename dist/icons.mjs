@@ -1,4 +1,5 @@
 const paths={
+  photo:'<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="9.5" r="1.5"/><path d="m4 18 5-5 3 3 4-5 5 5"/>',
   academy:'<path d="M1.5 9 12 4l10.5 5L12 14Zm4 2v6c4 3 9 3 13 0v-6M22 9v7"/>',
   home:'<path d="m3 10 9-7 9 7v11h-7v-7h-4v7H3Z"/>',
   play:'<path fill="currentColor" d="M6 4.5v15L19 12Z"/>',

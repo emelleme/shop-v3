@@ -224,6 +224,8 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
 
  async function draw(){
    const r=selected(),n=++serial,m=lookup(r.id);
+   const playgroundRobot={rp1:'rp1','rp1-pro':'rp1-pro',roo:'roo',duck:'quack-v2',quad:'go2'}[r.id];
+   $('#r-flow .ar-launch').href='https://steadwell.solutions/playground'+(playgroundRobot?'?robot='+playgroundRobot:'');
    $('#robot-stage').dataset.color=r.scene;
    if(isRp1(r)&&(!custom||(member&&concept))){
      const dof=configuredDof(r);

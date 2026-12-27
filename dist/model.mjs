@@ -12,12 +12,17 @@ export {
 export const products = {
   terminal: {
     sku:'cora-th-01', name:'CoRA TH-01', kind:'Terminal tablet', price:49900,
+    gallery:[{src:'./assets/th-01-in-hand.webp',label:'CoRA TH-01 held in landscape mode while playing a racing game'}],
     copy:'A 12.1″ touchscreen, six speakers and a built-in camera let you talk to CoRA, tap the screen or show it what you see.',
     specs:[['Display','12.1″ touchscreen'],['Stand','Rotating ring stand'],['Audio','Six speakers'],['On device','CoRA voice, memory and vision'],['Price','Promotional price of $499, normally $699'],['Status','Ready to ship']],
     points:[[43,44,'Touch and voice','Tap the 12.1″ screen or talk to CoRA hands-free.'],[67,68,'Rotating stand','Set your screen at a comfortable angle on a desk or counter.']]
   },
   sight:{
     sku:'steadwell-sight', name:'Sight', fullName:'Steadwell Sight: Halo Edition', kind:'Smart glasses', price:49900,
+    gallery:[
+      {src:'./assets/sight-courtside.webp',label:'Steadwell Sight smart glasses beside a paddle and blue ball on a sunlit court'},
+      {src:'./assets/sight-boxing.webp',label:'Steadwell Sight smart glasses beside black boxing gloves on a blue mat'}
+    ],
     copy:'Steadwell’s customized edition of the open-source Brilliant Labs Halo smart glasses. Runs Zephyr OS + Lua on an onboard Alif Balletto B1 AI processor with a 640×480 global-shutter camera, and pairs over Bluetooth LE with your CoRA TH-01 tablet, Android phone, VITA Edge/Studio desktop, or Foundry GX1.',
     highlights:[
       ['Camera','640×480 global-shutter'],

@@ -157,12 +157,23 @@ function sightVideo(el){
   sync();
   if(!matchMedia('(prefers-reduced-motion: reduce)').matches)play();
 }
+let sightPhotoIndex=0;
+function showSightPhoto(offset=0){
+  const gallery=P.sight.gallery;
+  sightPhotoIndex=(sightPhotoIndex+offset+gallery.length)%gallery.length;
+  const photo=gallery[sightPhotoIndex],img=$('#display .sight-photo');
+  img.src=photo.src;
+  img.alt=photo.label;
+  $('#photo-count').textContent=`${sightPhotoIndex+1} / ${gallery.length}`;
+}
 function stage(){
-  const st=$('#stage'),data=estimate(build),single=view==='part',motion=view==='motion';
+  const st=$('#stage'),data=estimate(build),photo=view==='hand'||view==='photo',single=view==='part'||photo,motion=view==='motion';
   st.dataset.color=build.color;
   st.classList.toggle('expanded',expanded);
   st.classList.toggle('in-motion',motion);
   $('#sight-motion').hidden=part!=='sight';
+  $('#sight-photo').hidden=part!=='sight';
+  $('#terminal-hand').hidden=part!=='terminal';
   $('#colors').hidden=motion;
   $('#sight-playback').hidden=!motion;
   $('#panel').inert=expanded;
@@ -179,10 +190,30 @@ function stage(){
   }
   el.querySelector('video')?.pause();
   $('#sight-playback').onclick=null;
-  const next=single?part:data.visible.join('-')+'-all';
+  const next=photo?part+'-'+view:single?part:data.visible.join('-')+'-all';
   const animate=el.hasAttribute("data-piece")&&el.dataset.piece!==next;
   el.dataset.piece=next;
-  if(single){
+  if(view==='photo'){
+    el.innerHTML=`<img class="sight-photo ${animate?'enter':''}" draggable="false" alt="">
+      ${btn('photo-step',-1,icon('down',21),'circle photo-prev','aria-label="Previous photo"')}
+      ${btn('photo-step',1,icon('down',21),'circle photo-next','aria-label="Next photo"')}`;
+    const img=el.querySelector('img');
+    let start;
+    img.onpointerdown=e=>{
+      start=e.isPrimary&&e.button===0?e:null;
+      if(start)img.setPointerCapture(e.pointerId);
+    };
+    img.onpointerup=e=>{
+      if(start?.pointerId!==e.pointerId)return;
+      const dx=e.clientX-start.clientX;
+      if(Math.abs(dx)>35&&Math.abs(dx)>Math.abs(e.clientY-start.clientY))showSightPhoto(dx<0?1:-1);
+      start=null;
+    };
+    img.onpointercancel=()=>{start=null;};
+  }else if(view==='hand'){
+    const image=P.terminal.gallery[0];
+    el.innerHTML=`<img class="${next} ${animate?'enter':''}" src="${esc(image.src)}" alt="${esc(image.label)}">`;
+  }else if(single){
     const p=P[part];
     el.innerHTML=`<div class="solo ${animate?'enter':''}"><div class="hero hero-${part}" role="group" aria-label="${p.name} concept render">${art(part)}
       ${(p.points||[]).map(([x,y,t,d],i)=>btn('hot',i,icon(highlight===i?'minus':'plus',16),'pin',`style="left:${x}%;top:${y}%" aria-label="${t}" aria-expanded="${highlight===i}"`)+(highlight===i?`<div class="bubble ${x>50?'end':''}" style="left:${x}%;top:${y}%"><b>${t}</b>${d}</div>`:'')).join('')}
@@ -197,7 +228,7 @@ function stage(){
   }
   const sightLensPill=(()=>{
     const hasSight=data.ids.includes('sight');
-    if(!hasSight)return '';
+    if(!hasSight||view==='photo')return '';
     if(data.sightLens?.configured){
       return `<button type="button" class="stage-lens-pill is-active" data-act="lens-open" data-value="">${icon('check',13)}Includes Custom Cut Halo Lenses · ${esc(data.sightLens.packageMeta.name)} ${esc(data.sightLens.packageMeta.index)}</button>`;
     }
@@ -211,6 +242,10 @@ function stage(){
   $('#caption').innerHTML=(single?`<span>${P[part].kind}</span><strong>${P[part].name}</strong>`:
     `<span>${data.visible.length} ${data.visible.length===1?'part':'parts'} · ${brainSummaryNames}</span><strong>${build.purpose?({people:'Networking',work:'Front desk',create:'Creative studio',robot:'Robotics',wear:'Hands-free'})[build.purpose]:'Your setup'}</strong>`)+sightLensPill;
   $('#colors').innerHTML=colors.map(([name,c],i)=>btn('color',i,'','swatch',`style="--color:${c}" ${pressed(i===build.color)} aria-label="${name} studio background" title="${name} background"`)).join('');
+  if(view==='photo'){
+    $('#caption strong').insertAdjacentHTML('beforeend','<small id="photo-count"></small>');
+    showSightPhoto();
+  }
 }
 function tile(k,current,name=P[k].name,sub=price(k),badge=''){
   const on=Array.isArray(current)?current.includes(k):current===k;
@@ -489,7 +524,7 @@ function modal(title,body,dialogClass=''){
 function close(){$('#dialog').close();$('#dialog').classList.remove('spec-dialog','lens-dialog','hb-dialog');hbHubOpen=false;hbClient.stopPolling();lensWizard?.markClosed();refocus(returnFocus);returnFocus=null;}
 function specs(k){
   const p=P[k];
-  const galleryHtml=p.gallery?.length?`<div class="spec-gallery">${p.gallery.map(g=>`<figure><img src="${esc(g.src)}" alt="${esc(g.label)}" loading="lazy"><figcaption>${esc(g.label)}</figcaption></figure>`).join('')}</div>`:'';
+  const galleryHtml=p.gallery?.length?`<div class="spec-gallery spec-gallery-${k}">${p.gallery.map(g=>`<figure><img src="${esc(g.src)}" alt="${esc(g.label)}" loading="lazy"><figcaption>${esc(g.label)}</figcaption></figure>`).join('')}</div>`:'';
   modal(p.fullName||p.name,`<div class="spec-art">${art(k)}</div><p>${p.copy}</p>
     ${p.note?noteBox(p.note):''}
     ${galleryHtml}
@@ -1115,6 +1150,7 @@ function handle(act,v,b){
     case 'promo-remove':delete promos[v];promoError[v]='';render();toast('Coupon removed.');break;
     case 'color':build.color=+v;stage();refocus(key);break;
     case 'view':view=v;highlight=null;stage();break;
+    case 'photo-step':showSightPhoto(+v);break;
     case 'focus':view='part';part=v;highlight=null;stage();break;
     case 'hot':highlight=highlight===+v?null:+v;stage();refocus(key);break;
     case 'expand':setExpanded(!expanded);break;
@@ -1228,6 +1264,9 @@ document.addEventListener('click',e=>{
 });
 $('#dialog').addEventListener('close',()=>{$('#dialog').classList.remove('spec-dialog','lens-dialog','hb-dialog');hbHubOpen=false;hbClient.stopPolling();lensWizard?.markClosed();});
 document.addEventListener('keydown',e=>{
+  if(view==='photo'&&e.target.closest('#stage')&&['ArrowLeft','ArrowRight'].includes(e.key)){
+    e.preventDefault();showSightPhoto(e.key==='ArrowLeft'?-1:1);return;
+  }
   if(e.key!=='Escape')return;
   if($('#dialog').open){e.preventDefault();close();}
   else if(robots.active())robots.escape();
