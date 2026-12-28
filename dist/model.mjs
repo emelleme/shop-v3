@@ -20,7 +20,7 @@ export const products = {
   sight:{
     sku:'steadwell-sight', name:'Sight', fullName:'Steadwell Sight: Halo Edition', kind:'Smart glasses', price:49900,
     gallery:[
-      {src:'./assets/sight-main.webp',label:'Close-up of Steadwell Sight smart glasses with blue accents on a wooden table'},
+      {src:'./assets/sight-main.webp',label:'Steadwell Sight Halo smart glasses with blue accents'},
       {src:'./assets/sight-courtside.webp',label:'Steadwell Sight smart glasses beside a paddle and blue ball on a sunlit court'},
       {src:'./assets/sight-boxing.webp',label:'Steadwell Sight smart glasses beside black boxing gloves on a blue mat'}
     ],

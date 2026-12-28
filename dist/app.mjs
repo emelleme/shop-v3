@@ -86,6 +86,9 @@ function art(k){
   if(k==='sound'){
     return `<span aria-hidden="true" class="art art-sound"><img class="sound-img" src="./assets/sound-pocket.png?v=20261226sp2" alt=""></span>`;
   }
+  if(k==='sight'){
+    return `<span aria-hidden="true" class="art art-sight"><img class="sight-main-art" src="./assets/sight-main.webp" alt=""></span>`;
+  }
   if(k==='sight-lens'){
     return `<span aria-hidden="true" class="art art-sight-lens"><span class="shape">${icon('glasses',54)}</span></span>`;
   }
