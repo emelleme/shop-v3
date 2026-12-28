@@ -181,7 +181,7 @@ function thing(k){
 function sightVideo(el){
   // Keep playback position and the user's pause choice when the preview resizes.
   if(el.querySelector('video'))return;
-  el.innerHTML='<video muted loop playsinline preload="none" poster="./assets/sight-halo.jpg" src="./assets/sight-halo.mp4" aria-label="Close-ups of the Halo frame, camera and in-lens display on Steadwell Sight"></video>';
+  el.innerHTML='<video muted loop playsinline preload="none" poster="./assets/sight-main.webp" src="./assets/sight-halo.mp4" aria-label="Close-ups of the Halo frame, camera and in-lens display on Steadwell Sight"></video>';
   const video=el.querySelector('video'),control=$('#sight-playback');
   const sync=()=>{
     if(!video.isConnected)return;
