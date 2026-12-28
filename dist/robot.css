@@ -346,3 +346,11 @@ body.robot-mode #message{top:calc(var(--bar) + 14px);bottom:auto;left:50%;transf
  .brand>span:nth-child(2){display:inline}
  #robot-stage:not(.expanded),#systemApp .stage:not(.expanded){height:98px}
 }
+
+.form-intro{margin-top:16px;padding:18px 20px;border-radius:16px;background:#102e26;color:#fffdf1}
+.form-intro b{font-size:1.24rem;letter-spacing:-.035em}
+.form-intro p{margin:6px 0 12px;color:#e3eee6;line-height:1.45}
+.form-intro a{display:inline-flex;align-items:center;gap:6px;color:#b2edbe;font-size:.91rem;font-weight:700;text-underline-offset:4px}
+.form-gate{padding:22px 0 4px}
+.form-gate blockquote{margin:14px 0;font-size:1rem}
+.form-credit{font-size:.88rem;color:#48584f;line-height:1.45;margin-top:16px}

@@ -1,3 +1,4 @@
+import {formStarters,isStudio,studioRoute,studioStarter} from './form-studio.mjs';
 import {icon} from './icons.mjs';
 import {
  catalog,lookup,palette,finishes,colorPresets,start,design,clean,option,moduleOptions,
@@ -12,7 +13,7 @@ const rb=(a,k,t,cls='',attrs='')=>`<button type="button" data-robot="${a}" data-
 const pressed=b=>`aria-pressed="${!!b}"`;
 const mark=`<span class="checked">${icon('check',14)}</span>`;
 const key='steadwell.robots.local.v2',legacyKey='steadwell.robots.local.v1',sessionKey='steadwell.connect.simulation';
-const guest=start('roo');
+
 const partsIcons={
  model:'bot',finish:'palette',head:'bot',hands:'hand',stack:'layers',
  vision:'eye',brain:'chip',power:'power',tool:'case',fleet:'users',detail:'sparkle'
@@ -144,8 +145,10 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
  let rRefOpen=false,rRefDraft='',rRefErr='',rRefBusy=false;
  let poForm={name:'',email:'',organization:'',phone:'',targetDate:'',notes:''},poError='';
 
+ let guest=start('roo');
+ const defaultPrompt=()=>studioStarter(location.hash)?.prompt||phrases[0][1];
  const editing=()=>custom&&groupKey==='prompt'&&!!concept;
- try{member=sessionStorage.getItem(sessionKey)==='demo';}catch{}
+ if(!openHeartBadge)try{member=sessionStorage.getItem(sessionKey)==='demo';}catch{}
  try{
   const raw=JSON.parse(localStorage.getItem(key)||localStorage.getItem(legacyKey));
   if(Array.isArray(raw))libraryData=raw.filter(i=>i?.data&&typeof i.name==='string'&&typeof i.id==='string'&&i.id.match(/^[a-zA-Z0-9-]+$/)).map(v=>({...v,data:clean(v.data)})).filter(i=>i.data);
@@ -197,7 +200,7 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
    if(!openHeartBadge){
      try{if(member)sessionStorage.setItem(sessionKey,'demo');else sessionStorage.removeItem(sessionKey);}catch{}
    }
-   if(!member){concept=null;draft=phrases[0][1];if(custom){groupKey='finish';receipt=null;}}
+   if(!member){concept=null;draft=defaultPrompt();if(custom){groupKey='finish';receipt=null;}}
    membership();counter();
    if(active&&custom)render(true);
  }
@@ -205,19 +208,24 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
    if(openHeartBadge){openHeartBadge();return;}
    modal(icon('heart',24)+' HeartBadge Connect',`<div class="heart-hero"><span class="tag">${member?'Member':'Member access'}</span>
      <h3>${member?'You’re connected':'Prompt-to-3D concept studio'}</h3>
-     <p>${member?'Your session lets you generate and save free-text 3D concept robots on this browser.':'RoboParty RP1 & RP1 Pro are open to configure and order immediately without an account. Connect your HeartBadge to unlock Prompt Studio.'}</p></div>
+     <p>${member?'Your session lets you generate and save free-text 3D concept robots on this browser.':'RoboParty RP1 & RP1 Pro are open to configure and order immediately without an account. Connect your HeartBadge to unlock Form Studio.'}</p></div>
      ${member?rb('open-custom','','Open concept generator','primary wide'):rb('login','',icon('heart',18)+'Continue','primary wide')}
      ${!active?rb('sponsor-old','','Preview part sponsorship','secondary wide'):''}
      ${member?rb('logout','','Disconnect','secondary wide'):''}`);
  }
- const sections={systems:'',robotics:'#robotics',custom:'#robotics/custom',training:'#training'};
+ const sections={systems:'',robotics:'#robotics',custom:studioRoute,training:'#training'};
  let currentSection='systems',beforeTraining='systems';
  function sectionFromHash(){
+   if(isStudio(location.hash))return 'custom';
    return Object.keys(sections).find(key=>sections[key]===location.hash)||'systems';
  }
- function route(which){
-   const hash=sections[which];
-   if(location.hash!==hash)history.pushState(null,'',location.pathname+location.search+hash);
+ function route(which,hash=sections[which]){
+   if(which==='custom'&&custom&&hash===studioRoute)hash=location.hash;
+
+   const url=new URL(location.href);
+   if(which==='custom')url.searchParams.delete('product');
+   url.hash=hash;
+   if(location.href!==url.href)history.pushState(null,'',url);
    sync();
  }
  function sync(){
@@ -228,20 +236,28 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
    const resume=currentSection==='training'&&next===beforeTraining;
    if(training&&currentSection!=='training')beforeTraining=currentSection;
    if(currentSection==='systems'&&next!=='systems')systemOn();
+   // The shop and the concept studio share a viewport, but never an order step.
+   if(!training&&!resume&&(next!==currentSection||step===3)){step=0;receipt=null;}
    currentSection=next;
    custom=next==='custom';
    active=next==='robotics'||custom;
+   if(custom&&!concept){
+     const starter=studioStarter(location.hash);
+     if(guest.prompt!==(starter?.prompt||'')){
+       guest=starter?design(starter.prompt):start('roo');
+       draft=defaultPrompt();
+     }
+   }
    if(!training&&!resume){
-     if(step===3)receipt=null;
      if(!active)step=0;
      groupKey=custom?'finish':isRp1(std)?'finish':'model';
    }
    $('#systemApp').hidden=next!=='systems';$('#robotApp').hidden=!active;
    $('#trainingApp').hidden=!training;
    document.body.classList.toggle('robot-mode',active);
-   $$('.mode-picker button').forEach(button=>button.setAttribute('aria-pressed',button.dataset.robot===(custom?'robotics':next)));
+   $$('.mode-picker button').forEach(button=>button.setAttribute('aria-pressed',button.dataset.robot===next));
    if(training)document.title='Live AI training · Steadwell Academy';
-   else if(active)document.title='Steadwell Robotics · '+(custom?'Custom concept':'Roboto 01 (RP1 & RP1 Pro)');
+   else if(active)document.title=custom?'Steadwell Form Studio · 3D robot concepts':'Steadwell Robotics · Roboto 01 (RP1 & RP1 Pro)';
    else document.title='Build your Steadwellian · Steadwell Solutions';
    counter();
    if(active)render(true);
@@ -253,7 +269,7 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
    const playgroundRobot={rp1:'rp1','rp1-pro':'rp1-pro',roo:'roo',duck:'quack-v2',quad:'go2'}[r.id];
    $('#r-flow .ar-launch').href='https://steadwell.solutions/playground'+(playgroundRobot?'?robot='+playgroundRobot:'');
    $('#robot-stage').dataset.color=r.scene;
-   if(isRp1(r)&&(!custom||(member&&concept))){
+   if(isRp1(r)&&!custom){
      const dof=configuredDof(r);
      const headShort=r.head==='screen'?'2-DoF OLED Head':r.head==='perception'?'2-DoF VLA Head':'0-DoF Simple Head';
      const handShort=r.hands==='rphand'?'5-Finger RP Hands':r.hands==='gripper'?'Force Grippers':'Impact Hands';
@@ -261,7 +277,7 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
        <strong>${esc(m.name)}</strong>
        <div class="stage-telemetry"><em>${dof.bodyDof}${dof.handDof?'+'+dof.handDof:''} DoF</em><em>1.35 m · 160 N·m</em><em>${esc(headShort)}</em><em>${esc(handShort)}</em></div>`;
    }else{
-     $('#robot-caption').innerHTML=`<span>${custom&&(!member||!concept)?'Custom example':esc(m.type)+' · 3D preview'}</span><strong>${esc(r.name)}</strong>`;
+     $('#robot-caption').innerHTML=`<span>${custom&&(!member||!concept)?'Form Studio · Example':esc(m.type)+' · 3D preview'}</span><strong>${esc(r.name)}</strong>`;
    }
    $('#robot-colors').innerHTML=colors.map(([name,c],i)=>rb('room',i,'','swatch',`style="--color:${c}" ${pressed(i===r.scene)} aria-label="${name} studio background" title="${name} background"`)).join('');
    try{
@@ -408,13 +424,23 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
 
  function buildScreen(r){
   const rp=isRp1(r)&&!custom;
-  const top=`<div class="twocol heading"><h1>${rp?'Roboto 01 Humanoid':'Steadwell Robotics'}</h1>${rp?'<span class="tag sale-tag">From $45,000</span>':''}</div>
-    <div class="switch ways">${rb('standard','',icon('bot',18)+'Lineup & RP1','',pressed(!custom))}${rb('custom','',icon('heart',17)+'Prompt Studio','',pressed(custom))}</div>`;
-  if(locked())return top+`<div class="gate">
+  const top=custom?`<div class="twocol heading"><h1>Steadwell Form Studio</h1></div>
+    <div class="form-intro">
+      <b>Characters that build character.</b>
+      <p>Sketch a robot in 3D. Explore a desktop companion, a rolling rover or a walking character.</p>
+      <a href="https://steadwell.solutions/form" target="_blank" rel="noopener">Explore all four Forms and both pilots ${icon('ext',14)}</a>
+    </div>`:`<div class="twocol heading"><h1>${rp?'Roboto 01 Humanoid':'Steadwell Robotics'}</h1>${rp?'<span class="tag sale-tag">From $45,000</span>':''}</div>
+    <div class="switch ways">${rb('standard','',icon('bot',18)+'Lineup & RP1','',pressed(!custom))}${rb('custom','',icon('heart',17)+'Form Studio','',pressed(custom))}</div>`;
+  if(locked())return top+`<div class="gate form-gate">
     <div class="gate-stamp">${icon('lock',18)} HeartBadge members</div>
-    <h2>What would you build?</h2><p>Start with a description and watch a 3D concept take shape. Standard RoboParty RP1 &amp; RP1 Pro humanoids are open to everyone under Lineup &amp; RP1.</p>
-    <blockquote>“A graphite RP1 Pro humanoid with coral accents, OLED screen head and 5-finger hands for greeting visitors.”</blockquote>
-    <p class="smallrow">Test it with a demo membership. No email, wallet or payment required.</p></div>`;
+    <h2>What would you build?</h2>
+    <div class="example-list" role="group" aria-label="Preview a Form">
+      ${rb('starter','roo','Roo-Roo','prompt-pill',pressed(!studioStarter(location.hash)))}
+      ${formStarters.map(item=>rb('starter',item.id,item.label,'prompt-pill',pressed(studioStarter(location.hash)===item))).join('')}
+    </div>
+    <blockquote>“${esc(defaultPrompt())}”</blockquote>
+    <p>Connect with HeartBadge to write your own prompt, customize a preview and save it in this browser.</p>
+    <p class="smallrow">For RoboParty RP1 hardware, ${rb('standard','','open Robots','textlink')} without signing in.</p></div>`;
   if(custom&&!concept)return top+prompt();
   if(editing())return top+`<div class="twocol edit-header"><b>Edit your design</b>${rb('edit-prompt','','Cancel edits','textlink')}</div>`+prompt();
 
@@ -569,7 +595,7 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
     <div class="estimate">${q.lines.map(([label,value,amount])=>`<div><span>${label}</span><b>${esc(value)}</b><strong>${amount===0?'Included':money(amount)}</strong></div>`).join('')}</div>
     <div class="twocol purpose-line"><b>${esc(tasks.find(t=>t[0]===r.task)?.[1]||'Purpose')}</b>${rb('step',1,'Edit purpose','textlink')}</div>
     ${r.purpose?`<p class="model-copy">${esc(r.purpose)}</p>`:''}
-    ${r.custom?`<div class="member-line">${icon('heart',18)}Connected as a demo HeartBadge member</div>`:''}
+    ${r.custom?`<div class="member-line">${icon('heart',18)}HeartBadge connected</div>`:''}
     <p class="smallrow">${icon('info',16)}This concept model saves a local preview order on this browser. Switch to Roboto 01 (RP1 or RP1 Pro) for live commercial orders.</p>`;
  }
 
@@ -628,8 +654,15 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
      if(i===Math.min(step,2))b.setAttribute('aria-current','step');else b.removeAttribute('aria-current');
      b.disabled=custom&&i>0&&(!concept||editing());
    });
+   $('#r-flow [data-key="2"]').textContent=custom?'Review':'Checkout';
    $('#r-flow .save-icon').disabled=custom&&(!concept||editing());
    $('#r-page').innerHTML=[buildScreen,taskScreen,review,doneScreen][step](r);
+   if(custom&&r.id==='roo'){
+     const credit='<p class="form-credit">Roo-Roo from JET-A-ROO · Created by Jim “Jet” Neilson and Dieter Sturm. This biped study is a digital concept.</p>';
+     const intro=$('.form-intro');
+     if(intro)intro.insertAdjacentHTML('afterend',credit);
+     else $('#r-page').insertAdjacentHTML('beforeend',credit);
+   }
    $('#r-total').innerHTML=footerTotals(r,q);
    if(reset)$('#r-scroll').scrollTop=0;
    if(focus)$$('[data-robot]').find(b=>b.dataset.robot===focus&&b.dataset.key===prev&&!b.disabled)?.focus({preventScroll:true});
@@ -685,7 +718,8 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
  function brief(r,id){
    const q=quote(r),m=lookup(r.id),commercial=Boolean(m?.forSale&&!r.custom);
    const lines=[
-    'STEADWELL ROBOTICS × ROBOPARTY OPEN-SOURCE HUMANOID BRIEF',
+    commercial?'STEADWELL ROBOTICS × ROBOPARTY OPEN-SOURCE HUMANOID BRIEF':'STEADWELL FORM · 3D CONCEPT',
+    ...(r.id==='roo'?['Roo-Roo from JET-A-ROO · Created by Jim “Jet” Neilson and Dieter Sturm.']:[]),
     (commercial?'Reference: ':'Concept ID: ')+id,
     'Generated: '+new Date().toISOString(),
     '',
@@ -697,7 +731,7 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
     ...q.lines.map(([k,name,amt])=>`  • ${k}: ${name}  [${amt===0?'Included':money(amt)}]`),
     r.training&&TP[r.training]?`  • Training: Steadwell Academy ${TP[r.training].name}  [${money(TP[r.training].price/100)}]`:undefined,
     '',
-    'Turnkey Total: '+money(q.total)+(commercial?` (or ${money(q.depositTotal)} Q1 2027 Build Slot Deposit)`:''),
+    (commercial?'Turnkey Total: ':'Illustrative estimate: ')+money(q.total)+(commercial?` (or ${money(q.depositTotal)} Q1 2027 Build Slot Deposit)`:''),
     '',
     'DEPLOYMENT BRIEF',
     '  Mission: '+(tasks.find(t=>t[0]===r.task)?.[1]||'General robotics R&D'),
@@ -865,7 +899,7 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
     return;
   }
   if(step===3){
-    receipt=null;if(custom){concept=null;draft=phrases[0][1];}else std=start('rp1');step=0;groupKey=custom?'finish':'finish';
+    receipt=null;if(custom){concept=null;draft=defaultPrompt();}else std=start('rp1');step=0;groupKey='finish';
   }else step++;
   render(true);
  }
@@ -916,16 +950,16 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
  }
 
  function handle(act,v,b){
-   if(act==='systems'||act==='robotics'||act==='training'){
+   if(act==='systems'||act==='robotics'||act==='training'||act==='custom'){
      route(act);
      if(act==='training'&&!b.closest('.mode-picker'))$('#training-title').focus();
      return;
    }
-   if(act==='login'){
+   if(act==='login'&&!openHeartBadge){
      setMember(true);close();
      if(active&&custom)render(true);
      else if(active)route('custom');
-     else toast('Demo member connected. Open Prompt Studio to generate custom concepts.');
+     else toast('Demo member connected. Open Form Studio to generate custom concepts.');
      return;
    }
    if(act==='sponsor-old'){heart();return;}
@@ -935,7 +969,11 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
    if(act==='full'){expand(!full);return;}
    if(['magnify','shrink','spin','reset-view'].includes(act)){stageApi?.action(act);return;}
    if(act==='room'){selected().scene=+v;draw();return;}
-   if(act==='custom'||act==='standard'){route(act==='standard'?'robotics':'custom');return;}
+   if(act==='starter'&&locked()){
+     route('custom',v==='roo'?'#form':studioRoute+'/'+v);
+     return;
+   }
+   if(act==='standard'){route('robotics');return;}
    if(act==='connect'){connect();return;}
    if(act==='library'){library();return;}
    if(act==='cancel'){close();return;}
@@ -951,7 +989,9 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
     const data=clean(entry.data);if(!data)return;
     close();
     if(data.custom){concept=data;draft=data.prompt;}else std=data;
-    route(data.custom?'custom':'robotics');if(entry.order){receipt=entry;step=3;render(true);}return;
+    step=0;
+    route(data.custom?'custom':'robotics');
+    if(entry.order){receipt=entry;step=3;render(true);}return;
    }
    if(locked()){if(act!=='step')connect();return;}
    const r=selected();
@@ -1082,7 +1122,7 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
  });
  $('#dialog').addEventListener('close',()=>{if(!$('#dialog').open)$('#dialog').classList.remove('catalog-dialog');});
  window.addEventListener('popstate',sync);
- window.addEventListener('hashchange',()=>{if(currentSection!==sectionFromHash())sync();});
+ window.addEventListener('hashchange',()=>{if(currentSection!==sectionFromHash()||custom)sync();});
  membership();sync();
  return {
   active:()=>active,

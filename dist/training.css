@@ -1,10 +1,10 @@
-/* Keep the three shop sections clear of the brand and account controls. */
+/* Keep the shop sections clear of the brand and account controls. */
 @media(min-width:701px){
   .mast{display:grid;grid-template-columns:1fr auto 1fr;gap:12px}
   .mode-picker{position:static;transform:none}
   .tools{justify-self:end}
 }
-@media(min-width:701px) and (max-width:1310px){
+@media(min-width:701px) and (max-width:1490px){
   .about-label{display:none}
   .about-btn{width:34px;height:34px;padding:0;justify-content:center}
 }
