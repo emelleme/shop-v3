@@ -1,6 +1,7 @@
 import { DEFAULT_TAX_CODE, resolveOrderFromBuild, resolveRoboticsOrderFromBuild } from '../_lib/catalog.mjs';
 import { restore } from '../../dist/model.mjs';
 import { clean as cleanRobot } from '../../dist/robot-model.mjs';
+import { isExternalCrowdfundingPayload, PURISM_CAMPAIGN_URL } from '../../dist/private-model.mjs';
 import { ambassadorPolicy, resolveAmbassadorAttribution, recordAmbassadorAttribution } from '../_lib/ambassadors.mjs';
 import { logOrderEvent } from '../_lib/crm.mjs';
 import { readHeartBadgeSession } from '../_lib/heartbadge.mjs';
@@ -41,6 +42,18 @@ export async function handleCreateCheckout({ request, env, fetchImpl = fetch, no
     body = await request.json();
   } catch {
     return Response.json({ error: 'Invalid JSON request body.' }, { status: 400 });
+  }
+
+  if (isExternalCrowdfundingPayload(body)) {
+    return Response.json(
+      {
+        error:
+          'Purism Librem 5 v2 crowdfunding contributions are processed directly by Purism and cannot be checked out through Steadwell retail checkout.',
+        code: 'external_crowdfunding',
+        campaignUrl: PURISM_CAMPAIGN_URL,
+      },
+      { status: 400 }
+    );
   }
 
   const taxCode = env?.STRIPE_TAX_CODE || DEFAULT_TAX_CODE;

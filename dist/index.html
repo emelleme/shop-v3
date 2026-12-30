@@ -13,7 +13,8 @@
   <link rel="stylesheet" href="./style.css?v=20261227gallery">
   <link rel="stylesheet" href="./robot.css?v=20261225b">
   <link rel="stylesheet" href="./training.css?v=20261227links">
-  <script type="module" src="./app.mjs?v=20261227links"></script>
+  <link rel="stylesheet" href="./private.css?v=20261230p1">
+  <script type="module" src="./app.mjs?v=20261230p1"></script>
 </head>
 <body>
   <header class="mast">
@@ -24,6 +25,7 @@
     <div class="mode-picker" aria-label="Shop sections" role="group">
       <button data-robot="systems" aria-pressed="false"><span data-icon="tablet"></span>Steadwellian</button>
       <button data-robot="robotics" aria-pressed="false"><span data-icon="bot"></span>Robots</button>
+      <button data-robot="private" aria-pressed="false"><span data-icon="shield"></span>Private</button>
       <button data-robot="training" aria-pressed="false"><span data-icon="academy"></span>Training</button>
     </div>
     <div class="tools">
@@ -139,6 +141,7 @@
       </div>
     </section>
   </main>
+  <main id="privateApp" aria-labelledby="private-title" hidden></main>
   <dialog id="dialog" aria-labelledby="modal-title"><div id="modal"></div></dialog>
   <div id="message" role="status" aria-live="polite" aria-atomic="true"></div>
   <noscript>Turn on JavaScript to configure this interactive build.</noscript>

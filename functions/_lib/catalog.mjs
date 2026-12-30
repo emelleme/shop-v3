@@ -10,6 +10,11 @@ import {
   DEPOSIT_PER_UNIT_USD,
 } from '../../dist/robot-model.mjs';
 import { TRAINING_TAX_CODE, defaultTrainingPackage } from './training.mjs';
+import { EXTERNAL_CROWDFUNDING_LISTING } from '../../dist/private-model.mjs';
+
+export const externalCrowdfundingCatalog = Object.freeze({
+  [EXTERNAL_CROWDFUNDING_LISTING.id]: EXTERNAL_CROWDFUNDING_LISTING,
+});
 
 export const DEFAULT_TAX_CODE = 'txcd_10000000';
 export const DEFAULT_SAAS_TAX_CODE = 'txcd_10103001';
@@ -306,6 +311,14 @@ export function roboticsCatalogSnapshot() {
       purchasable: true,
       shippable: true,
     };
+  }
+  return out;
+}
+
+export function externalCrowdfundingSnapshot() {
+  const out = {};
+  for (const [id, listing] of Object.entries(externalCrowdfundingCatalog)) {
+    out[id] = { ...listing };
   }
   return out;
 }

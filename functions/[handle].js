@@ -19,6 +19,9 @@ const RESERVED_SLUGS = new Set([
   'checkout',
   'support',
   'privacy',
+  'private',
+  'purism',
+  'freedom',
   'terms',
   'returns',
   'warranty',
@@ -39,11 +42,18 @@ export async function handleVanityReferral({ request, params, env, next, nowMs =
 
   const raw = String(params?.handle || '').trim();
   const clean = raw.replace(/^@+/, '');
+  const lower = clean.toLowerCase();
+  if (lower === 'private' || lower === 'purism' || lower === 'freedom') {
+    const url = new URL(request.url);
+    const dest = new URL('/', url.origin);
+    dest.hash = lower === 'private' ? '#private' : `#private/${lower}`;
+    return Response.redirect(dest.toString(), 302);
+  }
   if (
     !clean ||
     clean.includes('.') ||
     clean.includes('/') ||
-    RESERVED_SLUGS.has(clean.toLowerCase()) ||
+    RESERVED_SLUGS.has(lower) ||
     !/^[A-Za-z0-9][A-Za-z0-9_-]{1,39}$/.test(clean)
   ) {
     return typeof next === 'function' ? next() : new Response('Not Found', { status: 404 });

@@ -1,5 +1,6 @@
 import {robotBuilders} from './robotics.mjs';
 import {initTraining} from './training.mjs';
+import {initPrivate} from './private.mjs';
 import {products as P,interfaces,brains as ALL_BRAINS,extras,purposes,usd,seed,restore,getBrains,changeInterface,estimate,support,required,preset,calculateShipping,SHIPPING_THRESHOLD_CENTS,FLAT_SHIPPING_CENTS,sightLensQuote,ACCESS_PLANS,accessPlanInfo,trainingPackages as TP,TRAINING_BADGE_NAME} from './model.mjs';
 import {createSightLensWizard} from './lens-wizard.mjs';
 import {resolveProductLink,buildDeepLinkState,productPath} from './product-links.mjs';
@@ -1183,7 +1184,7 @@ function setExpanded(yes){
   $('#expand').focus({preventScroll:true});
 }
 function load(data){
-  if(!$('#trainingApp').hidden)robots.showSystems();
+  if(!$('#trainingApp').hidden||!$('#privateApp')?.hidden)robots.showSystems();
   close();resetSponsor();method='self';promos={};promoOpen={};promoDraft={};promoError={};build=restore(data);focusBrain=getBrains(build)[0]||'smol';go(0);
 }
 function handle(act,v,b){
@@ -1512,7 +1513,8 @@ const referralBridge={
     try{sessionStorage.removeItem('steadwell.referral');sessionStorage.removeItem('steadwell.referralSource');}catch{}
   }
 };
-const robots=robotBuilders({modal,close,esc,toast,colors,heart,updateCount,openHeartBadge:openHeartBadgeHub,getCatalogState:()=>catalogState,referral:referralBridge,systemOn:()=>{
+const privateUI=initPrivate({esc,toast,getHeartBadge:()=>hbClient.state});
+const robots=robotBuilders({modal,close,esc,toast,colors,heart,updateCount,openHeartBadge:openHeartBadgeHub,getCatalogState:()=>catalogState,referral:referralBridge,onPrivateSync:()=>privateUI.sync(),systemOn:()=>{
   if(view==='motion')view='part';
   if(expanded)setExpanded(false);
   highlight=null;stage();

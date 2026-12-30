@@ -43,6 +43,8 @@ const paths={
   copy:'<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M5 16a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2"/>',
   trash:'<path d="M3 6h18M9 5V3h6v2m4 1-1 14q0 1-1 1H7q-1 0-1-1L5 6m5 4v7m4-7v7"/>',
   lock:'<rect x="4" y="10" width="16" height="11" rx="2.5"/><path d="M7 10V7a5 5 0 0 1 10 0v3m-5 4v3"/>',
+  shield:'<path d="M12 2.5 4.5 5.5v6c0 5 3.3 8.7 7.5 10 4.2-1.3 7.5-5 7.5-10v-6L12 2.5Z"/><path d="m9 12 2 2 4-4"/>',
+  phone:'<rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M10.5 18h3"/>',
   target:'<circle cx="12" cy="12" r="9.5"/><circle cx="12" cy="12" r="5.5"/><circle cx="12" cy="12" r="1.5"/>',
   hand:'<path d="M18 11V6.5a1.5 1.5 0 0 0-3 0V10m0-4.5v-1a1.5 1.5 0 0 0-3 0V10m0-5.5a1.5 1.5 0 0 0-3 0V11m0-3.5a1.5 1.5 0 0 0-3 0v7.2a6 6 0 0 0 6 6h1.5a5.5 5.5 0 0 0 5.5-5.5V11a1.5 1.5 0 0 0-3 0"/>',
   truck:'<rect x="1.5" y="5" width="13.5" height="11" rx="1.8"/><path d="M15 9h4l3.5 3.8V16H15V9Z"/><circle cx="6" cy="17.5" r="2.2"/><circle cx="18.2" cy="17.5" r="2.2"/>',

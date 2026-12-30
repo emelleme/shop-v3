@@ -1,4 +1,9 @@
-import { DEFAULT_TAX_CODE, publicCatalogSnapshot, roboticsCatalogSnapshot } from '../_lib/catalog.mjs';
+import {
+  DEFAULT_TAX_CODE,
+  externalCrowdfundingSnapshot,
+  publicCatalogSnapshot,
+  roboticsCatalogSnapshot,
+} from '../_lib/catalog.mjs';
 import { parseAllowedCountries, resolveShippingPolicy, stripeModeFromKey } from '../_lib/stripe.mjs';
 import { defaultTrainingSnapshot, listTrainingAvailability } from '../_lib/training.mjs';
 
@@ -25,6 +30,7 @@ export async function onRequestGet({ env }) {
       stripeMode,
       products: publicCatalogSnapshot(),
       robotics: roboticsCatalogSnapshot(),
+      externalCrowdfunding: externalCrowdfundingSnapshot(),
       training,
     },
     {

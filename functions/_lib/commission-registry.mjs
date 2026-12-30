@@ -180,6 +180,17 @@ export const COMMISSION_REGISTRY_SKUS = Object.freeze([
     excluded: true,
     notes: 'Excluded (0%) custom optical lab fulfillment.',
   },
+  {
+    sku: 'purism-librem-5-v2',
+    name: 'Purism Librem 5 v2 (External Crowdfunding)',
+    category: 'external_crowdfunding',
+    tier: 'excluded',
+    priceCents: 159900,
+    priceLabel: '$1,599 (external on puri.sm)',
+    defaultRateBps: 0,
+    excluded: true,
+    notes: 'Excluded (0%) — external Purism crowdfunding campaign; no Steadwell checkout or commission.',
+  },
 ]);
 
 export const PERMANENTLY_EXCLUDED_SKUS = new Set(
