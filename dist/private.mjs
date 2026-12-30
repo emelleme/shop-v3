@@ -33,6 +33,14 @@ const ROUTE_TITLES = {
   roadmap: 'Steadwell Private Launch Roadmap · Steadwell Solutions',
 };
 
+const DEFAULT_STAGE_FOR_TAB = {
+  overview: 'phone',
+  purism: 'phone',
+  freedom: 'campaign',
+  developers: 'stack',
+  roadmap: 'campaign',
+};
+
 function usd(n) {
   return '$' + Number(n || 0).toLocaleString('en-US');
 }
@@ -44,10 +52,23 @@ export function privateSubrouteFromHash(hash = location.hash) {
   return null;
 }
 
-export function initPrivate({ esc, toast, getHeartBadge }) {
+export function initPrivate({ esc, toast, colors = [], getHeartBadge }) {
   const root = document.getElementById('privateApp');
-  if (!root) return { sync() {}, open() {}, subroute: () => null };
+  if (!root) return { sync() {}, subroute: () => null };
 
+  const stageEl = document.getElementById('private-stage');
+  const stageViewsEl = document.getElementById('pv-stage-views');
+  const displayEl = document.getElementById('pv-display');
+  const captionEl = document.getElementById('pv-caption');
+  const colorsEl = document.getElementById('pv-colors');
+  const flowEl = document.getElementById('pv-flow');
+  const scrollEl = document.getElementById('pv-scroll');
+  const pageEl = document.getElementById('pv-page');
+  const totalEl = document.getElementById('pv-total');
+
+  let lastSub = null;
+  let stageView = 'phone';
+  let stageColor = 0;
   let activeTile = 'cora';
   let killSwitches = { modem: true, wifiBt: true, camMic: true };
   let plannerOrders = CAMPAIGN_SNAPSHOT.communityGoalOrders;
@@ -60,6 +81,7 @@ export function initPrivate({ esc, toast, getHeartBadge }) {
     progressPct: 0,
   };
   let communityLoaded = false;
+  let pledgeStatus = 'pledged_intent';
   let pledgeBusy = false;
   let pledgeResult = null;
   let pledgeError = '';
@@ -72,12 +94,17 @@ export function initPrivate({ esc, toast, getHeartBadge }) {
       if (data?.community) {
         community = data.community;
         communityLoaded = true;
-        if (!root.hidden && privateSubrouteFromHash() === 'freedom') render();
+        if (!root.hidden) {
+          renderStage();
+          renderFooter(privateSubrouteFromHash() || 'overview');
+          const pill = pageEl?.querySelector('[data-pv-tally]');
+          if (pill) pill.textContent = `${community.totalUnitsPledged} / ${community.goalOrders} logged`;
+        }
       }
     } catch {}
   }
 
-  function phoneMockupHtml() {
+  function phoneStageHtml() {
     const tiles = ECOSYSTEM_STACK.slice(0, 6);
     const active = tiles.find((t) => t.id === activeTile) || tiles[0];
     const airGapped = !killSwitches.modem && !killSwitches.wifiBt;
@@ -98,13 +125,13 @@ export function initPrivate({ esc, toast, getHeartBadge }) {
       </button>`;
     };
 
-    return `<div class="pv-device-wrap">
+    return `<div class="pv-device-wrap enter">
       <div class="pv-phone-stage">
         <div class="pv-phone" aria-label="Steadwell Private Mobile interface concept">
           <div class="pv-phone-ear" aria-hidden="true"></div>
           <div class="pv-screen">
             <div class="pv-screen-brand">STEADWELL PRIVATE</div>
-            <div class="pv-screen-heart" aria-hidden="true">${icon('heart', 22)}</div>
+            <div class="pv-screen-heart" aria-hidden="true">${icon('heart', 19)}</div>
             <div class="pv-screen-greet">
               <b>Good morning.</b>
               <small>Your intelligence is with you.</small>
@@ -130,451 +157,406 @@ export function initPrivate({ esc, toast, getHeartBadge }) {
           </div>
           <div class="pv-phone-homebar" aria-hidden="true"></div>
         </div>
-        <div class="pv-switches" role="group" aria-label="Simulated physical hardware kill switches">
+        <div class="pv-switches" role="group" aria-label="Physical hardware kill switches">
           ${switchBtn('modem', 'Cellular')}
           ${switchBtn('wifiBt', 'Wi-Fi / BT')}
           ${switchBtn('camMic', 'Cam / Mic')}
         </div>
       </div>
-      <p class="pv-device-caption">Interactive concept · Flip the physical kill switches on the right bezel to test air-gapped CoRA &amp; Trellis operation. Hardware inspired by Purism Librem 5 v2.</p>
     </div>`;
   }
 
-  function subnavHtml(current) {
-    return `<nav class="pv-subnav" aria-label="Steadwell Private sections">
-      <div class="pv-tabs">
-        ${PRIVATE_ROUTES.map(
-          (r) => `<a class="pv-tab" href="${r.hash}" data-pv-nav="${r.hash}" ${
-            current === r.id ? 'aria-current="page"' : ''
-          }>${esc(r.shortLabel)}</a>`
-        ).join('')}
+  function stackStageHtml() {
+    return `<div class="pv-stage-board enter">
+      <div class="pv-board-head">
+        <b>Native RISC-V + PureOS Stack</b>
+        <span class="pv-badge">Zero Browser / Node / Python</span>
       </div>
-      <a class="pv-subnav-cta" href="${PURISM_CAMPAIGN_URL}" target="_blank" rel="noopener">
-        Back Librem 5 v2 on Purism ${icon('ext', 14)}
-      </a>
-    </nav>`;
-  }
-
-  function overviewHtml() {
-    return `<section class="pv-hero">
-      <div>
-        <div class="pv-kicker">${icon('shield', 16)} Steadwell Private™ <span class="pv-pill">Librem 5 v2 × Steadwell</span></div>
-        <h1 id="private-title" tabindex="-1">Your device. Your intelligence. <span>Your world.</span></h1>
-        <p class="pv-lede">
-          Steadwell Private is our ultra-secure, privacy-preserving hardware and intelligence line.
-          Purism builds the sovereign hardware foundation; Steadwell brings the local-first intelligence ecosystem to life.
-        </p>
-        <p class="pv-motto">The internet is a feature, not a requirement.</p>
-        <div class="pv-actions">
-          <a class="pv-btn emerald" href="#private/freedom" data-pv-nav="#private/freedom">${icon('heart', 16)} Join 100 Hearts for Freedom</a>
-          <a class="pv-btn primary" href="#private/purism" data-pv-nav="#private/purism">Explore Librem 5 v2 Specs ${icon('arrow', 16)}</a>
-          <a class="pv-btn secondary" href="${PURISM_CAMPAIGN_URL}" target="_blank" rel="noopener">Official Purism Campaign ${icon('ext', 15)}</a>
-        </div>
-      </div>
-      ${phoneMockupHtml()}
-    </section>
-
-    <section class="pv-section">
-      <div class="pv-section-head">
-        <div>
-          <div class="pv-kicker">Product family</div>
-          <h2>The Steadwell Private collection</h2>
-          <p class="pv-section-sub">A full line of sovereign hardware targets — anchored by Librem 5 v2 as our proposed flagship mobile development target.</p>
-        </div>
-        <span class="pv-pill is-warn">Proposed collection · Partnership with Purism not yet confirmed</span>
-      </div>
-      <div class="pv-grid-3">
-        ${PRIVATE_FAMILY.map(
-          (item) => `<article class="pv-card">
-            <div class="pv-card-top">
-              <h3>${esc(item.name)}</h3>
-              <span class="pv-pill">${esc(item.status)}</span>
-            </div>
-            <p class="pv-card-purpose">${esc(item.purpose)}</p>
-            <p>${esc(item.detail)}</p>
-          </article>`
-        ).join('')}
-      </div>
-      <div class="pv-callout">
-        <b>Accessibility commitment:</b> Our existing affordable Steadwell terminals remain a core priority. Privacy and personal intelligence should never be available exclusively to people who can afford a $1,599 smartphone.
-      </div>
-    </section>
-
-    <section class="pv-section">
-      <div class="pv-section-head">
-        <div>
-          <div class="pv-kicker">Steadwell terminal stack</div>
-          <h2>What makes it a Steadwell terminal?</h2>
-          <p class="pv-section-sub">Physically disconnect your phone from every external network and still converse with CoRA, search your Trellis, organize contacts, and work with your personal knowledge. When you choose to reconnect, Swarm extends your intelligence through your own private Steadwell infrastructure.</p>
-        </div>
-      </div>
-      <div class="pv-table-wrap">
-        <table class="pv-table">
-          <thead><tr><th>Technology</th><th>Role on Steadwell Private</th></tr></thead>
-          <tbody>
-            ${ECOSYSTEM_STACK.map(
-              (row) => `<tr><td>${esc(row.name)}</td><td>${esc(row.role)}</td></tr>`
-            ).join('')}
-          </tbody>
-        </table>
-      </div>
-    </section>
-
-    <section class="pv-section">
-      <div class="pv-section-head">
-        <div>
-          <div class="pv-kicker">Deep dive</div>
-          <h2>Explore the initiative</h2>
-        </div>
-      </div>
-      <div class="pv-grid-2">
-        <article class="pv-card">
-          <h3>Purism × Librem 5 v2 Hardware</h3>
-          <p>SpacemiT K3 eight-core RISC-V, 8 GB RAM, 128 GB storage, PureOS GNU/Linux, physical kill switches, and honest hardware limitations.</p>
-          <div><a class="pv-btn secondary" href="#private/purism" data-pv-nav="#private/purism">Inspect specs &amp; campaign status ${icon('arrow', 15)}</a></div>
-        </article>
-        <article class="pv-card">
-          <h3>100 Hearts for Freedom</h3>
-          <p>Help Purism secure 100 additional orders ($159,900 direct contribution) ahead of the Feb 15, 2027 campaign deadline.</p>
-          <div><a class="pv-btn secondary" href="#private/freedom" data-pv-nav="#private/freedom">Open campaign planner ${icon('arrow', 15)}</a></div>
-        </article>
-        <article class="pv-card">
-          <h3>RISC-V &amp; PureOS Engineering</h3>
-          <p>Six-layer native RISC-V inference architecture with zero browser, Node.js, or Python overhead in production.</p>
-          <div><a class="pv-btn secondary" href="#private/developers" data-pv-nav="#private/developers">View architecture &amp; targets ${icon('arrow', 15)}</a></div>
-        </article>
-        <article class="pv-card">
-          <h3>Transparent Launch Sequence</h3>
-          <p>Proposed milestones from December 2026 community launch through Q1–Q4 2027 engineering and 2028 commercial targets.</p>
-          <div><a class="pv-btn secondary" href="#private/roadmap" data-pv-nav="#private/roadmap">Review launch roadmap ${icon('arrow', 15)}</a></div>
-        </article>
-      </div>
-    </section>`;
-  }
-
-  function purismHtml() {
-    const s = CAMPAIGN_SNAPSHOT;
-    return `<section class="pv-section">
-      <div class="pv-section-head">
-        <div>
-          <div class="pv-kicker">${icon('phone', 16)} External Crowdfunding · Purism</div>
-          <h1 id="private-title" tabindex="-1" style="margin:6px 0 0;font-size:clamp(1.85rem,3vw,2.65rem);letter-spacing:-.04em">Librem 5 v2 × Steadwell Private</h1>
-          <p class="pv-section-sub">Eight-core RISC-V · PureOS GNU/Linux · 8 GB RAM · Physical hardware kill switches. Backed directly through Purism’s official crowdfunding campaign.</p>
-        </div>
-        <div class="pv-actions">
-          <a class="pv-btn emerald" href="${PURISM_CAMPAIGN_URL}" target="_blank" rel="noopener">Order directly on puri.sm ($1,599) ${icon('ext', 15)}</a>
-          <a class="pv-btn secondary" href="#private/freedom" data-pv-nav="#private/freedom">Log 100 Hearts Support</a>
-        </div>
-      </div>
-
-      <div class="pv-metrics">
-        <div class="pv-metric">
-          <small>Campaign progress</small>
-          <strong>${s.currentOrders} / ${s.goalOrders.toLocaleString('en-US')}</strong>
-          <span>${s.percentFunded}% funded as of ${esc(s.asOfLabel)}</span>
-        </div>
-        <div class="pv-metric">
-          <small>Remaining orders</small>
-          <strong>${s.remainingOrders.toLocaleString('en-US')}</strong>
-          <span>~${s.ordersPerDayNeeded} orders/day needed</span>
-        </div>
-        <div class="pv-metric">
-          <small>Campaign deadline</small>
-          <strong>${esc(s.deadlineLabel)}</strong>
-          <span>${s.daysRemaining} days remaining</span>
-        </div>
-        <div class="pv-metric">
-          <small>Campaign price</small>
-          <strong>${usd(s.unitPriceUsd)}</strong>
-          <span>Payment plan available · Est. ${esc(s.targetDelivery)}</span>
-        </div>
-      </div>
-
-      <div class="pv-progress-bar" role="progressbar" aria-valuenow="${s.percentFunded}" aria-valuemin="0" aria-valuemax="100" aria-label="Purism Librem 5 v2 campaign progress">
-        <div class="pv-progress-fill" style="width:${s.percentFunded}%"></div>
-      </div>
-      <p class="pv-section-sub" style="margin-top:6px;font-size:.85rem">Source: Purism’s official campaign as of ${esc(s.asOfLabel)}. Production delivery (${esc(s.targetDelivery)}) is projected, not guaranteed.</p>
-    </section>
-
-    <section class="pv-section">
-      <div class="pv-section-head">
-        <div>
-          <div class="pv-kicker">Announced specifications</div>
-          <h2>Why this hardware matters</h2>
-          <p class="pv-section-sub">The combination of RISC-V, removable storage, physical privacy controls, and native GNU/Linux lets us build Flat Inference and Steadwell Swarm without fundamental dependence on Android or iOS.</p>
-        </div>
-      </div>
-      <div class="pv-table-wrap">
-        <table class="pv-table">
-          <thead><tr><th>Component</th><th>Announced specification</th></tr></thead>
-          <tbody>
-            ${LIBREM_5_V2_SPECS.map(
-              (row) => `<tr><td>${esc(row.component)}</td><td>${esc(row.spec)}</td></tr>`
-            ).join('')}
-          </tbody>
-        </table>
-      </div>
-    </section>
-
-    <section class="pv-section">
-      <div class="pv-section-head">
-        <div>
-          <div class="pv-kicker">Engineering transparency</div>
-          <h2>Important hardware limitations to account for</h2>
-        </div>
-      </div>
-      <ul class="pv-list">
-        ${HARDWARE_LIMITATIONS.map((item) => `<li>${esc(item)}</li>`).join('')}
-      </ul>
-      <div class="pv-callout is-warn">
-        <b>Non-custodial crowdfunding disclosure:</b>
-        <ul class="pv-list" style="margin-top:8px">
-          ${CROWDFUNDING_DISCLOSURES.map((d) => `<li>${esc(d)}</li>`).join('')}
-        </ul>
-      </div>
-      <pre class="pv-code" aria-label="External crowdfunding catalog classification">${esc(
-        JSON.stringify(
-          {
-            type: EXTERNAL_CROWDFUNDING_LISTING.type,
-            manufacturer: EXTERNAL_CROWDFUNDING_LISTING.manufacturer,
-            product: EXTERNAL_CROWDFUNDING_LISTING.product,
-            price: EXTERNAL_CROWDFUNDING_LISTING.price,
-            currency: EXTERNAL_CROWDFUNDING_LISTING.currency,
-            checkout: EXTERNAL_CROWDFUNDING_LISTING.checkout,
-            deliveryGuaranteed: EXTERNAL_CROWDFUNDING_LISTING.deliveryGuaranteed,
-            refundable: EXTERNAL_CROWDFUNDING_LISTING.refundable,
-            ambassadorCommission: EXTERNAL_CROWDFUNDING_LISTING.ambassadorCommission,
-            partnershipStatus: EXTERNAL_CROWDFUNDING_LISTING.partnershipStatus,
-          },
-          null,
-          2
-        )
-      )}</pre>
-    </section>`;
-  }
-
-  function freedomHtml() {
-    const plan = computeCommunityPlan(plannerOrders);
-    const hbSnap = typeof getHeartBadge === 'function' ? getHeartBadge() : null;
-    const defaultHandle = hbSnap?.session?.handle || hbSnap?.session?.displayId || '';
-
-    return `<section class="pv-section">
-      <div class="pv-section-head">
-        <div>
-          <div class="pv-kicker">${icon('heart', 16)} Community Campaign</div>
-          <h1 id="private-title" tabindex="-1" style="margin:6px 0 0;font-size:clamp(1.85rem,3vw,2.65rem);letter-spacing:-.04em">100 Hearts for Freedom</h1>
-          <p class="pv-section-sub">Bringing together Steadwellians, HeartBadge members, open-source developers, and privacy advocates to help Purism secure 100 additional Librem 5 v2 campaign orders.</p>
-        </div>
-        <a class="pv-btn emerald" href="${PURISM_CAMPAIGN_URL}" target="_blank" rel="noopener">Back directly on puri.sm ${icon('ext', 15)}</a>
-      </div>
-
-      <div class="pv-planner">
-        <h3>Steadwell community campaign planner</h3>
-        <p>Drag to model community order targets across the remaining ${CAMPAIGN_SNAPSHOT.daysRemaining} days before ${esc(CAMPAIGN_SNAPSHOT.deadlineLabel)}.</p>
-        <div class="pv-slider-row">
-          <div class="pv-slider-head">
-            <span>Community order target</span>
-            <strong id="pv-plan-orders">${plan.orders.toLocaleString('en-US')} orders</strong>
-          </div>
-          <input id="pv-plan-slider" class="pv-slider" type="range" min="25" max="1000" step="25" value="${plan.orders}" aria-label="Community order target">
-          <div class="pv-slider-marks"><span>25</span><span>100 (target)</span><span>250</span><span>500</span><span>1,000</span></div>
-        </div>
-        <div class="pv-planner-stats">
-          <div class="pv-planner-stat">
-            <small>Potential direct campaign contributions</small>
-            <strong id="pv-plan-usd">${usd(plan.directContributionUsd)}</strong>
-          </div>
-          <div class="pv-planner-stat">
-            <small>Share of Purism’s 2,500-order goal</small>
-            <strong id="pv-plan-share">${plan.shareOfPurismGoalPct}%</strong>
-          </div>
-          <div class="pv-planner-stat">
-            <small>Daily community target</small>
-            <strong id="pv-plan-daily">${plan.dailyCommunityTarget} orders / day</strong>
-          </div>
-        </div>
-        <p style="margin-top:12px;font-size:.78rem;color:#9eb8a7">Illustrative projections assuming fully funded $1,599 device pledges directly on puri.sm, excluding fees and extras.</p>
-      </div>
-
-      <div class="pv-grid-2">
-        <div>
-          <h3 style="margin:0 0 10px;font-size:1.1rem">Community milestones</h3>
-          <div class="pv-table-wrap">
-            <table class="pv-table">
-              <thead><tr><th>Community milestone</th><th>Campaign contribution</th></tr></thead>
-              <tbody>
-                ${COMMUNITY_MILESTONES.map(
-                  (m) => `<tr class="${m.supporters === 100 ? 'is-highlight' : ''}">
-                    <td>${m.supporters.toLocaleString('en-US')} supporters${m.supporters === 100 ? ' · Goal' : ''}</td>
-                    <td>${usd(m.contributionUsd)}</td>
-                  </tr>`
-                ).join('')}
-              </tbody>
-            </table>
-          </div>
-          <div class="pv-callout" style="margin-top:14px">
-            <b>Commemorative Freedom Heart credential:</b> We plan to recognize verified campaign supporters with a commemorative Freedom Heart credential through HeartBadge — with no financial rewards promised and no paid membership required.
-          </div>
-        </div>
-
-        <div class="pv-card" style="background:#fff">
-          <div class="pv-card-top">
-            <h3>Log your support (non-custodial)</h3>
-            <span class="pv-pill">${community.totalUnitsPledged} / ${community.goalOrders} logged</span>
-          </div>
-          <p>Count your pledge toward our 100 Hearts for Freedom community tally. <b>Zero payment is collected here</b> — complete your actual order directly on <a href="${PURISM_CAMPAIGN_URL}" target="_blank" rel="noopener">puri.sm</a>.</p>
-          <div class="pv-progress-bar" aria-label="100 Hearts community tally">
-            <div class="pv-progress-fill" style="width:${community.progressPct}%"></div>
-          </div>
-          <form id="pv-pledge-form" class="pv-form">
-            <div class="pv-form-row">
-              <div class="pv-field">
-                <label for="pv-handle">HeartBadge username (optional)</label>
-                <input id="pv-handle" name="handle" type="text" placeholder="@yourname" value="${esc(defaultHandle)}" autocomplete="username">
-              </div>
-              <div class="pv-field">
-                <label for="pv-email">Email (optional)</label>
-                <input id="pv-email" name="email" type="email" placeholder="you@domain.com" autocomplete="email">
-              </div>
-            </div>
-            <div class="pv-form-row">
-              <div class="pv-field">
-                <label for="pv-status">Campaign status</label>
-                <select id="pv-status" name="status">
-                  <option value="pledged_intent">Planning to back on puri.sm</option>
-                  <option value="ordered_on_purism">Already backed Librem 5 v2 on puri.sm</option>
-                </select>
-              </div>
-              <div class="pv-field">
-                <label for="pv-units">Librem 5 v2 units</label>
-                <input id="pv-units" name="units" type="number" min="1" max="20" value="1">
-              </div>
-            </div>
-            <div class="pv-field">
-              <label for="pv-note">Optional note for the community</label>
-              <textarea id="pv-note" name="note" placeholder="Why sovereign RISC-V hardware matters to you (optional)"></textarea>
-            </div>
-            <label class="pv-check">
-              <input id="pv-ack" name="purismAcknowledged" type="checkbox" required>
-              <span>I understand all Librem 5 v2 payments go directly to Purism on puri.sm, contributions are non-refundable, delivery is not guaranteed, Steadwell’s retail return policy does not apply, and Freedom Heart recognition carries no financial reward.</span>
-            </label>
-            ${pledgeError ? `<p style="color:#a4362f;font-weight:700;margin:0;font-size:.86rem">${esc(pledgeError)}</p>` : ''}
-            ${pledgeResult ? `<div class="pv-callout" style="margin-top:0">${esc(pledgeResult)}</div>` : ''}
-            <button type="submit" class="pv-btn primary" ${pledgeBusy ? 'disabled' : ''}>
-              ${pledgeBusy ? 'Saving support…' : 'Record non-custodial support'}
-            </button>
-          </form>
-        </div>
-      </div>
-
-      <div class="pv-callout is-warn">
-        <b>Important crowdfunding disclosures:</b> Purism explicitly states that campaign contributions are <b>non-refundable</b> and delivery is <b>not guaranteed</b>. This is a rolling campaign, meaning development funds may be spent before the 2,500-order target is reached. Steadwell’s standard 30-day retail return policy and ambassador commission program do not apply to these pledges.
-      </div>
-    </section>`;
-  }
-
-  function developersHtml() {
-    return `<section class="pv-section">
-      <div class="pv-section-head">
-        <div>
-          <div class="pv-kicker">${icon('chip', 16)} Engineering Initiative</div>
-          <h1 id="private-title" tabindex="-1" style="margin:6px 0 0;font-size:clamp(1.85rem,3vw,2.65rem);letter-spacing:-.04em">RISC-V &amp; PureOS Engineering</h1>
-          <p class="pv-section-sub">Our first engineering objective is a native RISC-V inference runtime that requires zero browser, Node.js, or Python in production — keeping PureOS intact for device management, communications, and drivers.</p>
-        </div>
-        <span class="pv-pill">Native RISC-V executable · Flat Inference</span>
-      </div>
-
-      <h3 style="margin:0 0 12px;font-size:1.1rem">Proposed six-layer software architecture</h3>
-      <div class="pv-stack">
+      <div class="pv-stage-layers">
         ${RISCV_ARCHITECTURE_LAYERS.map(
-          (layer) => `<div class="pv-layer">
-            <span class="pv-layer-num">${esc(layer.level)}</span>
+          (layer) => `<div class="pv-stage-layer">
+            <code>${esc(layer.level)}</code>
             <div>
               <b>${esc(layer.name)}</b>
-              <span>${esc(layer.detail)}</span>
+              <small>${esc(layer.detail)}</small>
             </div>
           </div>`
         ).join('')}
       </div>
-      <div class="pv-callout">
-        <b>Start today on open RISC-V hardware:</b> We are beginning development on existing RISC-V evaluation boards and Linux environments immediately rather than waiting until 2028, contributing upstream wherever possible on drivers, power management, and local inference kernels.
-      </div>
-    </section>
-
-    <section class="pv-section">
-      <div class="pv-section-head">
-        <div>
-          <div class="pv-kicker">Proposed performance targets</div>
-          <h2>Lightweight runtime &amp; memory envelope</h2>
-          <p class="pv-section-sub">These are engineering goals for our RISC-V runtime initiative — <b>not measured Librem 5 v2 benchmarks</b>.</p>
-        </div>
-        <span class="pv-pill is-warn">Engineering goals · Not measured benchmarks</span>
-      </div>
-      <div class="pv-table-wrap">
-        <table class="pv-table">
-          <thead><tr><th>Capability</th><th>Initial target</th></tr></thead>
-          <tbody>
-            ${PERFORMANCE_TARGETS.map(
-              (row) => `<tr><td>${esc(row.capability)}</td><td>${esc(row.target)}</td></tr>`
-            ).join('')}
-          </tbody>
-        </table>
-      </div>
-    </section>`;
+    </div>`;
   }
 
-  function roadmapHtml() {
-    return `<section class="pv-section">
-      <div class="pv-section-head">
-        <div>
-          <div class="pv-kicker">${icon('clock', 16)} Proposed Launch Sequence</div>
-          <h1 id="private-title" tabindex="-1" style="margin:6px 0 0;font-size:clamp(1.85rem,3vw,2.65rem);letter-spacing:-.04em">Transparent Engineering &amp; Campaign Roadmap</h1>
-          <p class="pv-section-sub">How we intend to support Purism’s Librem 5 v2 campaign while developing native RISC-V intelligence in parallel.</p>
+  function campaignStageHtml() {
+    const s = CAMPAIGN_SNAPSHOT;
+    const plan = computeCommunityPlan(plannerOrders);
+    return `<div class="pv-stage-board enter">
+      <div class="pv-board-head">
+        <b>Librem 5 v2 × 100 Hearts for Freedom</b>
+        <span class="pv-badge">${s.daysRemaining} days left</span>
+      </div>
+      <div class="pv-board-metrics">
+        <div class="pv-board-stat">
+          <small>Purism campaign</small>
+          <strong>${s.currentOrders} / ${s.goalOrders.toLocaleString('en-US')}</strong>
+          <span>${s.percentFunded}% as of ${esc(s.asOfLabel)}</span>
         </div>
-        <span class="pv-pill is-warn">Proposed milestones · Unconfirmed partnership</span>
+        <div class="pv-board-stat">
+          <small>Steadwell target</small>
+          <strong data-pv-stage-orders>${plan.orders.toLocaleString('en-US')} Hearts</strong>
+          <span data-pv-stage-usd>${usd(plan.directContributionUsd)} (${plan.shareOfPurismGoalPct}% of goal)</span>
+        </div>
+        <div class="pv-board-stat">
+          <small>Deadline</small>
+          <strong>${esc(s.deadlineLabel)}</strong>
+          <span>~${s.ordersPerDayNeeded} orders/day overall</span>
+        </div>
+        <div class="pv-board-stat">
+          <small>Logged by community</small>
+          <strong>${community.totalUnitsPledged} / ${community.goalOrders}</strong>
+          <span>Non-custodial · Direct on puri.sm</span>
+        </div>
+      </div>
+      <div>
+        <div class="pv-meter" aria-label="Purism campaign progress"><div style="width:${s.percentFunded}%"></div></div>
+        <small style="font-size:.75rem;color:#526357">Direct Purism crowdfunding ($1,599) · Non-refundable · Est. ${esc(s.targetDelivery)} (projected)</small>
+      </div>
+    </div>`;
+  }
+
+  function renderStage() {
+    if (!stageEl || !displayEl || !stageViewsEl || !captionEl) return;
+    stageEl.dataset.color = String(stageColor);
+
+    const viewButtons = [
+      ['phone', 'phone', 'Terminal'],
+      ['stack', 'chip', 'RISC-V Stack'],
+      ['campaign', 'heart', '100 Hearts'],
+    ];
+    stageViewsEl.innerHTML = viewButtons
+      .map(
+        ([id, ic, label]) =>
+          `<button type="button" data-pv-view="${id}" aria-pressed="${stageView === id}">${icon(ic, 16)}${esc(label)}</button>`
+      )
+      .join('');
+
+    displayEl.innerHTML =
+      stageView === 'stack'
+        ? stackStageHtml()
+        : stageView === 'campaign'
+          ? campaignStageHtml()
+          : phoneStageHtml();
+
+    captionEl.innerHTML = `<span>STEADWELL PRIVATE™ · EXTERNAL CROWDFUNDING</span>
+      <strong>Purism Librem 5 v2</strong>
+      <div class="stage-telemetry"><em>SpacemiT K3 RISC-V</em><em>8 GB · 128 GB</em><em>PureOS</em><em>Kill Switches</em></div>`;
+
+    if (colorsEl && colors.length) {
+      colorsEl.innerHTML = colors
+        .map(
+          ([name, hex], idx) =>
+            `<button type="button" class="swatch" data-pv-color="${idx}" style="--color:${hex}" aria-pressed="${idx === stageColor}" aria-label="${esc(name)} studio background" title="${esc(name)} background"></button>`
+        )
+        .join('');
+    }
+  }
+
+  function renderNav(sub) {
+    if (!flowEl) return;
+    flowEl.innerHTML = PRIVATE_ROUTES.map(
+      (r) =>
+        `<a href="${r.hash}" data-pv-nav="${r.hash}" ${sub === r.id ? 'aria-current="page"' : ''}>${esc(r.shortLabel)}</a>`
+    ).join('');
+  }
+
+  function renderFooter(sub) {
+    if (!totalEl) return;
+    if (sub === 'freedom') {
+      const plan = computeCommunityPlan(plannerOrders);
+      totalEl.innerHTML = `<div class="sum" aria-live="polite">
+        <small>100 Hearts Goal · ${community.totalUnitsPledged}/${community.goalOrders} logged</small>
+        <strong id="pv-foot-usd">${usd(plan.directContributionUsd)}</strong>
+        <span id="pv-foot-sub">${plan.orders.toLocaleString('en-US')} orders · ${plan.dailyCommunityTarget}/day · Direct on puri.sm</span>
+      </div>
+      <a class="primary" href="${PURISM_CAMPAIGN_URL}" target="_blank" rel="noopener">Back on Purism ${icon('ext', 16)}</a>`;
+      return;
+    }
+    if (sub === 'overview') {
+      totalEl.innerHTML = `<div class="sum" aria-live="polite">
+        <small>Librem 5 v2 · Purism Campaign</small>
+        <strong>${usd(CAMPAIGN_SNAPSHOT.unitPriceUsd)}</strong>
+        <span>225 / 2,500 orders (9%) · Ends ${esc(CAMPAIGN_SNAPSHOT.deadlineLabel)}</span>
+      </div>
+      <a class="primary" href="#private/freedom" data-pv-nav="#private/freedom">${icon('heart', 16)} Join 100 Hearts</a>`;
+      return;
+    }
+    totalEl.innerHTML = `<div class="sum" aria-live="polite">
+      <small>External Crowdfunding · Non-custodial</small>
+      <strong>${usd(CAMPAIGN_SNAPSHOT.unitPriceUsd)}</strong>
+      <span>Non-refundable · Est. ${esc(CAMPAIGN_SNAPSHOT.targetDelivery)} (projected)</span>
+    </div>
+    <a class="primary" href="${PURISM_CAMPAIGN_URL}" target="_blank" rel="noopener">Back on Purism ${icon('ext', 16)}</a>`;
+  }
+
+  function overviewPageHtml() {
+    return `<div class="pv-eyebrow">${icon('shield', 15)} Steadwell Private™ <span class="pv-badge">Proposed Collection</span></div>
+      <h1 id="private-title" tabindex="-1">Your device. Your intelligence. Your world.</h1>
+      <p class="description">Steadwell Private is our ultra-secure, privacy-preserving hardware and intelligence line. Purism builds the sovereign hardware foundation; Steadwell brings the local-first intelligence ecosystem to life.</p>
+      <div class="pv-quote">The internet is a feature, not a requirement.</div>
+
+      <div class="pv-block">
+        <div class="pv-block-head">
+          <h2>The Steadwell Private collection</h2>
+          <span class="pv-badge is-warn">Partnership proposed</span>
+        </div>
+        <p class="pv-sub">Librem 5 v2 is our flagship mobile development target, subject to successful hardware completion and a formal agreement with Purism.</p>
+        <div class="pv-cards">
+          ${PRIVATE_FAMILY.map(
+            (item) => `<article class="pv-item-card">
+              <div class="pv-item-top"><b>${esc(item.name)}</b><span class="pv-badge">${esc(item.status)}</span></div>
+              <div class="pv-item-role">${esc(item.purpose)}</div>
+              <p>${esc(item.detail)}</p>
+            </article>`
+          ).join('')}
+        </div>
+        <div class="pv-note">
+          <b>Accessibility commitment:</b> Our existing affordable Steadwell terminals remain essential. Privacy and personal intelligence should never be reserved exclusively for people who can afford a $1,599 phone.
+        </div>
       </div>
 
-      <div class="pv-roadmap">
-        ${LAUNCH_SEQUENCE.map(
-          (step) => `<article class="pv-step">
-            <div class="pv-step-when">${esc(step.window)}</div>
-            <div>
-              <h3>${esc(step.title)}</h3>
-              <p>${esc(step.detail)}</p>
+      <div class="pv-block">
+        <div class="pv-block-head"><h2>What makes it a Steadwell terminal?</h2></div>
+        <p class="pv-sub">Physically sever every external radio and still talk with CoRA, search your Trellis, and work with your personal memory. Reconnect whenever you choose to extend compute across Steadwell Swarm.</p>
+        <dl class="spec-list">
+          ${ECOSYSTEM_STACK.map((row) => `<div><dt>${esc(row.name)}</dt><dd>${esc(row.role)}</dd></div>`).join('')}
+        </dl>
+      </div>`;
+  }
+
+  function purismPageHtml() {
+    const s = CAMPAIGN_SNAPSHOT;
+    return `<div class="pv-eyebrow">${icon('phone', 15)} Purism Crowdfunding <span class="pv-badge">As of ${esc(s.asOfLabel)}</span></div>
+      <h1 id="private-title" tabindex="-1">Purism Librem 5 v2</h1>
+      <p class="description">Eight-core SpacemiT K3 RISC-V, PureOS GNU/Linux, 8 GB RAM, removable 4,500 mAh battery, and physical hardware kill switches. Backed directly on Purism’s official campaign.</p>
+
+      <div class="spec-chips">
+        <div><small>Campaign progress</small><b>${s.currentOrders} of ${s.goalOrders.toLocaleString('en-US')} (${s.percentFunded}%)</b></div>
+        <div><small>Remaining orders</small><b>${s.remainingOrders.toLocaleString('en-US')} (~${s.ordersPerDayNeeded}/day)</b></div>
+        <div><small>Campaign deadline</small><b>${esc(s.deadlineLabel)} (${s.daysRemaining} days)</b></div>
+        <div><small>Target delivery</small><b>${esc(s.targetDelivery)} (projected)</b></div>
+      </div>
+      <div class="pv-meter" role="progressbar" aria-valuenow="${s.percentFunded}" aria-valuemin="0" aria-valuemax="100" aria-label="Purism campaign progress"><div style="width:${s.percentFunded}%"></div></div>
+      <p class="smallrow" style="margin-top:6px">Campaign price: <b>$1,599</b> (payment plan available on puri.sm). Delivery is projected, not guaranteed.</p>
+
+      <div class="pv-block">
+        <div class="pv-block-head"><h2>Announced specifications</h2></div>
+        <dl class="spec-list">
+          ${LIBREM_5_V2_SPECS.map((row) => `<div><dt>${esc(row.component)}</dt><dd>${esc(row.spec)}</dd></div>`).join('')}
+        </dl>
+      </div>
+
+      <div class="pv-block">
+        <div class="pv-block-head"><h2>Hardware limitations to account for</h2></div>
+        <ul class="pv-bullet-list">
+          ${HARDWARE_LIMITATIONS.map((item) => `<li>${esc(item)}</li>`).join('')}
+        </ul>
+      </div>
+
+      <div class="pv-note is-warn">
+        <b>Non-custodial crowdfunding disclosures:</b>
+        <ul>${CROWDFUNDING_DISCLOSURES.map((d) => `<li>${esc(d)}</li>`).join('')}</ul>
+      </div>
+
+      <details class="pv-details">
+        <summary>Inspect catalog isolation record (external_crowdfunding)</summary>
+        <pre class="pv-code">${esc(
+          JSON.stringify(
+            {
+              type: EXTERNAL_CROWDFUNDING_LISTING.type,
+              manufacturer: EXTERNAL_CROWDFUNDING_LISTING.manufacturer,
+              product: EXTERNAL_CROWDFUNDING_LISTING.product,
+              price: EXTERNAL_CROWDFUNDING_LISTING.price,
+              currency: EXTERNAL_CROWDFUNDING_LISTING.currency,
+              checkout: EXTERNAL_CROWDFUNDING_LISTING.checkout,
+              deliveryGuaranteed: EXTERNAL_CROWDFUNDING_LISTING.deliveryGuaranteed,
+              refundable: EXTERNAL_CROWDFUNDING_LISTING.refundable,
+              ambassadorCommission: EXTERNAL_CROWDFUNDING_LISTING.ambassadorCommission,
+              partnershipStatus: EXTERNAL_CROWDFUNDING_LISTING.partnershipStatus,
+            },
+            null,
+            2
+          )
+        )}</pre>
+      </details>`;
+  }
+
+  function freedomPageHtml() {
+    const plan = computeCommunityPlan(plannerOrders);
+    const hbSnap = typeof getHeartBadge === 'function' ? getHeartBadge() : null;
+    const defaultHandle = hbSnap?.session?.handle || hbSnap?.session?.displayId || '';
+
+    return `<div class="pv-eyebrow">${icon('heart', 15)} Community Initiative <span class="pv-badge" data-pv-tally>${community.totalUnitsPledged} / ${community.goalOrders} logged</span></div>
+      <h1 id="private-title" tabindex="-1">100 Hearts for Freedom</h1>
+      <p class="description">Uniting Steadwellians, HeartBadge members, open-source builders, and privacy advocates to help Purism secure 100 additional Librem 5 v2 orders before ${esc(CAMPAIGN_SNAPSHOT.deadlineLabel)}.</p>
+
+      <div class="pv-planner">
+        <div class="pv-planner-top">
+          <label for="pv-plan-slider"><span>Community order target</span></label>
+          <strong id="pv-plan-orders">${plan.orders.toLocaleString('en-US')} orders</strong>
+        </div>
+        <input id="pv-plan-slider" class="pv-slider" type="range" min="25" max="1000" step="25" value="${plan.orders}" aria-label="Community order target">
+        <div class="pv-slider-marks"><span>25</span><span>100 (goal)</span><span>250</span><span>500</span><span>1,000</span></div>
+        <div class="pv-planner-grid">
+          <div class="pv-planner-cell"><small>Direct contribution</small><strong id="pv-plan-usd">${usd(plan.directContributionUsd)}</strong></div>
+          <div class="pv-planner-cell"><small>Share of Purism goal</small><strong id="pv-plan-share">${plan.shareOfPurismGoalPct}%</strong></div>
+          <div class="pv-planner-cell"><small>Daily target</small><strong id="pv-plan-daily">${plan.dailyCommunityTarget} / day</strong></div>
+        </div>
+        <div class="pv-planner-foot">Illustrative projections assuming fully funded $1,599 device pledges directly on puri.sm, excluding fees and extras.</div>
+      </div>
+
+      <div class="pv-block">
+        <div class="pv-block-head">
+          <h2>Log your support (non-custodial)</h2>
+          <span class="pv-badge">Zero payment here</span>
+        </div>
+        <p class="pv-sub">Count your pledge toward our 100 Hearts tally and commemorative <b>Freedom Heart</b> credential recognition (no financial reward promised; no paid HeartBadge required). Complete your actual contribution directly on <a class="textlink" href="${PURISM_CAMPAIGN_URL}" target="_blank" rel="noopener">puri.sm</a>.</p>
+
+        <form id="pv-pledge-form" class="pv-form">
+          <div class="pv-form-grid">
+            <div class="pv-field">
+              <label for="pv-handle">HeartBadge username</label>
+              <input id="pv-handle" name="handle" type="text" placeholder="@yourname" value="${esc(defaultHandle)}" autocomplete="username">
             </div>
-          </article>`
-        ).join('')}
+            <div class="pv-field">
+              <label for="pv-email">Email (optional)</label>
+              <input id="pv-email" name="email" type="email" placeholder="you@domain.com" autocomplete="email">
+            </div>
+          </div>
+          <div class="pv-field">
+            <label>Campaign status</label>
+            <div class="switch" style="margin-top:0" role="group" aria-label="Campaign status">
+              <button type="button" data-pv-status="pledged_intent" aria-pressed="${pledgeStatus === 'pledged_intent'}">Planning to back</button>
+              <button type="button" data-pv-status="ordered_on_purism" aria-pressed="${pledgeStatus === 'ordered_on_purism'}">Already backed on puri.sm</button>
+            </div>
+            <input type="hidden" name="status" value="${esc(pledgeStatus)}">
+          </div>
+          <div class="pv-form-grid">
+            <div class="pv-field">
+              <label for="pv-units">Librem 5 v2 units</label>
+              <input id="pv-units" name="units" type="number" min="1" max="20" value="1">
+            </div>
+            <div class="pv-field">
+              <label for="pv-note">Short note (optional)</label>
+              <input id="pv-note" name="note" type="text" maxlength="240" placeholder="Why sovereign RISC-V matters">
+            </div>
+          </div>
+          <label class="pv-check" for="pv-ack">
+            <input id="pv-ack" name="purismAcknowledged" type="checkbox" required>
+            <span>I understand all Librem 5 v2 payments go directly to Purism on puri.sm, contributions are non-refundable, delivery is not guaranteed, Steadwell’s retail return policy does not apply, and Freedom Heart recognition carries no financial reward.</span>
+          </label>
+          ${pledgeError ? `<p class="promo-err" style="margin:0;font-weight:700">${esc(pledgeError)}</p>` : ''}
+          ${pledgeResult ? `<div class="pv-note" style="margin:0">${esc(pledgeResult)}</div>` : ''}
+          <button type="submit" class="secondary wide" style="margin-top:2px" ${pledgeBusy ? 'disabled' : ''}>
+            ${pledgeBusy ? 'Saving support…' : 'Record non-custodial support'}
+          </button>
+        </form>
       </div>
 
-      <div class="pv-callout is-warn">
+      <div class="pv-block">
+        <div class="pv-block-head"><h2>Community milestones</h2></div>
+        <div class="pv-timeline">
+          ${COMMUNITY_MILESTONES.map(
+            (m) => `<div class="pv-milestone-row ${m.supporters === 100 ? 'is-goal' : ''}">
+              <span>${m.supporters.toLocaleString('en-US')} supporters${m.supporters === 100 ? ' · Community target' : ''}</span>
+              <b>${usd(m.contributionUsd)}</b>
+            </div>`
+          ).join('')}
+        </div>
+      </div>`;
+  }
+
+  function developersPageHtml() {
+    return `<div class="pv-eyebrow">${icon('chip', 15)} RISC-V Initiative <span class="pv-badge">Native Executable</span></div>
+      <h1 id="private-title" tabindex="-1">RISC-V &amp; PureOS Engineering</h1>
+      <p class="description">Our first engineering objective is a native RISC-V inference runtime that requires zero browser, Node.js, or Python in production — keeping PureOS intact for device management, communications, and hardware drivers.</p>
+
+      <div class="pv-note">
+        <b>Starting now on open RISC-V boards:</b> We are developing on existing RISC-V evaluation boards and Linux environments immediately rather than waiting until 2028, contributing upstream wherever possible.
+      </div>
+
+      <div class="pv-block">
+        <div class="pv-block-head"><h2>Proposed six-layer software stack</h2></div>
+        <div class="pv-cards">
+          ${RISCV_ARCHITECTURE_LAYERS.map(
+            (layer) => `<div class="pv-item-card">
+              <div class="pv-item-top"><b>${esc(layer.level)} · ${esc(layer.name)}</b></div>
+              <p>${esc(layer.detail)}</p>
+            </div>`
+          ).join('')}
+        </div>
+      </div>
+
+      <div class="pv-block">
+        <div class="pv-block-head">
+          <h2>Proposed performance targets</h2>
+          <span class="pv-badge is-warn">Engineering goals</span>
+        </div>
+        <p class="pv-sub">These are target memory and latency budgets — <b>not measured Librem 5 v2 benchmarks</b>.</p>
+        <dl class="spec-list">
+          ${PERFORMANCE_TARGETS.map((row) => `<div><dt>${esc(row.capability)}</dt><dd>${esc(row.target)}</dd></div>`).join('')}
+        </dl>
+      </div>`;
+  }
+
+  function roadmapPageHtml() {
+    return `<div class="pv-eyebrow">${icon('clock', 15)} Proposed Launch Sequence <span class="pv-badge is-warn">Unconfirmed Partnership</span></div>
+      <h1 id="private-title" tabindex="-1">Transparent Launch Roadmap</h1>
+      <p class="description">How we plan to mobilize community support for Purism’s Librem 5 v2 campaign while building native RISC-V personal intelligence in parallel.</p>
+
+      <div class="pv-block" style="margin-top:14px;padding-top:14px">
+        <div class="pv-cards">
+          ${LAUNCH_SEQUENCE.map(
+            (step) => `<article class="pv-item-card">
+              <div class="pv-item-role">${esc(step.window)}</div>
+              <div class="pv-item-top"><b>${esc(step.title)}</b></div>
+              <p>${esc(step.detail)}</p>
+            </article>`
+          ).join('')}
+        </div>
+      </div>
+
+      <div class="pv-note is-warn">
         <b>Transparency notice:</b> These are proposed Steadwell milestones. No partnership, hardware allocation, reseller authorization, or software compatibility has been confirmed by Purism yet.
       </div>
-    </section>`;
+
+      <div class="pv-note">
+        <b>Technology with a Heart. Freedom by Design.</b> Read the full narrative on <a class="textlink" href="https://steadwell.solutions/private" target="_blank" rel="noopener">steadwell.solutions/private</a> or review our policies in the <a class="textlink" href="/legal/">Steadwell Trust Center</a>.
+      </div>`;
   }
 
-  function render() {
+  function renderPanel(resetScroll = false) {
     const sub = privateSubrouteFromHash() || 'overview';
     document.title = ROUTE_TITLES[sub] || ROUTE_TITLES.overview;
-    let body = overviewHtml();
-    if (sub === 'purism') body = purismHtml();
-    else if (sub === 'freedom') body = freedomHtml();
-    else if (sub === 'developers') body = developersHtml();
-    else if (sub === 'roadmap') body = roadmapHtml();
+    renderNav(sub);
 
-    root.innerHTML = `<div class="pv-shell">
-      ${subnavHtml(sub)}
-      ${body}
-      <footer class="pv-footer-band">
-        <div>
-          <b>Technology with a Heart. Freedom by Design.</b>
-          <small>A phone that belongs to you. Intelligence that works for you. Memory that travels with you.</small>
-        </div>
-        <div class="pv-actions">
-          <a class="pv-btn secondary" href="https://steadwell.solutions/private" target="_blank" rel="noopener">Steadwell Private Home ${icon('ext', 15)}</a>
-          <a class="pv-btn emerald" href="${PURISM_CAMPAIGN_URL}" target="_blank" rel="noopener">Official Purism Campaign ${icon('ext', 15)}</a>
-        </div>
-      </footer>
-    </div>`;
+    let html = overviewPageHtml();
+    if (sub === 'purism') html = purismPageHtml();
+    else if (sub === 'freedom') html = freedomPageHtml();
+    else if (sub === 'developers') html = developersPageHtml();
+    else if (sub === 'roadmap') html = roadmapPageHtml();
+
+    if (pageEl) pageEl.innerHTML = html;
+    renderFooter(sub);
+    if (resetScroll && scrollEl) scrollEl.scrollTop = 0;
+  }
+
+  function renderAll(resetScroll = false) {
+    const sub = privateSubrouteFromHash() || 'overview';
+    if (sub !== lastSub) {
+      stageView = DEFAULT_STAGE_FOR_TAB[sub] || 'phone';
+      lastSub = sub;
+    }
+    renderStage();
+    renderPanel(resetScroll);
   }
 
   root.addEventListener('click', (e) => {
@@ -585,21 +567,42 @@ export function initPrivate({ esc, toast, getHeartBadge }) {
       if (location.hash !== targetHash) {
         history.pushState(null, '', location.pathname + location.search + targetHash);
       }
-      render();
-      root.scrollTo({ top: 0, behavior: 'smooth' });
+      renderAll(true);
+      return;
+    }
+    const viewBtn = e.target.closest('[data-pv-view]');
+    if (viewBtn) {
+      stageView = viewBtn.dataset.pvView;
+      renderStage();
+      return;
+    }
+    const colorBtn = e.target.closest('[data-pv-color]');
+    if (colorBtn) {
+      stageColor = Number(colorBtn.dataset.pvColor) || 0;
+      renderStage();
       return;
     }
     const tileBtn = e.target.closest('[data-pv-tile]');
     if (tileBtn) {
       activeTile = tileBtn.dataset.pvTile;
-      render();
+      renderStage();
       return;
     }
     const swBtn = e.target.closest('[data-pv-switch]');
     if (swBtn) {
       const k = swBtn.dataset.pvSwitch;
       killSwitches = { ...killSwitches, [k]: !killSwitches[k] };
-      render();
+      renderStage();
+      return;
+    }
+    const stBtn = e.target.closest('[data-pv-status]');
+    if (stBtn) {
+      pledgeStatus = stBtn.dataset.pvStatus;
+      root.querySelectorAll('[data-pv-status]').forEach((b) =>
+        b.setAttribute('aria-pressed', String(b.dataset.pvStatus === pledgeStatus))
+      );
+      const hidden = root.querySelector('input[name="status"]');
+      if (hidden) hidden.value = pledgeStatus;
     }
   });
 
@@ -611,10 +614,18 @@ export function initPrivate({ esc, toast, getHeartBadge }) {
       const uEl = root.querySelector('#pv-plan-usd');
       const sEl = root.querySelector('#pv-plan-share');
       const dEl = root.querySelector('#pv-plan-daily');
+      const fUsd = root.querySelector('#pv-foot-usd');
+      const fSub = root.querySelector('#pv-foot-sub');
+      const stOrd = root.querySelector('[data-pv-stage-orders]');
+      const stUsd = root.querySelector('[data-pv-stage-usd]');
       if (oEl) oEl.textContent = `${plan.orders.toLocaleString('en-US')} orders`;
       if (uEl) uEl.textContent = usd(plan.directContributionUsd);
       if (sEl) sEl.textContent = `${plan.shareOfPurismGoalPct}%`;
-      if (dEl) dEl.textContent = `${plan.dailyCommunityTarget} orders / day`;
+      if (dEl) dEl.textContent = `${plan.dailyCommunityTarget} / day`;
+      if (fUsd) fUsd.textContent = usd(plan.directContributionUsd);
+      if (fSub) fSub.textContent = `${plan.orders.toLocaleString('en-US')} orders · ${plan.dailyCommunityTarget}/day · Direct on puri.sm`;
+      if (stOrd) stOrd.textContent = `${plan.orders.toLocaleString('en-US')} Hearts`;
+      if (stUsd) stUsd.textContent = `${usd(plan.directContributionUsd)} (${plan.shareOfPurismGoalPct}% of goal)`;
     }
   });
 
@@ -626,7 +637,7 @@ export function initPrivate({ esc, toast, getHeartBadge }) {
     pledgeBusy = true;
     pledgeError = '';
     pledgeResult = null;
-    render();
+    renderPanel(false);
     try {
       const res = await fetch('/api/private/pledge', {
         method: 'POST',
@@ -652,7 +663,7 @@ export function initPrivate({ esc, toast, getHeartBadge }) {
       pledgeError = 'Network error — please try again.';
     } finally {
       pledgeBusy = false;
-      render();
+      renderAll(false);
     }
   });
 
@@ -660,7 +671,7 @@ export function initPrivate({ esc, toast, getHeartBadge }) {
     sync() {
       const sub = privateSubrouteFromHash();
       if (!sub) return;
-      render();
+      renderAll(true);
       if (!communityLoaded || sub === 'freedom') loadCommunityStats();
     },
     subroute: privateSubrouteFromHash,

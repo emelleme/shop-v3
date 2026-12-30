@@ -243,6 +243,7 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
    $('#trainingApp').hidden=!training;
    const privEl=$('#privateApp');if(privEl)privEl.hidden=!priv;
    document.body.classList.toggle('robot-mode',active);
+   document.body.classList.toggle('no-saved-builds',priv||training);
    $$('.mode-picker button').forEach(button=>button.setAttribute('aria-pressed',button.dataset.robot===(custom?'robotics':next)));
    if(priv)onPrivateSync?.();
    else if(training)document.title='Live AI training · Steadwell Academy';

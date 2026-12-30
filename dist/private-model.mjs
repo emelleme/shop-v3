@@ -43,7 +43,7 @@ export const PRIVATE_ROUTES = Object.freeze([
   { id: 'overview', hash: '#private', label: 'Steadwell Private', shortLabel: 'Overview' },
   { id: 'purism', hash: '#private/purism', label: 'Purism × Librem 5 v2', shortLabel: 'Librem 5 v2' },
   { id: 'freedom', hash: '#private/freedom', label: '100 Hearts for Freedom', shortLabel: '100 Hearts' },
-  { id: 'developers', hash: '#private/developers', label: 'RISC-V & PureOS', shortLabel: 'Developers' },
+  { id: 'developers', hash: '#private/developers', label: 'RISC-V & PureOS', shortLabel: 'RISC-V' },
   { id: 'roadmap', hash: '#private/roadmap', label: 'Launch Roadmap', shortLabel: 'Roadmap' },
 ]);
 

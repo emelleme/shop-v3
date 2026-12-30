@@ -10,17 +10,17 @@
   <link rel="preload" href="./assets/terminal.jpg" as="image">
   <link rel="preload" href="./assets/sound-pocket.png?v=20261226sp2" as="image">
   <link rel="icon" href="./assets/mark.svg">
-  <link rel="stylesheet" href="./style.css?v=20261227gallery">
+  <link rel="stylesheet" href="./style.css?v=20261230p3">
   <link rel="stylesheet" href="./robot.css?v=20261225b">
-  <link rel="stylesheet" href="./training.css?v=20261227links">
-  <link rel="stylesheet" href="./private.css?v=20261230p1">
-  <script type="module" src="./app.mjs?v=20261230p1"></script>
+  <link rel="stylesheet" href="./training.css?v=20261230p3">
+  <link rel="stylesheet" href="./private.css?v=20261230p3">
+  <script type="module" src="./app.mjs?v=20261230p3"></script>
 </head>
 <body>
   <header class="mast">
     <div class="brand-wrap">
-      <div class="brand"><span class="mark"><img src="./assets/mark.svg" alt=""></span><span>Steadwell<span class="brandtail"> Solutions</span></span></div>
-      <button type="button" class="about-btn" data-act="about" aria-label="What is Steadwell?" title="What is Steadwell?"><span data-icon="info"></span><span class="about-label">What is Steadwell?</span></button>
+      <button type="button" class="brand" data-robot="systems" aria-label="Steadwell Solutions home"><span class="mark"><img src="./assets/mark.svg" alt=""></span><span>Steadwell<span class="brandtail"> Solutions</span></span></button>
+      <button type="button" class="about-btn" data-act="about" aria-label="What is Steadwell?" title="What is Steadwell?"><span data-icon="info"></span></button>
     </div>
     <div class="mode-picker" aria-label="Shop sections" role="group">
       <button data-robot="systems" aria-pressed="false"><span data-icon="tablet"></span>Steadwellian</button>
@@ -29,7 +29,8 @@
       <button data-robot="training" aria-pressed="false"><span data-icon="academy"></span>Training</button>
     </div>
     <div class="tools">
-      <button class="saved" data-act="library" aria-label="Saved builds"><span data-icon="bookmark"></span><span class="long">Saved builds</span><span id="saved-count"></span></button>
+      <button class="saved" data-act="library" aria-label="Saved builds"><span data-icon="bookmark"></span><span class="long">Saved</span><span id="saved-count"></span></button>
+      <button type="button" class="explore-btn" data-act="sitetree" aria-label="Site directory" title="Explore Steadwell directory"><span data-icon="layout"></span><span class="explore-label">Explore</span></button>
       <button class="heartbutton" data-act="heart"><span data-icon="heart"></span><span id="connect-label">Connect</span></button>
     </div>
   </header>
@@ -141,7 +142,24 @@
       </div>
     </section>
   </main>
-  <main id="privateApp" aria-labelledby="private-title" hidden></main>
+  <main id="privateApp" aria-label="Steadwell Private studio" hidden>
+    <section class="stage" id="private-stage" aria-label="Steadwell Private preview" data-color="0">
+      <div class="studio" aria-hidden="true"></div>
+      <div class="stage-tools">
+        <div class="views" id="pv-stage-views" role="group" aria-label="Steadwell Private preview mode"></div>
+      </div>
+      <div id="pv-display"></div>
+      <div class="stage-foot">
+        <div class="product-label" id="pv-caption" aria-live="polite"></div>
+        <div role="group" aria-label="Studio background color" id="pv-colors"></div>
+      </div>
+    </section>
+    <section class="panel" id="private-panel" aria-label="Explore Steadwell Private">
+      <nav id="pv-flow" aria-label="Steadwell Private sections"></nav>
+      <div id="pv-scroll"><div id="pv-page"></div></div>
+      <footer id="pv-total" aria-label="Campaign summary"></footer>
+    </section>
+  </main>
   <dialog id="dialog" aria-labelledby="modal-title"><div id="modal"></div></dialog>
   <div id="message" role="status" aria-live="polite" aria-atomic="true"></div>
   <noscript>Turn on JavaScript to configure this interactive build.</noscript>

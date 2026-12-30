@@ -12,11 +12,23 @@ button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-vis
 button:disabled{opacity:.5;cursor:default}
 .ic{vertical-align:middle;flex-shrink:0;display:inline-block}
 b,strong,h1,h2,h3{font-weight:700}
-.mast,.brand-wrap,.brand,.about-btn,.tools,.saved,.heartbutton,.views,.views button,.circle,.stage-tools,.stage-foot,#colors,nav,.group-title,.under,.guide,.toggle,.primary,.secondary,footer,.twocol,.modal-header,.row-info,.extra-row,.order-row,.bookmark-row,.switch,.switch button,.goal,.smallrow,.label,.hint{display:flex;align-items:center}
-.brand-wrap{gap:12px;min-width:0}
-.about-btn{gap:6px;min-height:34px;padding:0 12px;border-radius:999px;border:1px solid #d6dcd7;background:#f7f9f7;color:#273b2e;font-size:.82rem;font-weight:700;letter-spacing:-.015em;white-space:nowrap}
-.about-btn:hover{background:#eaf2ec;border-color:#9fb8a5;color:#14281b}
-.about-btn .ic{width:15px;height:15px;color:var(--green)}
+.mast,.brand-wrap,.brand,.about-btn,.explore-btn,.tools,.saved,.heartbutton,.views,.views button,.circle,.stage-tools,.stage-foot,#colors,nav,.group-title,.under,.guide,.toggle,.primary,.secondary,footer,.twocol,.modal-header,.row-info,.extra-row,.order-row,.bookmark-row,.switch,.switch button,.goal,.smallrow,.label,.hint{display:flex;align-items:center}
+.brand-wrap{gap:10px;min-width:0;flex-shrink:0}
+.brand{white-space:nowrap;flex-shrink:0;text-decoration:none;color:inherit}
+.about-btn{justify-content:center;width:34px;height:34px;padding:0;border-radius:999px;border:1px solid #d6dcd7;background:#f7f9f7;color:#273b2e;font-size:.82rem;font-weight:700;flex-shrink:0}
+.about-btn:hover,.explore-btn:hover{background:#eaf2ec;border-color:#9fb8a5;color:#14281b}
+.about-btn .ic,.explore-btn .ic{width:16px;height:16px;color:var(--green)}
+.explore-btn{gap:7px;min-height:38px;padding:0 14px;border-radius:999px;border:1px solid #d6dcd7;background:#f7f9f7;color:#1c2e22;font-size:.88rem;font-weight:700;letter-spacing:-.015em;white-space:nowrap}
+.sitetree-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:14px 0 6px}
+.sitetree-col{display:grid;gap:6px;align-content:start}
+.sitetree-col.is-wide{grid-column:1/-1}
+.sitetree-head{font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.11em;color:#526157;padding:2px 4px}
+.sitetree-item{display:flex;align-items:flex-start;gap:10px;width:100%;text-align:left;padding:10px 12px;border-radius:12px;border:1px solid #e2e7e2;background:#f7f9f6;text-decoration:none;color:inherit;transition:background .15s,border-color .15s}
+.sitetree-item:hover{background:#eaf3ec;border-color:#a5c2ae}
+.sitetree-item .ic{color:var(--green);margin-top:2px;width:18px;height:18px}
+.sitetree-item b{display:flex;align-items:center;gap:5px;font-size:.92rem;letter-spacing:-.02em;color:#14251b}
+.sitetree-item small{display:block;margin-top:2px;font-size:.79rem;line-height:1.35;color:#546057;font-weight:400}
+@media(max-width:520px){.sitetree-grid{grid-template-columns:1fr}}
 .about-mark{width:24px;height:24px;border-radius:6px;background:#122019;padding:2px;vertical-align:-4px;margin-right:4px}
 .about-pillars{display:grid;gap:10px;margin:16px 0}
 .about-pillars>div{display:flex;align-items:flex-start;gap:12px;padding:12px 14px;border-radius:12px;background:#f4f6f3;border:1px solid #e2e7e1}
@@ -33,8 +45,9 @@ b,strong,h1,h2,h3{font-weight:700}
 .mark{background:#122019;width:40px;height:40px;border-radius:11px;display:grid;place-items:center}
 .mark img{width:100%}
 .brandtail{font-weight:400;letter-spacing:-.055em}
-.tools{gap:clamp(16px,2.3vw,44px)}
-.saved,.heartbutton{gap:9px;font-weight:700;letter-spacing:-.02em;font-size:.95rem;min-height:42px}
+.tools{gap:clamp(8px,1.1vw,16px);flex-shrink:0}
+.saved,.heartbutton{gap:8px;font-weight:700;letter-spacing:-.02em;font-size:.92rem;min-height:40px;white-space:nowrap}
+body.no-saved-builds .saved{display:none}
 .heartbutton{border:1px solid #d6d8d5;padding:0 18px;border-radius:30px}
 .heartbutton:hover,.circle:hover{background:#f0f4ee}
 .heartbutton .ic,.heart-hero .ic,.modal-header h2 .ic{color:#c33e49;stroke-width:2}
@@ -305,7 +318,8 @@ footer .primary{min-width:48%;height:clamp(54px,6.85vh,68px);font-size:clamp(1re
 .recommend button{margin-top:11px}
 .label{font-size:1rem;font-weight:700;gap:9px;margin:23px 0 9px;letter-spacing:-.02em}
 .label span{font-size:.9rem;color:#646663;font-weight:400}
-textarea,input,select{width:100%;padding:13px 15px;border:1px solid #cbd0cb;border-radius:10px;line-height:1.4;background:white;appearance:none}
+textarea,input:not([type=checkbox]):not([type=radio]):not([type=range]),select{width:100%;padding:13px 15px;border:1px solid #cbd0cb;border-radius:10px;line-height:1.4;background:white;appearance:none}
+input[type=checkbox],input[type=radio]{width:18px;height:18px;margin:0;flex:none;accent-color:var(--green);cursor:pointer}
 textarea{resize:vertical;display:block}
 textarea[hidden]{display:none}
 textarea::placeholder{color:#707770}

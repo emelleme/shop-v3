@@ -587,20 +587,44 @@ function specs(k){
 function about(){
   modal(`<img src="./assets/mark.svg" alt="" class="about-mark"> What is Steadwell?`,`<div class="heart-hero"><span class="tag">Private, local-first intelligence</span>
     <h3>AI hardware and open robots you actually own.</h3>
-    <p>Steadwell Solutions builds personal AI interfaces, private desktop computers, and turnkey open-source robots — designed to run voice, vision, and memory on hardware in your room with zero mandatory cloud.</p></div>
+    <p>Steadwell Solutions builds personal AI interfaces, private desktop computers, sovereign RISC-V initiatives, and turnkey open-source robots — designed to run voice, vision, and memory on hardware in your room with zero mandatory cloud.</p></div>
     <div class="about-pillars">
       <div>${icon('tablet',20)}<span><b>Interfaces</b><small>CoRA TH-01 tablet, Steadwell Sight (open-source Brilliant Halo smart glasses), and Steadwell Sound Pocket (screenless audio wearable).</small></span></div>
       <div>${icon('chip',20)}<span><b>Private Brains</b><small>VITA Edge, VITA Studio, and Foundry GX1 run CoRA voice and Trellis memory locally on your own network.</small></span></div>
+      <div>${icon('shield',20)}<span><b>Steadwell Private</b><small>Supporting Purism’s RISC-V Librem 5 v2 with 100 Hearts for Freedom and native local inference on PureOS.</small></span></div>
       <div>${icon('bot',20)}<span><b>Open Robots</b><small>Turnkey RoboParty Roboto 01 (RP1 &amp; RP1 Pro) humanoids, QUACK, and open-CAD custom builds you can inspect and extend.</small></span></div>
     </div>
     <div class="about-actions">
       ${btn('go-steadwellian','','Build a Steadwellian','primary wide')}
-      ${btn('go-robots','','Explore Robots','secondary wide')}
-      <a class="about-ext" href="/start/">Become a Steadwell Ambassador →</a>
-      <a class="about-ext" href="/ambassador/">Ambassador Dashboard →</a>
-      <button class="about-ext" data-robot="training">Explore Steadwell Academy training ${icon('arrow',14)}</button>
-      <a class="about-ext" href="/products/">All product links →</a>
-      <a class="about-ext" href="https://steadwell.solutions" target="_blank" rel="noopener">Visit steadwell.solutions ${icon('ext',14)}</a>
+      ${btn('go-private','','Steadwell Private','secondary wide')}
+      ${btn('sitetree','','Open full site directory →','textlink')}
+    </div>`);
+  $('#dialog').classList.add('spec-dialog');
+}
+function sitetree(){
+  modal(`<img src="./assets/mark.svg" alt="" class="about-mark"> Steadwell Directory`,`<p style="margin-top:4px">Jump directly to any studio, product catalog, ambassador workspace, or policy center.</p>
+    <div class="sitetree-grid">
+      <div class="sitetree-col">
+        <span class="sitetree-head">Shop Studios</span>
+        <button type="button" class="sitetree-item" data-act="go-steadwellian">${icon('tablet',18)}<span><b>Steadwellian Builder</b><small>CoRA TH-01, Sight, Sound Pocket, VITA &amp; Foundry</small></span></button>
+        <button type="button" class="sitetree-item" data-act="go-robots">${icon('bot',18)}<span><b>Robots Studio</b><small>Roboto 01 (RP1 &amp; RP1 Pro) &amp; 3D Prompt Studio</small></span></button>
+        <button type="button" class="sitetree-item" data-act="go-private">${icon('shield',18)}<span><b>Steadwell Private</b><small>Librem 5 v2 × 100 Hearts for Freedom</small></span></button>
+        <button type="button" class="sitetree-item" data-act="go-training">${icon('academy',18)}<span><b>Academy Training</b><small>Workshop ($500) &amp; Studio ($1,000) live cohorts</small></span></button>
+      </div>
+      <div class="sitetree-col">
+        <span class="sitetree-head">Directory &amp; Programs</span>
+        <a class="sitetree-item" href="/products/">${icon('shop',18)}<span><b>All Product Links</b><small>Shareable direct SKU &amp; referral URLs</small></span></a>
+        <a class="sitetree-item" href="/start/">${icon('sparkle',18)}<span><b>Become an Ambassador</b><small>Free onboarding · Earn up to 25%</small></span></a>
+        <a class="sitetree-item" href="/ambassador/">${icon('chart',18)}<span><b>Ambassador Dashboard</b><small>Links, QR code, sales &amp; HeartBadge Draw</small></span></a>
+        <button type="button" class="sitetree-item" data-act="go-orders">${icon('heart',18)}<span><b>My Orders &amp; HeartBadge</b><small>Track shipments, Rx lenses &amp; messages</small></span></button>
+      </div>
+      <div class="sitetree-col is-wide">
+        <span class="sitetree-head">Trust &amp; Main Site</span>
+        <div class="sitetree-grid" style="margin:0">
+          <a class="sitetree-item" href="/legal/">${icon('lock',18)}<span><b>Steadwell Trust Center</b><small>Privacy, terms, 30-day returns &amp; warranty</small></span></a>
+          <a class="sitetree-item" href="https://steadwell.solutions" target="_blank" rel="noopener">${icon('ext',18)}<span><b>steadwell.solutions</b><small>Ecosystem home, Form, Access &amp; AR Playground</small></span></a>
+        </div>
+      </div>
     </div>`);
   $('#dialog').classList.add('spec-dialog');
 }
@@ -1251,8 +1275,12 @@ function handle(act,v,b){
       }
       break;
     case 'about':about();break;
+    case 'sitetree':sitetree();break;
     case 'go-steadwellian':close();if(location.hash)history.pushState(null,'',location.pathname+location.search);window.dispatchEvent(new HashChangeEvent('hashchange'));break;
     case 'go-robots':close();if(location.hash!=='#robotics')history.pushState(null,'',location.pathname+location.search+'#robotics');window.dispatchEvent(new HashChangeEvent('hashchange'));break;
+    case 'go-private':close();if(location.hash!=='#private')history.pushState(null,'',location.pathname+location.search+'#private');window.dispatchEvent(new HashChangeEvent('hashchange'));break;
+    case 'go-training':close();if(location.hash!=='#training')history.pushState(null,'',location.pathname+location.search+'#training');window.dispatchEvent(new HashChangeEvent('hashchange'));break;
+    case 'go-orders':close();openHeartBadgeHub();break;
     case 'close':close();break;
     case 'goal':{
       build.purpose=build.purpose===v?'':v;shareNote=false;render();
@@ -1513,7 +1541,7 @@ const referralBridge={
     try{sessionStorage.removeItem('steadwell.referral');sessionStorage.removeItem('steadwell.referralSource');}catch{}
   }
 };
-const privateUI=initPrivate({esc,toast,getHeartBadge:()=>hbClient.state});
+const privateUI=initPrivate({esc,toast,colors,getHeartBadge:()=>hbClient.state});
 const robots=robotBuilders({modal,close,esc,toast,colors,heart,updateCount,openHeartBadge:openHeartBadgeHub,getCatalogState:()=>catalogState,referral:referralBridge,onPrivateSync:()=>privateUI.sync(),systemOn:()=>{
   if(view==='motion')view='part';
   if(expanded)setExpanded(false);
