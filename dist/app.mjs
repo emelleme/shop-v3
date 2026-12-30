@@ -1,6 +1,6 @@
-import {robotBuilders} from './robotics.mjs';
-import {initTraining} from './training.mjs';
-import {initPrivate} from './private.mjs';
+import {robotBuilders} from './robotics.mjs?v=20261230t3';
+import {initTraining} from './training.mjs?v=20261230t3';
+import {initPrivate} from './private.mjs?v=20261230t3';
 import {products as P,interfaces,brains as ALL_BRAINS,extras,purposes,usd,seed,restore,getBrains,changeInterface,estimate,support,required,preset,calculateShipping,SHIPPING_THRESHOLD_CENTS,FLAT_SHIPPING_CENTS,sightLensQuote,ACCESS_PLANS,accessPlanInfo,trainingPackages as TP,TRAINING_BADGE_NAME} from './model.mjs';
 import {createSightLensWizard} from './lens-wizard.mjs';
 import {resolveProductLink,buildDeepLinkState,productPath} from './product-links.mjs';
@@ -25,6 +25,7 @@ let hbHubOpen=false,memberOrders=[],memberOrdersLoading=false,memberOrdersErr=''
 let ambassadorData=null,ambassadorError='',ambassadorBusy=false,ambassadorOwner=null,ambassadorGeneration=0;
 let accessConsentChecked=false;
 let incomingReferral=null,referralSource='url',referralResolved=null,referralDraft='',referralOpen=false,referralBusy=false,referralError='';
+let robots=null;
 function readRefCookie(){
   try{
     const m=document.cookie.match(/(?:^|;\s*)sw_ref=([^;]+)/);
@@ -609,7 +610,7 @@ function sitetree(){
         <button type="button" class="sitetree-item" data-act="go-steadwellian">${icon('tablet',18)}<span><b>Steadwellian Builder</b><small>CoRA TH-01, Sight, Sound Pocket, VITA &amp; Foundry</small></span></button>
         <button type="button" class="sitetree-item" data-act="go-robots">${icon('bot',18)}<span><b>Robots Studio</b><small>Roboto 01 (RP1 &amp; RP1 Pro) &amp; 3D Prompt Studio</small></span></button>
         <button type="button" class="sitetree-item" data-act="go-private">${icon('shield',18)}<span><b>Steadwell Private</b><small>Librem 5 v2 × 100 Hearts for Freedom</small></span></button>
-        <button type="button" class="sitetree-item" data-act="go-training">${icon('academy',18)}<span><b>Academy Training</b><small>Workshop ($500) &amp; Studio ($1,000) live cohorts</small></span></button>
+        <button type="button" class="sitetree-item" data-act="go-training">${icon('academy',18)}<span><b>Training Studio</b><small>Train the human (Academy) or the machine (VLA · RL · LoRA)</small></span></button>
       </div>
       <div class="sitetree-col">
         <span class="sitetree-head">Directory &amp; Programs</span>
@@ -1376,7 +1377,7 @@ document.addEventListener('click',e=>{
   const b=e.target.closest('button[data-act]');
   if(b){handle(b.dataset.act,b.dataset.value,b);return;}
   if(e.target===$('#dialog')){close();return;}
-  if(!robots.active()&&highlight!==null&&!e.target.closest('.bubble')){highlight=null;stage();}
+  if(!robots?.active()&&highlight!==null&&!e.target.closest('.bubble')){highlight=null;stage();}
 });
 $('#dialog').addEventListener('close',()=>{$('#dialog').classList.remove('spec-dialog','lens-dialog','hb-dialog');hbHubOpen=false;hbClient.stopPolling();lensWizard?.markClosed();});
 document.addEventListener('keydown',e=>{
@@ -1385,7 +1386,7 @@ document.addEventListener('keydown',e=>{
   }
   if(e.key!=='Escape')return;
   if($('#dialog').open){e.preventDefault();close();}
-  else if(robots.active())robots.escape();
+  else if(robots?.active())robots.escape();
   else if(highlight!==null){highlight=null;stage();}
   else if(expanded)setExpanded(false);
 });
@@ -1508,7 +1509,26 @@ function addTrainingFromTab(id){
   go(0);openGroup(2);
   toast(`${pkg.name} training added — ${usd(pkg.price)}. Seats are confirmed first come, first served at checkout.`);
 }
-const trainingUI=initTraining(toast,{addTraining:addTrainingFromTab});
+function openMachineRigFromTraining(rigId){
+  if(rigId==='vla'){
+    robots.openTrainingRig('vla');
+    toast('Loaded RP1 Pro VLA Teleop Rig — Perception Head + XR Teleop + VITA Studio (128 GB).');
+    return;
+  }
+  if(rigId==='sim2real'){
+    robots.openTrainingRig('sim2real');
+    toast('Loaded RP1 Sim2Real RL Lab Rig — Party OS + Foundry GX1 + Mobile Safety Gantry.');
+    return;
+  }
+  if(rigId==='lora'){
+    robots.showSystems();
+    updateBuild(restore({...build,main:'terminal',brain:'foundry',brains:['smol','foundry'],extras:['sight','sound','creator'],purpose:'create'}),'foundry','setup');
+    focusBrain='foundry';
+    go(0);openGroup(1);
+    toast('Loaded Local Model Training Workstation — Foundry GX1 + Sight + Sound Pocket + Creator Pack.');
+  }
+}
+const trainingUI=initTraining(toast,{esc,colors,addTraining:addTrainingFromTab,openMachineRig:openMachineRigFromTraining});
 render(true);
 function applyProductDeepLink(){
   let url;
@@ -1542,7 +1562,7 @@ const referralBridge={
   }
 };
 const privateUI=initPrivate({esc,toast,colors,getHeartBadge:()=>hbClient.state});
-const robots=robotBuilders({modal,close,esc,toast,colors,heart,updateCount,openHeartBadge:openHeartBadgeHub,getCatalogState:()=>catalogState,referral:referralBridge,onPrivateSync:()=>privateUI.sync(),systemOn:()=>{
+robots=robotBuilders({modal,close,esc,toast,colors,heart,updateCount,openHeartBadge:openHeartBadgeHub,getCatalogState:()=>catalogState,referral:referralBridge,onPrivateSync:()=>privateUI.sync(),onTrainingSync:(pkgId)=>pkgId?trainingUI.focusPackage(pkgId):trainingUI.sync(),systemOn:()=>{
   if(view==='motion')view='part';
   if(expanded)setExpanded(false);
   highlight=null;stage();

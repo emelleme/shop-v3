@@ -58,100 +58,389 @@
 .training-invite small{display:block;margin-top:5px;font-size:.9rem}
 .training-invite:hover{background:#dfefdc}
 
-/* The project preview stays alongside the programs as the list scrolls. */
-#trainingApp{grid-template-columns:minmax(0,1fr) clamp(480px,44vw,750px);grid-template-rows:auto 1fr;overflow:auto;align-content:start}
-.training-intro,.training-programs{grid-column:2;width:100%;max-width:690px;justify-self:center;padding-inline:var(--pad)}
-.training-intro{padding-top:clamp(24px,4.1vh,58px)}
-.try-project{display:none}
-.training-kicker{display:flex;align-items:center;gap:8px;text-transform:uppercase;letter-spacing:.13em;font-size:.75rem;color:#285338;font-weight:700}
-.training-intro h1{margin:10px 0;font-size:clamp(2rem,2.65vw,2.8rem)}
-.training-intro p,.training-programs p,.training-programs li{line-height:1.45;letter-spacing:-.012em;color:#4c564e;text-wrap:pretty}
-.training-programs{padding-block:20px max(32px,env(safe-area-inset-bottom))}
-.training-programs article{border:1px solid #d4dbd5;border-radius:18px;padding:clamp(17px,1.5vw,26px);margin-bottom:15px}
-.program-title{display:flex;align-items:center;gap:10px;margin-bottom:8px;color:#14261b}
-.program-title>.ic{width:36px;height:36px;padding:8px;background:#def3d6;border-radius:11px}
-.training-programs article+article .program-title>.ic{background:#e9e4fc;color:#493b75}
-.program-title h2,.program-title strong{margin:0;font-size:1.45rem;letter-spacing:-.04em}
-.program-title strong{margin-left:auto}
-.training-programs article p{color:#202a22;font-weight:700}
-.training-programs ul{list-style:none;padding:0;margin:9px 0 15px;display:grid;gap:5px;font-size:.94rem}
-.training-programs li{position:relative;padding-left:22px}
-.training-programs li:before{content:'';position:absolute;left:3px;top:.32em;width:5px;height:9px;border:solid #297242;border-width:0 2px 2px 0;transform:rotate(45deg)}
-.training-programs a{display:inline-flex;align-items:center;justify-content:center;gap:9px;font-size:.94rem;font-weight:700;color:#215437;text-underline-offset:4px}
-.training-programs a .ic{height:15px;width:15px}
-.training-programs article a{width:100%;background:#132319;color:white;text-decoration:none;border-radius:11px;min-height:44px}
-.training-programs article a:hover{background:#27583c}
-.training-programs a:focus-visible{outline:3px solid #15814b;outline-offset:3px}
-.training-programs .training-terms{font-size:.87rem}
-.campus-link{margin-top:13px}
-.project-stage{grid-column:1;grid-row:1 / 3;position:sticky;top:0;height:calc(100dvh - var(--bar));min-height:max-content;display:flex;align-items:center;justify-content:center;padding:24px clamp(22px,4vw,72px);background:radial-gradient(#14271e17 .8px,transparent 1px) 0 0 / 19px 19px,linear-gradient(135deg,#e3f6c9,#abd8bd 66%,#cde6c5)}
-.project-stage[data-topic=work]{background-color:#cbe3f5;background-image:radial-gradient(#14271e17 .8px,transparent 1px),linear-gradient(135deg,#deeffc,#accce1 66%,#d0e7ec)}
-.project-stage[data-topic=creative]{background-color:#e9d5ef;background-image:radial-gradient(#14271e17 .8px,transparent 1px),linear-gradient(135deg,#f6e8e0,#cebfeb 66%,#e5cfe1)}
-.project-inner{max-width:565px;width:100%}
-.project-picker{display:flex;width:fit-content;align-items:center;gap:2px;background:#ffffff78;border-radius:30px;padding:4px;margin:14px 0 25px}
-.project-picker button,.project-label,.copy-prompt{display:flex;align-items:center;gap:7px;font-weight:700}
-.project-picker button,.copy-prompt{border-radius:24px;min-height:37px;padding-inline:16px;font-size:.91rem;letter-spacing:-.012em;color:#32453b}
-.project-picker .ic{width:17px;height:17px}
-.project-picker button:hover,.copy-prompt:hover{background:#ffffff8c}
-.project-picker button[aria-pressed=true]{background:white;color:#14241b;box-shadow:0 2px 5px #19382114}
-#project-example h2{font-size:clamp(2rem,3.1vw,3.35rem);letter-spacing:-.055em;line-height:1.08;margin:0;color:#14261b;text-wrap:balance}
-.project-idea{margin:12px 0 21px;font-size:1rem;line-height:1.45;color:#2a4135;text-wrap:pretty}
-.project-prompt,.project-result{width:90%;padding:clamp(17px,1.8vw,30px);border-radius:20px;box-shadow:0 15px 40px -12px #052e2329;position:relative}
-.project-prompt{background:#fffffff2;border:1px solid white}
-.project-prompt p{line-height:1.5;font-size:clamp(1rem,1.22vw,1.18rem);letter-spacing:-.012em;margin-top:11px}
-.project-label{gap:9px;font-size:1rem;letter-spacing:-.02em}
-.copy-prompt{margin-left:auto;background:#eef3ed;color:#245135;min-height:32px;padding-inline:11px;font-size:.82rem}
+/* Native two-column Split-Stage Training Studio (Human vs. Machine vs. Co-Training) */
+#training-stage{
+  --base:#bfe2be;
+  --dark:#89b89c;
+  --hi:#e5f7cf;
+  --floor:#cce8c6;
+  justify-content:space-between;
+}
+#training-stage[data-topic="work"]{--base:#bddaf0;--dark:#8fb4d0;--hi:#e3f1fc;--floor:#cde3f0}
+#training-stage[data-topic="creative"]{--base:#dec9ea;--dark:#b39fd6;--hi:#f6e8ec;--floor:#e6d4e9}
+#training-stage[data-topic="vla"]{--base:#b5dcd4;--dark:#7aa9a8;--hi:#e2f6ef;--floor:#c4e4de}
+#training-stage[data-topic="sim2real"]{--base:#c2d4ea;--dark:#8aa1c4;--hi:#eaf1fb;--floor:#cedcef}
+#training-stage[data-topic="lora"]{--base:#c7dfc2;--dark:#8ab08d;--hi:#ebf6e3;--floor:#d2e6cd}
+#training-stage[data-topic="loop"]{--base:#cfe2c8;--dark:#93b698;--hi:#eef7e6;--floor:#d6e7d0}
+
+#training-stage[data-color="0"]{--base:#b7dfb4;--dark:#8dc09c;--hi:#e1f4bb;--floor:#c9e7bd}
+#training-stage[data-color="1"]{--base:#b8d7ea;--dark:#91acc8;--hi:#ecf4f9;--floor:#c9e0ee}
+#training-stage[data-color="2"]{--base:#f0c79f;--dark:#ce906e;--hi:#ffebc8;--floor:#f4d6b8}
+#training-stage[data-color="3"]{--base:#d3c1eb;--dark:#a698cc;--hi:#f5dcf4;--floor:#e3def6}
+#training-stage[data-color="4"]{--base:#dadbd7;--dark:#a8adaa;--hi:#f8f7ef;--floor:#e8e9e6}
+
+#t-colors{
+  display:flex;
+  align-items:center;
+  gap:clamp(2px,.52vw,10px);
+  height:44px;
+}
+
+#t-display{
+  min-height:0;
+  flex:1;
+  position:relative;
+  z-index:1;
+  display:flex;
+  flex-direction:column;
+  overflow-y:auto;
+  overflow-x:hidden;
+  scrollbar-width:none;
+  padding:12px 0;
+}
+#t-display::-webkit-scrollbar{display:none}
+
+#t-caption strong{
+  font-size:clamp(1.22rem,2vw,2.2rem);
+  line-height:1.08;
+}
+
+#t-stage-views button{white-space:nowrap}
+
+/* Interactive Prompt / Machine Recipe Stage Cards */
+.tr-lab-wrap{
+  width:min(540px,96%);
+  margin:auto;
+  display:grid;
+  gap:12px;
+}
+.tr-lab-head h2{
+  font-size:clamp(1.55rem,2.4vw,2.35rem);
+  letter-spacing:-.048em;
+  line-height:1.08;
+  margin:0 0 6px;
+  color:#14261b;
+  text-wrap:balance;
+}
+.project-idea{
+  margin:0;
+  font-size:.93rem;
+  line-height:1.42;
+  color:#2b4135;
+  text-wrap:pretty;
+}
+.project-prompt,.project-result{
+  width:92%;
+  padding:clamp(14px,1.5vw,22px);
+  border-radius:18px;
+  box-shadow:0 15px 38px -14px #052e2329;
+  position:relative;
+}
+.project-prompt{
+  background:#fffffff2;
+  border:1px solid #fff;
+}
+.project-prompt p{
+  line-height:1.46;
+  font-size:clamp(.92rem,1.05vw,1.04rem);
+  letter-spacing:-.01em;
+  margin-top:9px;
+  color:#1b2a21;
+}
+.project-prompt p.is-mono{
+  font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
+  font-size:.8rem;
+  line-height:1.5;
+  background:#f2f6f3;
+  border:1px solid #dce6de;
+  padding:9px 11px;
+  border-radius:10px;
+  overflow-wrap:anywhere;
+}
+.project-label,.copy-prompt{
+  display:flex;
+  align-items:center;
+  gap:7px;
+  font-weight:700;
+}
+.project-label{font-size:.92rem;letter-spacing:-.02em}
+.copy-prompt{
+  margin-left:auto;
+  border-radius:20px;
+  background:#eef3ed;
+  color:#245135;
+  min-height:30px;
+  padding-inline:11px;
+  font-size:.79rem;
+}
 .copy-prompt:hover{background:#deebdc}
-.project-result{margin:28px 0 0 auto;background:linear-gradient(120deg,#132e22,#101c19);color:white}
-.project-result:before{content:'';position:absolute;left:12%;top:-28px;height:28px;border-left:2px dashed #3a6552}
-.project-result .project-label{color:#c5f2ba;margin-bottom:12px}
+
+.project-result{
+  margin:10px 0 0 auto;
+  background:linear-gradient(120deg,#132e22,#101c19);
+  color:#fff;
+}
+.project-result:before{
+  content:'';
+  position:absolute;
+  left:12%;
+  top:-24px;
+  height:24px;
+  border-left:2px dashed #3a6552;
+}
+.project-result .project-label{color:#c5f2ba;margin-bottom:8px}
 .project-result dl{margin:0;display:grid}
-.project-result dl div{justify-content:flex-start;gap:14px;align-items:baseline;padding:8px 0 0;border-bottom:0}
-.project-result dd{text-align:left;font-weight:400}
-.project-result dl div+div{margin-top:8px;border-top:1px solid #ffffff20}
-.project-result dt{color:#c4d8cc;min-width:4em;font-size:.87rem;font-weight:bold}
-@media(min-width:901px) and (max-height:800px){
-  .training-intro{padding-top:20px}
-  .training-intro h1{margin:6px 0}
-  .training-programs{padding-top:14px}
-  .training-programs article{padding:16px;margin-bottom:12px}
-  .project-picker{margin-block:10px 16px}
-  .project-prompt,.project-result{padding:17px}
+.project-result dl div{justify-content:flex-start;gap:12px;align-items:baseline;padding:6px 0 0;border-bottom:0}
+.project-result dd{text-align:left;font-weight:400;font-size:.86rem}
+.project-result dl div+div{margin-top:6px;border-top:1px solid #ffffff20}
+.project-result dt{color:#c4d8cc;min-width:6.2em;font-size:.8rem;font-weight:700}
+
+/* Stage Co-Training Flywheel Board */
+.tr-loop-board{
+  width:min(520px,96%);
+  margin:auto;
+  background:#fffffff0;
+  backdrop-filter:blur(14px);
+  border:1px solid #fff;
+  border-radius:20px;
+  padding:clamp(14px,1.8vw,22px);
+  box-shadow:0 22px 48px -18px #08241738;
+  display:grid;
+  gap:10px;
 }
-@media(min-width:901px) and (max-height:730px){
-  .project-stage{position:static;height:auto;padding-block:28px}
+.tr-loop-top{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
 }
-@media(max-width:1100px){
-  .project-prompt,.project-result{width:96%}
-  .project-picker button{padding-inline:10px}
+.tr-loop-top b{font-size:1.06rem;letter-spacing:-.03em;color:#13251b}
+.tr-loop-nodes{
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:7px;
 }
-@media(max-width:900px){
-  #trainingApp{display:flex;flex-direction:column;align-items:center}
-  .project-stage{position:static;height:auto;min-height:0;flex:none;width:100%;padding:28px var(--pad)}
-  .training-intro{padding-top:23px}
-  .try-project{display:inline-flex;align-items:center;gap:6px;min-height:38px;font-size:.93rem;color:#205e3f;font-weight:700;margin-top:6px}
-  .try-project .ic{width:16px}
-  .training-programs{padding-top:10px}
-  .project-inner,.training-intro,.training-programs{max-width:600px}
-  .project-picker{margin:10px 0 17px}
-  #project-example h2{font-size:1.85rem}
-  .project-idea{font-size:.94rem;margin:9px 0 15px}
-  .project-result{margin-top:18px}
-  .project-result:before{height:18px;top:-18px}
+.tr-loop-node{
+  text-align:left;
+  padding:10px 11px;
+  border-radius:12px;
+  border:1px solid #dce6dd;
+  background:#f6faf6;
+  display:grid;
+  gap:3px;
 }
-@media(max-width:500px){
-  .project-prompt,.project-result{width:100%;border-radius:15px;padding:15px}
-  .project-picker{width:100%}
-  .project-picker button{justify-content:center;flex:auto;font-size:.85rem;padding-inline:4px;gap:5px}
-  .project-prompt p,.project-result dl{font-size:.91rem}
-  .project-result dl div{padding-top:7px}
-  .project-result dl div+div{margin-top:7px}
-  .project-result .project-label{margin-bottom:6px}
+.tr-loop-node:hover{border-color:#98c2a4}
+.tr-loop-node[aria-pressed="true"]{
+  background:#14281d;
+  border-color:#14281d;
+  color:#fff;
 }
-@media(max-width:360px){
-  .project-picker .ic{display:none}
-  .program-title h2,.program-title strong{font-size:1.28rem}
+.tr-loop-node code{
+  font-size:.7rem;
+  font-weight:700;
+  color:#235b3a;
 }
+.tr-loop-node[aria-pressed="true"] code{color:#9ef2b8}
+.tr-loop-node b{font-size:.84rem;letter-spacing:-.018em}
+.tr-loop-detail{
+  display:grid;
+  gap:8px;
+  padding:11px 13px;
+  border-radius:13px;
+  background:#f3f8f3;
+  border:1px solid #dfe8e0;
+}
+.tr-loop-detail small{
+  display:flex;
+  align-items:center;
+  gap:5px;
+  font-size:.72rem;
+  font-weight:700;
+  text-transform:uppercase;
+  letter-spacing:.07em;
+  color:#215738;
+  margin-bottom:2px;
+}
+.tr-loop-detail p{font-size:.83rem;line-height:1.4;color:#2e3f34}
+
+/* Right Panel: Flush Track Nav + Content + Sticky Footer */
+#t-flow{
+  gap:clamp(16px,1.7vw,28px);
+  overflow-x:auto;
+  scrollbar-width:none;
+}
+#t-flow::-webkit-scrollbar{display:none}
+#t-flow a{
+  height:100%;
+  display:inline-flex;
+  align-items:center;
+  position:relative;
+  white-space:nowrap;
+  font-size:clamp(.95rem,1.1vw,1.12rem);
+  letter-spacing:-.028em;
+  font-weight:700;
+  color:#787b77;
+  text-decoration:none;
+}
+#t-flow a:hover,#t-flow a[aria-current="page"]{color:var(--text)}
+#t-flow a[aria-current="page"]:after{
+  position:absolute;
+  content:'';
+  bottom:-1px;
+  left:0;
+  width:100%;
+  height:3px;
+  background:var(--text);
+  border-radius:2px;
+}
+
+#t-scroll{
+  min-height:0;
+  overflow:auto;
+  overscroll-behavior:contain;
+  scrollbar-width:thin;
+  scrollbar-color:#c7c9c4 transparent;
+  flex:1;
+}
+#t-page{
+  padding:clamp(22px,3.3vh,36px) var(--pad) 28px;
+  margin:0 auto;
+}
+
+.tr-eyebrow{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:8px;
+  margin-bottom:10px;
+  font-size:.75rem;
+  font-weight:700;
+  text-transform:uppercase;
+  letter-spacing:.11em;
+  color:#24593a;
+}
+.tr-pill{
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+  padding:4px 9px;
+  border-radius:999px;
+  font-size:.71rem;
+  font-weight:700;
+  letter-spacing:.01em;
+  text-transform:none;
+  background:#e6f2e8;
+  color:#194b2e;
+}
+
+.tr-switch-banner{
+  display:flex;
+  align-items:flex-start;
+  gap:11px;
+  width:100%;
+  text-align:left;
+  padding:12px 14px;
+  margin:14px 0 18px;
+  border-radius:14px;
+  border:1px solid #cfe2d3;
+  background:#f2f8f3;
+  color:#163824;
+}
+.tr-switch-banner:hover{background:#e7f3e9;border-color:#9fc4a9}
+.tr-switch-banner .ic{margin-top:2px;color:#205e3f}
+.tr-switch-banner b{display:block;font-size:.9rem;letter-spacing:-.018em}
+.tr-switch-banner small{display:block;margin-top:2px;font-size:.8rem;line-height:1.38;color:#455b4c;font-weight:400}
+
+/* Human Academy Package Cards */
+.training-programs{display:grid;gap:13px;margin-top:6px}
+.training-programs article{border:1px solid #d4dbd5;border-radius:16px;padding:clamp(16px,1.4vw,22px);background:#fff}
+.program-title{display:flex;align-items:center;gap:10px;margin-bottom:8px;color:#14261b}
+.program-title>.ic{width:35px;height:35px;padding:7px;background:#def3d6;border-radius:10px}
+.training-programs article+article .program-title>.ic{background:#e9e4fc;color:#493b75}
+.program-title h2,.program-title strong{margin:0;font-size:1.35rem;letter-spacing:-.038em}
+.program-title strong{margin-left:auto}
+.training-programs article>p:first-of-type{color:#202a22;font-weight:700;font-size:.94rem;line-height:1.4}
+.training-programs ul,.tr-rig-card ul{list-style:none;padding:0;margin:9px 0 13px;display:grid;gap:6px;font-size:.89rem;line-height:1.42;color:#49544c}
+.training-programs li,.tr-rig-card li{position:relative;padding-left:20px}
+.training-programs li:before,.tr-rig-card li:before{content:'';position:absolute;left:3px;top:.35em;width:5px;height:9px;border:solid #297242;border-width:0 2px 2px 0;transform:rotate(45deg)}
+.training-terms{font-size:.83rem;line-height:1.45;color:#555f58}
+.campus-link{display:inline-flex;align-items:center;gap:7px;font-size:.9rem;font-weight:700;color:#215437;text-underline-offset:4px;margin-top:4px}
+
+/* Machine Training Rig Cards */
+.tr-rig-list{display:grid;gap:13px;margin-top:14px}
+.tr-rig-card{
+  border:1px solid #d7e0d8;
+  border-radius:16px;
+  padding:17px 18px;
+  background:#fbfdfb;
+}
+.tr-rig-top{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  margin-bottom:8px;
+}
+.tr-rig-top small{font-size:.78rem;font-weight:700;color:#245738}
+.tr-rig-card h2{font-size:1.12rem;letter-spacing:-.028em;color:#14251b;margin-bottom:6px}
+.tr-rig-hw{
+  display:flex;
+  align-items:flex-start;
+  gap:7px;
+  padding:8px 10px;
+  border-radius:10px;
+  background:#eef5ef;
+  color:#1a3e28;
+  font-size:.81rem;
+  font-weight:700;
+  line-height:1.35;
+}
+.tr-rig-hw .ic{margin-top:1px;color:#205e3f}
+
+.tr-stack-section{
+  margin-top:22px;
+  padding-top:18px;
+  border-top:1px solid var(--line);
+}
+.tr-stack-section h2{font-size:1.08rem;letter-spacing:-.028em;margin-bottom:4px}
+
+/* Co-Training Loop Cards */
+.tr-loop-cards{display:grid;gap:9px;margin-top:14px}
+.tr-loop-card{
+  padding:13px 15px;
+  border-radius:14px;
+  border:1px solid #dde5de;
+  background:#fafcfa;
+  display:grid;
+  gap:5px;
+  cursor:pointer;
+}
+.tr-loop-card:hover{border-color:#9dc4a7;background:#f3f9f4}
+.tr-loop-card-head{display:flex;align-items:center;gap:8px}
+.tr-loop-card-head code{
+  font-size:.74rem;
+  font-weight:700;
+  padding:3px 7px;
+  border-radius:6px;
+  background:#dceee0;
+  color:#17472b;
+}
+.tr-loop-card-head h2{font-size:.98rem;letter-spacing:-.022em}
+.tr-loop-card p{font-size:.85rem;line-height:1.42;color:#47544b}
+.tr-loop-card p b{color:#16281e}
+
+.tr-bridge-box{
+  margin-top:18px;
+  padding:17px 18px;
+  border-radius:16px;
+  background:linear-gradient(130deg,#f1f8f0,#e3f1e5);
+  border:1px solid #c9dfd0;
+  display:grid;
+  gap:13px;
+}
+.tr-bridge-box h3{margin:8px 0 5px;font-size:1.08rem;letter-spacing:-.028em}
+.tr-bridge-box p{font-size:.87rem;line-height:1.45;color:#384b3e}
 
 /* Steadwell Academy training add-on: build flow cards, training tab CTA & member hub badge */
 .art-training .shape{--ar:1;display:grid;place-items:center;border-radius:23%;background:linear-gradient(145deg,#7a3550,#3d1526 68%);box-shadow:inset 0 1px 2px #fff5,inset 0 -2px 3px #2a0713,0 4px 7px #0002;color:#ffd3de}
@@ -178,7 +467,7 @@
 .training-badge-note .ic{flex:none;margin-top:2px;color:#c04a63}
 .training-detail-list{margin:10px 0 14px;padding-left:20px;display:grid;gap:5px;font-size:.93rem;color:#2b382f}
 .training-programs .training-seats{margin:0 0 10px;font-size:.83rem;font-weight:700;letter-spacing:-.01em;color:#2f6a45}
-.training-add{display:flex;align-items:center;justify-content:center;gap:9px;width:100%;min-height:44px;border-radius:11px;background:#132319;color:#fff;font-weight:700;font-size:.94rem;cursor:pointer}
+.training-add{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:43px;border-radius:11px;background:#132319;color:#fff;font-weight:700;font-size:.92rem;cursor:pointer}
 .training-add:hover{background:#27583c}
 .training-add:disabled{background:#8aa094;cursor:not-allowed}
 .training-add:focus-visible{outline:3px solid #15814b;outline-offset:3px}
@@ -186,3 +475,58 @@
 .hb-ord-banner.is-training code{font-size:.72rem}
 .training-programs article.is-spotlight{border-color:#297242;box-shadow:0 0 0 2px #29724240;background:#f6fbf5}
 
+/* Container-responsive tuning for narrow split-pane viewports (e.g. 340-460px stage width) */
+@container (max-width:460px){
+  #t-stage-views button{padding:0 10px;font-size:.8rem;gap:5px;height:32px}
+  .tr-lab-wrap,.tr-loop-board{width:100%;gap:9px}
+  .tr-lab-head h2{font-size:1.28rem;margin-bottom:4px}
+  .project-idea{font-size:.82rem;line-height:1.35}
+  .project-prompt,.project-result{width:100%;padding:11px 13px;border-radius:14px}
+  .project-result{margin-top:4px}
+  .project-result:before{height:14px;top:-14px}
+  .project-prompt p{font-size:.85rem;margin-top:6px;line-height:1.38}
+  .project-prompt p.is-mono{font-size:.72rem;padding:7px 9px;line-height:1.4}
+  .project-label{font-size:.83rem}
+  .copy-prompt{font-size:.73rem;padding-inline:9px;min-height:26px}
+  .project-result .project-label{margin-bottom:5px}
+  .project-result dl div{gap:8px;padding-top:5px}
+  .project-result dl div+div{margin-top:5px}
+  .project-result dt{min-width:5.4em;font-size:.74rem}
+  .project-result dd{font-size:.78rem;line-height:1.32}
+  .tr-loop-board{padding:13px;border-radius:16px;gap:8px}
+  .tr-loop-nodes{gap:5px}
+  .tr-loop-node{padding:8px 9px}
+  .tr-loop-node b{font-size:.78rem}
+  .tr-loop-detail{padding:9px 10px;gap:6px}
+  .tr-loop-detail p{font-size:.77rem;line-height:1.34}
+  #training-stage .stage-foot{flex-wrap:wrap;align-items:center;gap:8px}
+  #t-caption span{font-size:.69rem}
+  #t-caption strong{font-size:1.18rem}
+  #t-caption .stage-telemetry{display:none}
+  #t-colors{height:30px;margin-left:auto}
+}
+@container (max-width:380px){
+  #t-stage-views button .ic{display:none}
+  #t-stage-views button{padding:0 8px;font-size:.76rem}
+}
+@container (max-height:660px){
+  .tr-lab-head .project-idea{display:none}
+  .tr-lab-wrap{gap:8px}
+  .project-prompt,.project-result{padding:10px 12px}
+}
+
+@media(max-width:860px) and (orientation:portrait), (max-width:700px){
+  #training-stage:not(.expanded){
+    height:auto;
+    min-height:330px;
+    padding:52px var(--pad) 58px;
+  }
+  #t-display{
+    position:static;
+    padding:8px 0;
+  }
+  .project-prompt,.project-result{width:100%}
+}
+@media(max-width:520px){
+  .tr-loop-nodes{grid-template-columns:1fr}
+}

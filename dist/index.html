@@ -10,11 +10,11 @@
   <link rel="preload" href="./assets/terminal.jpg" as="image">
   <link rel="preload" href="./assets/sound-pocket.png?v=20261226sp2" as="image">
   <link rel="icon" href="./assets/mark.svg">
-  <link rel="stylesheet" href="./style.css?v=20261230p3">
+  <link rel="stylesheet" href="./style.css?v=20261230t3">
   <link rel="stylesheet" href="./robot.css?v=20261225b">
-  <link rel="stylesheet" href="./training.css?v=20261230p3">
-  <link rel="stylesheet" href="./private.css?v=20261230p3">
-  <script type="module" src="./app.mjs?v=20261230p3"></script>
+  <link rel="stylesheet" href="./training.css?v=20261230t3">
+  <link rel="stylesheet" href="./private.css?v=20261230t3">
+  <script type="module" src="./app.mjs?v=20261230t3"></script>
 </head>
 <body>
   <header class="mast">
@@ -99,47 +99,22 @@
       <footer id="r-total" aria-label="Robot estimate"></footer>
     </section>
   </main>
-  <main id="trainingApp" aria-labelledby="training-title" hidden>
-    <header class="training-intro">
-      <div class="training-kicker"><span data-icon="academy"></span>Steadwell Academy</div>
-      <h1 id="training-title" tabindex="-1">Live AI training</h1>
-      <p>Learn to automate everyday tasks with Steadwell and other AI tools. Bring a project from home or work. No hardware purchase required.</p>
-      <button class="try-project" type="button" aria-controls="project-example">Try a sample project <span data-icon="down"></span></button>
-    </header>
-    <section class="training-programs" aria-label="Training packages">
-      <article>
-        <div class="program-title"><span data-icon="users"></span><h2>Workshop</h2><strong>$500</strong></div>
-        <p>Learn in a small group with Steadwell instructors.</p>
-        <ul>
-          <li>Plan a project using CoRA for voice and Trellis for memory.</li>
-          <li>Join live AI Tank &amp; Robo sessions and see a robotics demo.</li>
-        </ul>
-        <p class="training-seats" data-training-seats="workshop">Limited seats · first come, first served</p>
-        <button type="button" class="training-add" data-add-training="workshop">Add training to your build</button>
-      </article>
-      <article>
-        <div class="program-title"><span data-icon="target"></span><h2>Studio</h2><strong>$1,000</strong></div>
-        <p>Get everything in Workshop plus private coaching.</p>
-        <ul>
-          <li>Work on your project in two one-hour private sessions.</li>
-          <li>Choose a third hour or up to $235 toward your HeartBadge balance if eligible.</li>
-        </ul>
-        <p class="training-seats" data-training-seats="studio">Limited seats · first come, first served</p>
-        <button type="button" class="training-add" data-add-training="studio">Add training to your build</button>
-      </article>
-      <p class="training-terms">Optional add-on with any Steadwellian or Robotics purchase — one package per order. Pay once in USD, plus applicable tax. Seats are limited and confirmed first come, first served at checkout. Complete your training to earn the Steadwell Heart Badge.</p>
-      <a class="campus-link" href="https://academy.steadwell.solutions/" target="_blank" rel="noopener">Explore free, self-paced courses <span data-icon="ext"></span></a>
-    </section>
-    <section class="project-stage" aria-label="Sample AI projects">
-      <div class="project-inner">
-        <div class="training-kicker">Sample projects</div>
-        <div class="project-picker" role="group" aria-label="Choose a project example">
-          <button data-project="home"><span data-icon="home"></span>Personal</button>
-          <button data-project="work"><span data-icon="case"></span>Work</button>
-          <button data-project="creative"><span data-icon="palette"></span>Creative</button>
-        </div>
-        <div id="project-example" aria-live="polite" aria-atomic="true"></div>
+  <main id="trainingApp" aria-label="Steadwell Training studio" hidden>
+    <section class="stage" id="training-stage" aria-label="Interactive training lab" data-topic="home">
+      <div class="studio" aria-hidden="true"></div>
+      <div class="stage-tools">
+        <div class="views" id="t-stage-views" role="group" aria-label="Choose training lab example"></div>
       </div>
+      <div id="t-display"></div>
+      <div class="stage-foot">
+        <div class="product-label" id="t-caption" aria-live="polite"></div>
+        <div role="group" aria-label="Studio background color" id="t-colors"></div>
+      </div>
+    </section>
+    <section class="panel" id="training-panel" aria-label="Human and machine training">
+      <nav id="t-flow" aria-label="Training tracks"></nav>
+      <div id="t-scroll"><div id="t-page"></div></div>
+      <footer id="t-total" aria-label="Training summary"></footer>
     </section>
   </main>
   <main id="privateApp" aria-label="Steadwell Private studio" hidden>

@@ -25,14 +25,17 @@
   position:relative;
   z-index:1;
   display:flex;
-  align-items:center;
-  justify-content:center;
-  padding:8px 0;
-  overflow:hidden;
+  flex-direction:column;
+  overflow-y:auto;
+  overflow-x:hidden;
+  scrollbar-width:none;
+  padding:10px 0;
 }
+#pv-display::-webkit-scrollbar{display:none}
 
 /* Stage View 1: Interactive Steadwell Private Mobile hardware unit */
 .pv-device-wrap{
+  margin:auto;
   display:flex;
   flex-direction:column;
   align-items:center;
@@ -249,7 +252,8 @@
 
 /* Stage View 2 & 3: Architecture & 100 Hearts visual boards */
 .pv-stage-board{
-  width:min(510px,92%);
+  width:min(510px,96%);
+  margin:auto;
   background:#fffffff0;
   backdrop-filter:blur(14px);
   border:1px solid #ffffff;
@@ -712,6 +716,22 @@ input[type="range"].pv-slider{
   border-color:#9fc9ab;
   font-weight:700;
   color:#153d25;
+}
+
+@container (max-width:460px){
+  #pv-stage-views button{white-space:nowrap;padding:0 10px;font-size:.8rem;gap:5px;height:32px}
+  .pv-phone{width:206px;padding:9px;border-radius:28px}
+  .pv-switches{gap:5px}
+  .pv-switch-lbl{padding:3px 6px;font-size:.61rem}
+  .pv-stage-board{width:100%;padding:13px;border-radius:16px;gap:7px}
+  #private-stage .stage-foot{flex-wrap:wrap;align-items:center;gap:8px}
+  #pv-caption span{font-size:.69rem}
+  #pv-caption strong{font-size:1.18rem}
+  #pv-caption .stage-telemetry{display:none}
+  #pv-colors{height:30px;margin-left:auto}
+}
+@container (max-width:380px){
+  #pv-stage-views button .ic{display:none}
 }
 
 /* Mobile responsive stage stacking */

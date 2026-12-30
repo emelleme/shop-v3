@@ -22,6 +22,8 @@ const RESERVED_SLUGS = new Set([
   'private',
   'purism',
   'freedom',
+  'training',
+  'academy',
   'terms',
   'returns',
   'warranty',
@@ -47,6 +49,12 @@ export async function handleVanityReferral({ request, params, env, next, nowMs =
     const url = new URL(request.url);
     const dest = new URL('/', url.origin);
     dest.hash = lower === 'private' ? '#private' : `#private/${lower}`;
+    return Response.redirect(dest.toString(), 302);
+  }
+  if (lower === 'training' || lower === 'academy') {
+    const url = new URL(request.url);
+    const dest = new URL('/', url.origin);
+    dest.hash = '#training';
     return Response.redirect(dest.toString(), 302);
   }
   if (

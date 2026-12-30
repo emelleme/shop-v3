@@ -137,7 +137,7 @@ function fileRequest(file){
  });
 }
 
-export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,systemOn,getCatalogState,openHeartBadge,referral,onPrivateSync}){
+export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,systemOn,getCatalogState,openHeartBadge,referral,onPrivateSync,onTrainingSync}){
  let active=false,custom=false,member=false,full=false,step=0,groupKey='head',cfgTab='style',libraryData=[],std=start('rp1'),concept=null,draft=phrases[0][1],stageApi=null,instance,serial=0,working=false,receipt=null;
  let paymentPlan='deposit',busyCheckout=false;
  let rPromo=null,rPromoOpen=false,rPromoDraft='',rPromoErr='',rPromoBusy=false;
@@ -215,6 +215,7 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
  function sectionFromHash(){
    const h=(location.hash||'').toLowerCase();
    if(h==='#private'||h.startsWith('#private/'))return 'private';
+   if(h==='#training'||h.startsWith('#training/'))return 'training';
    return Object.keys(sections).find(key=>sections[key]===location.hash)||'systems';
  }
  function route(which){
@@ -246,7 +247,10 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
    document.body.classList.toggle('no-saved-builds',priv||training);
    $$('.mode-picker button').forEach(button=>button.setAttribute('aria-pressed',button.dataset.robot===(custom?'robotics':next)));
    if(priv)onPrivateSync?.();
-   else if(training)document.title='Live AI training · Steadwell Academy';
+   else if(training){
+     document.title='Live AI training · Steadwell Academy';
+     onTrainingSync?.();
+   }
    else if(active)document.title='Steadwell Robotics · '+(custom?'Custom concept':'Roboto 01 (RP1 & RP1 Pro)');
    else document.title='Build your Steadwellian · Steadwell Solutions';
    counter();
@@ -1091,7 +1095,7 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
  window.addEventListener('popstate',sync);
  window.addEventListener('hashchange',()=>{
    const next=sectionFromHash();
-   if(currentSection!==next||next==='private')sync();
+   if(currentSection!==next||next==='private'||next==='training')sync();
  });
  membership();sync();
  return {
@@ -1108,12 +1112,18 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
   },
   openTraining:(pkgId)=>{
    route('training');
-   requestAnimationFrame(()=>{
-    const add=document.querySelector(`[data-add-training="${pkgId}"]`);
-    const card=add?.closest('article');
-    if(card){card.classList.add('is-spotlight');card.scrollIntoView({block:'center'});}
-    add?.focus?.({preventScroll:true});
-   });
+   if(onTrainingSync)onTrainingSync(pkgId);
+  },
+  openTrainingRig:(rigId)=>{
+   if(rigId==='vla'){
+    std=clean({...start('rp1-pro'),head:'perception',hands:'rphand',stack:'teleop',vision:'depth',brain:'studio',task:'manipulate'});
+    cfgTab='hardware';groupKey='stack';
+   }else if(rigId==='sim2real'){
+    std=clean({...start('rp1'),head:'simple',hands:'standard',stack:'partyos',vision:'depth',brain:'foundry',tool:'grip',task:'learn'});
+    cfgTab='hardware';groupKey='brain';
+   }else return;
+   step=0;receipt=null;
+   route('robotics');
   },
   goCheckout:()=>{if(!active)route('robotics');step=2;render(true);},
   refresh:()=>{if(active&&(step===2||(step===0&&cfgTab==='training')))render();},
