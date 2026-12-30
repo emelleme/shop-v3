@@ -1,6 +1,6 @@
-import {robotBuilders} from './robotics.mjs?v=20261230t3';
-import {initTraining} from './training.mjs?v=20261230t3';
-import {initPrivate} from './private.mjs?v=20261230t3';
+import {robotBuilders} from './robotics.mjs?v=20261230p5';
+import {initTraining} from './training.mjs?v=20261230p5';
+import {initPrivate} from './private.mjs?v=20261230p5';
 import {products as P,interfaces,brains as ALL_BRAINS,extras,purposes,usd,seed,restore,getBrains,changeInterface,estimate,support,required,preset,calculateShipping,SHIPPING_THRESHOLD_CENTS,FLAT_SHIPPING_CENTS,sightLensQuote,ACCESS_PLANS,accessPlanInfo,trainingPackages as TP,TRAINING_BADGE_NAME} from './model.mjs';
 import {createSightLensWizard} from './lens-wizard.mjs';
 import {resolveProductLink,buildDeepLinkState,productPath} from './product-links.mjs';
@@ -592,7 +592,7 @@ function about(){
     <div class="about-pillars">
       <div>${icon('tablet',20)}<span><b>Interfaces</b><small>CoRA TH-01 tablet, Steadwell Sight (open-source Brilliant Halo smart glasses), and Steadwell Sound Pocket (screenless audio wearable).</small></span></div>
       <div>${icon('chip',20)}<span><b>Private Brains</b><small>VITA Edge, VITA Studio, and Foundry GX1 run CoRA voice and Trellis memory locally on your own network.</small></span></div>
-      <div>${icon('shield',20)}<span><b>Steadwell Private</b><small>Supporting Purism’s RISC-V Librem 5 v2 with 100 Hearts for Freedom and native local inference on PureOS.</small></span></div>
+      <div>${icon('shield',20)}<span><b>Steadwell Private</b><small>Full Purism hardware lineup &amp; Hearts for Freedom — rallying all 2,275 remaining Librem 5 v2 orders to hit the full 2,500 goal.</small></span></div>
       <div>${icon('bot',20)}<span><b>Open Robots</b><small>Turnkey RoboParty Roboto 01 (RP1 &amp; RP1 Pro) humanoids, QUACK, and open-CAD custom builds you can inspect and extend.</small></span></div>
     </div>
     <div class="about-actions">
@@ -609,7 +609,7 @@ function sitetree(){
         <span class="sitetree-head">Shop Studios</span>
         <button type="button" class="sitetree-item" data-act="go-steadwellian">${icon('tablet',18)}<span><b>Steadwellian Builder</b><small>CoRA TH-01, Sight, Sound Pocket, VITA &amp; Foundry</small></span></button>
         <button type="button" class="sitetree-item" data-act="go-robots">${icon('bot',18)}<span><b>Robots Studio</b><small>Roboto 01 (RP1 &amp; RP1 Pro) &amp; 3D Prompt Studio</small></span></button>
-        <button type="button" class="sitetree-item" data-act="go-private">${icon('shield',18)}<span><b>Steadwell Private</b><small>Librem 5 v2 × 100 Hearts for Freedom</small></span></button>
+        <button type="button" class="sitetree-item" data-act="go-private">${icon('shield',18)}<span><b>Steadwell Private</b><small>Purism Hardware Lineup × Hearts for Freedom</small></span></button>
         <button type="button" class="sitetree-item" data-act="go-training">${icon('academy',18)}<span><b>Training Studio</b><small>Train the human (Academy) or the machine (VLA · RL · LoRA)</small></span></button>
       </div>
       <div class="sitetree-col">

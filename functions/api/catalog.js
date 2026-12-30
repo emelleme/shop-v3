@@ -1,6 +1,7 @@
 import {
   DEFAULT_TAX_CODE,
   externalCrowdfundingSnapshot,
+  externalPurismHardwareSnapshot,
   publicCatalogSnapshot,
   roboticsCatalogSnapshot,
 } from '../_lib/catalog.mjs';
@@ -31,6 +32,7 @@ export async function onRequestGet({ env }) {
       products: publicCatalogSnapshot(),
       robotics: roboticsCatalogSnapshot(),
       externalCrowdfunding: externalCrowdfundingSnapshot(),
+      externalPurismHardware: externalPurismHardwareSnapshot(),
       training,
     },
     {

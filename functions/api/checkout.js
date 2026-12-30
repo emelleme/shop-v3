@@ -1,7 +1,7 @@
 import { DEFAULT_TAX_CODE, resolveOrderFromBuild, resolveRoboticsOrderFromBuild } from '../_lib/catalog.mjs';
 import { restore } from '../../dist/model.mjs';
 import { clean as cleanRobot } from '../../dist/robot-model.mjs';
-import { isExternalCrowdfundingPayload, PURISM_CAMPAIGN_URL } from '../../dist/private-model.mjs';
+import { resolveExternalPurismPayload, PURISM_CAMPAIGN_URL } from '../../dist/private-model.mjs';
 import { ambassadorPolicy, resolveAmbassadorAttribution, recordAmbassadorAttribution } from '../_lib/ambassadors.mjs';
 import { logOrderEvent } from '../_lib/crm.mjs';
 import { readHeartBadgeSession } from '../_lib/heartbadge.mjs';
@@ -44,13 +44,16 @@ export async function handleCreateCheckout({ request, env, fetchImpl = fetch, no
     return Response.json({ error: 'Invalid JSON request body.' }, { status: 400 });
   }
 
-  if (isExternalCrowdfundingPayload(body)) {
+  const externalPurism = resolveExternalPurismPayload(body);
+  if (externalPurism) {
+    const isCrowd = externalPurism.id === 'purism-librem-5-v2' || externalPurism.listingType === 'external_crowdfunding' || externalPurism.type === 'external_crowdfunding';
     return Response.json(
       {
-        error:
-          'Purism Librem 5 v2 crowdfunding contributions are processed directly by Purism and cannot be checked out through Steadwell retail checkout.',
-        code: 'external_crowdfunding',
-        campaignUrl: PURISM_CAMPAIGN_URL,
+        error: isCrowd
+          ? 'Purism Librem 5 v2 crowdfunding contributions are processed directly by Purism and cannot be checked out through Steadwell retail checkout.'
+          : `${externalPurism.name || 'Purism hardware'} orders are handled directly by Purism on puri.sm and cannot be checked out through Steadwell retail checkout.`,
+        code: isCrowd ? 'external_crowdfunding' : 'external_purism_hardware',
+        campaignUrl: externalPurism.purismUrl || externalPurism.campaignUrl || PURISM_CAMPAIGN_URL,
       },
       { status: 400 }
     );

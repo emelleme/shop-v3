@@ -191,6 +191,26 @@ export const COMMISSION_REGISTRY_SKUS = Object.freeze([
     excluded: true,
     notes: 'Excluded (0%) — external Purism crowdfunding campaign; no Steadwell checkout or commission.',
   },
+  ...[
+    ['purism-liberty-phone', 'Purism Liberty Phone', 199900, 'From $1,999 (external on puri.sm)'],
+    ['purism-librem-5', 'Purism Librem 5 (Gen 1)', 69900, 'From $699 (external on puri.sm)'],
+    ['purism-librem-16', 'Purism Librem 16 Laptop', 289900, 'From $2,899 (external on puri.sm)'],
+    ['purism-librem-14', 'Purism Librem 14 Laptop', 137000, 'From $1,370 (external on puri.sm)'],
+    ['purism-librem-11', 'Purism Librem 11 Tablet', null, 'PureOS 2-in-1 (external on puri.sm)'],
+    ['purism-librem-mini', 'Purism Librem Mini PC', 69900, 'From $699 (external on puri.sm)'],
+    ['purism-librem-server', 'Purism Librem Server 1U', 269900, 'From $2,699 (external on puri.sm)'],
+    ['purism-librem-key', 'Purism Librem Key USB Token', 5900, 'From $59 (external on puri.sm)'],
+  ].map(([sku, name, priceCents, priceLabel]) => ({
+    sku,
+    name: `${name} (External Purism Hardware)`,
+    category: 'external_purism_hardware',
+    tier: 'excluded',
+    priceCents,
+    priceLabel,
+    defaultRateBps: 0,
+    excluded: true,
+    notes: 'Excluded (0%) — external Purism listing while partnership is proposed; no Steadwell checkout or commission.',
+  })),
 ]);
 
 export const PERMANENTLY_EXCLUDED_SKUS = new Set(

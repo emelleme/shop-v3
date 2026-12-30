@@ -4,10 +4,11 @@ import {
   CAMPAIGN_SNAPSHOT,
   EXTERNAL_CROWDFUNDING_LISTING,
   PURISM_CAMPAIGN_URL,
+  PURISM_HARDWARE_CATALOG,
   computeCommunityPlan,
   isExternalCrowdfundingPayload,
 } from './dist/private-model.mjs';
-import { externalCrowdfundingSnapshot } from './functions/_lib/catalog.mjs';
+import { externalCrowdfundingSnapshot, externalPurismHardwareSnapshot } from './functions/_lib/catalog.mjs';
 import { resolveCommissionRegistry, PERMANENTLY_EXCLUDED_SKUS } from './functions/_lib/commission-registry.mjs';
 import { handleCreateCheckout } from './functions/api/checkout.js';
 import { handleCreateFreedomPledge, handleGetFreedomPledge } from './functions/api/private/pledge.js';
@@ -105,22 +106,64 @@ test('external crowdfunding listing matches non-custodial schema and is excluded
   assert.ok(skuRow);
   assert.equal(skuRow.excluded, true);
   assert.equal(skuRow.rateBps, 0);
+
+  // All 9 Purism hardware items are exposed as non-custodial external listings and excluded (0%) from commissions.
+  const fullSnap = externalPurismHardwareSnapshot();
+  assert.equal(Object.keys(fullSnap).length, PURISM_HARDWARE_CATALOG.length);
+  for (const id of [
+    'purism-librem-5-v2',
+    'purism-liberty-phone',
+    'purism-librem-5',
+    'purism-librem-16',
+    'purism-librem-14',
+    'purism-librem-11',
+    'purism-librem-mini',
+    'purism-librem-server',
+    'purism-librem-key',
+  ]) {
+    assert.ok(fullSnap[id], `missing ${id}`);
+    assert.equal(fullSnap[id].checkout, 'external');
+    assert.equal(fullSnap[id].ambassadorCommission, false);
+    assert.equal(PERMANENTLY_EXCLUDED_SKUS.has(id), true);
+    const entry = reg.entries.find((s) => s.sku === id);
+    assert.ok(entry);
+    assert.equal(entry.excluded, true);
+    assert.equal(entry.rateBps, 0);
+  }
 });
 
-test('community campaign planner computes accurate projections', () => {
-  const plan100 = computeCommunityPlan(100);
-  assert.equal(plan100.orders, 100);
-  assert.equal(plan100.directContributionUsd, 159900);
-  assert.equal(plan100.shareOfPurismGoalPct, 4.0);
-  assert.equal(plan100.dailyCommunityTarget, 2.1);
+test('retail checkout rejects other external Purism hardware SKUs with direct puri.sm links', async () => {
+  const req = new Request('https://shop.steadwell.solutions/api/checkout', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ product: 'purism-librem-16' }),
+  });
+  const res = await handleCreateCheckout({
+    request: req,
+    env: { DB: {}, STRIPE_SECRET_KEY: 'sk_test_mock_key_123456' },
+  });
+  assert.equal(res.status, 400);
+  const data = await res.json();
+  assert.equal(data.code, 'external_purism_hardware');
+  assert.equal(data.campaignUrl, 'https://puri.sm/products/librem-16/');
+});
 
-  const clampedLow = computeCommunityPlan(5);
-  assert.equal(clampedLow.orders, 25);
-  assert.equal(clampedLow.directContributionUsd, 39975);
+test('community campaign planner computes accurate projections toward full 2,500-order goal', () => {
+  const planRemaining = computeCommunityPlan(2275);
+  assert.equal(planRemaining.orders, 2275);
+  assert.equal(planRemaining.directContributionUsd, 3637725);
+  assert.equal(planRemaining.shareOfPurismGoalPct, 91.0);
+  assert.equal(planRemaining.combinedOrders, 2500);
+  assert.equal(planRemaining.combinedFundedPct, 100.0);
+  assert.equal(planRemaining.dailyCommunityTarget, 48.4);
+
+  const clampedLow = computeCommunityPlan(10);
+  assert.equal(clampedLow.orders, 100);
+  assert.equal(clampedLow.directContributionUsd, 159900);
 
   const clampedHigh = computeCommunityPlan(5000);
-  assert.equal(clampedHigh.orders, 1000);
-  assert.equal(clampedHigh.directContributionUsd, 1599000);
+  assert.equal(clampedHigh.orders, 2500);
+  assert.equal(clampedHigh.directContributionUsd, 3997500);
 });
 
 test('retail checkout explicitly rejects external_crowdfunding payloads', async () => {
@@ -146,7 +189,7 @@ test('retail checkout explicitly rejects external_crowdfunding payloads', async 
   assert.equal(data.campaignUrl, PURISM_CAMPAIGN_URL);
 });
 
-test('non-custodial 100 Hearts for Freedom pledge API requires Purism disclosure and tracks counts', async () => {
+test('non-custodial Hearts for Freedom pledge API requires Purism disclosure and tracks counts toward full 2,275 remaining goal', async () => {
   const db = createMockPledgeDb();
   const env = { DB: db };
 

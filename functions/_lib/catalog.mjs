@@ -10,11 +10,15 @@ import {
   DEPOSIT_PER_UNIT_USD,
 } from '../../dist/robot-model.mjs';
 import { TRAINING_TAX_CODE, defaultTrainingPackage } from './training.mjs';
-import { EXTERNAL_CROWDFUNDING_LISTING } from '../../dist/private-model.mjs';
+import { EXTERNAL_CROWDFUNDING_LISTING, PURISM_HARDWARE_CATALOG } from '../../dist/private-model.mjs';
 
 export const externalCrowdfundingCatalog = Object.freeze({
   [EXTERNAL_CROWDFUNDING_LISTING.id]: EXTERNAL_CROWDFUNDING_LISTING,
 });
+
+export const externalPurismHardwareCatalog = Object.freeze(
+  Object.fromEntries(PURISM_HARDWARE_CATALOG.map((item) => [item.id, item]))
+);
 
 export const DEFAULT_TAX_CODE = 'txcd_10000000';
 export const DEFAULT_SAAS_TAX_CODE = 'txcd_10103001';
@@ -319,6 +323,30 @@ export function externalCrowdfundingSnapshot() {
   const out = {};
   for (const [id, listing] of Object.entries(externalCrowdfundingCatalog)) {
     out[id] = { ...listing };
+  }
+  return out;
+}
+
+export function externalPurismHardwareSnapshot() {
+  const out = {};
+  for (const [id, item] of Object.entries(externalPurismHardwareCatalog)) {
+    out[id] = {
+      id: item.id,
+      sku: item.sku,
+      name: item.name,
+      category: item.category,
+      steadwellRole: item.steadwellRole,
+      type: item.listingType,
+      manufacturer: 'Purism',
+      priceUsd: item.priceUsd,
+      priceLabel: item.priceLabel,
+      checkout: item.checkout,
+      deliveryGuaranteed: item.deliveryGuaranteed,
+      refundable: item.refundable,
+      ambassadorCommission: item.ambassadorCommission,
+      partnershipStatus: item.partnershipStatus,
+      purismUrl: item.purismUrl,
+    };
   }
   return out;
 }

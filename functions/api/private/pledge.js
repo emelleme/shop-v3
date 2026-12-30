@@ -5,7 +5,8 @@ import {
 } from '../../../dist/private-model.mjs';
 import { readHeartBadgeSession } from '../../_lib/heartbadge.mjs';
 
-const CAMPAIGN_ID = '100-hearts-for-freedom';
+const CAMPAIGN_ID = 'hearts-for-freedom';
+const LEGACY_CAMPAIGN_IDS = ['hearts-for-freedom', '100-hearts-for-freedom'];
 const VALID_STATUSES = new Set(['pledged_intent', 'ordered_on_purism']);
 
 function makePledgeId() {
@@ -45,9 +46,9 @@ async function readCampaignSummary(db) {
            COALESCE(SUM(CASE WHEN pledge_status = 'ordered_on_purism' THEN 1 ELSE 0 END), 0) AS ordered_count,
            COALESCE(SUM(CASE WHEN pledge_status = 'ordered_on_purism' THEN units ELSE 0 END), 0) AS ordered_units
          FROM freedom_pledges
-         WHERE campaign_id = ?`
+         WHERE campaign_id IN (?, ?)`
       )
-      .bind(CAMPAIGN_ID)
+      .bind(LEGACY_CAMPAIGN_IDS[0], LEGACY_CAMPAIGN_IDS[1])
       .first();
     const supportersCount = Number(row?.supporters_count || 0);
     const totalUnitsPledged = Number(row?.total_units || 0);
@@ -134,14 +135,14 @@ export async function handleCreateFreedomPledge({ request, env }) {
     let existing = null;
     if (memberRef) {
       existing = await env.DB
-        .prepare('SELECT id FROM freedom_pledges WHERE campaign_id = ? AND heartbadge_member_ref = ? LIMIT 1')
-        .bind(CAMPAIGN_ID, memberRef)
+        .prepare('SELECT id FROM freedom_pledges WHERE campaign_id IN (?, ?) AND heartbadge_member_ref = ? LIMIT 1')
+        .bind(LEGACY_CAMPAIGN_IDS[0], LEGACY_CAMPAIGN_IDS[1], memberRef)
         .first();
     }
     if (!existing && email) {
       existing = await env.DB
-        .prepare('SELECT id FROM freedom_pledges WHERE campaign_id = ? AND email = ? LIMIT 1')
-        .bind(CAMPAIGN_ID, email)
+        .prepare('SELECT id FROM freedom_pledges WHERE campaign_id IN (?, ?) AND email = ? LIMIT 1')
+        .bind(LEGACY_CAMPAIGN_IDS[0], LEGACY_CAMPAIGN_IDS[1], email)
         .first();
     }
 

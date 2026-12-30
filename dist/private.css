@@ -343,7 +343,7 @@
 
 /* Right-hand Studio Panel: flush top nav + scroll + sticky summary footer */
 #pv-flow{
-  gap:clamp(14px,1.45vw,24px);
+  gap:clamp(12px,1.25vw,22px);
   overflow-x:auto;
   scrollbar-width:none;
 }
@@ -354,8 +354,8 @@
   align-items:center;
   position:relative;
   white-space:nowrap;
-  font-size:clamp(.92rem,1.05vw,1.08rem);
-  letter-spacing:-.028em;
+  font-size:clamp(.86rem,.98vw,1.05rem);
+  letter-spacing:-.026em;
   font-weight:700;
   color:#787b77;
   text-decoration:none;
@@ -716,6 +716,140 @@ input[type="range"].pv-slider{
   border-color:#9fc9ab;
   font-weight:700;
   color:#153d25;
+}
+
+/* Purism Full Lineup Filter Pills, Device Cards & Stage Inspector */
+.pv-filter-bar{
+  display:flex;
+  flex-wrap:wrap;
+  gap:6px;
+  margin:12px 0 14px;
+}
+.pv-filter-pill{
+  min-height:34px;
+  padding:0 13px;
+  border-radius:999px;
+  border:1px solid #d5ded6;
+  background:#f6f9f6;
+  font-size:.81rem;
+  font-weight:700;
+  color:#34483c;
+  white-space:nowrap;
+}
+.pv-filter-pill:hover{border-color:#93ba9d;background:#edf5ee}
+.pv-filter-pill[aria-pressed="true"]{
+  background:#14281d;
+  border-color:#14281d;
+  color:#fff;
+}
+
+.pv-hw-card{
+  padding:14px 16px;
+  border-radius:14px;
+  border:1.5px solid #dce5dd;
+  background:#fff;
+  display:grid;
+  gap:8px;
+  text-align:left;
+  width:100%;
+  transition:border-color .15s,background .15s,box-shadow .15s;
+}
+.pv-hw-card:hover{
+  border-color:#98be9f;
+  background:#fbfdfb;
+}
+.pv-hw-card.is-selected{
+  border-color:var(--green);
+  background:#f2f8f3;
+  box-shadow:0 8px 22px -14px #11382145;
+}
+.pv-hw-head{
+  display:flex;
+  align-items:flex-start;
+  justify-content:space-between;
+  gap:10px;
+}
+.pv-hw-title{
+  display:grid;
+  gap:2px;
+}
+.pv-hw-title b{font-size:1.03rem;letter-spacing:-.025em;color:#12241a}
+.pv-hw-title small{font-size:.79rem;font-weight:700;color:var(--green)}
+.pv-hw-price{
+  font-size:.9rem;
+  font-weight:700;
+  color:#14261b;
+  white-space:nowrap;
+}
+.pv-hw-summary{
+  font-size:.86rem;
+  line-height:1.45;
+  color:#48564d;
+  margin:0;
+}
+.pv-hw-chips{
+  display:flex;
+  flex-wrap:wrap;
+  gap:5px;
+}
+.pv-hw-chip{
+  font-size:.71rem;
+  font-weight:700;
+  padding:3px 8px;
+  border-radius:999px;
+  background:#eef4ef;
+  color:#204d33;
+}
+.pv-hw-foot{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  padding-top:6px;
+  border-top:1px solid #e9efe9;
+  font-size:.79rem;
+}
+.pv-hw-foot a{
+  color:var(--green);
+  font-weight:700;
+  text-decoration:none;
+  display:inline-flex;
+  align-items:center;
+  gap:4px;
+  white-space:nowrap;
+}
+.pv-hw-foot a:hover{text-decoration:underline}
+
+.pv-inspector-specs{
+  margin:0;
+  padding-left:17px;
+  display:grid;
+  gap:4px;
+  font-size:.82rem;
+  line-height:1.38;
+  color:#2f4036;
+}
+.pv-inspector-layers{
+  display:flex;
+  flex-wrap:wrap;
+  gap:5px;
+}
+.pv-inspector-layer{
+  font-size:.72rem;
+  font-weight:700;
+  padding:3px 9px;
+  border-radius:8px;
+  background:#14281d;
+  color:#d9f5e0;
+}
+.pv-inspector-pairing{
+  padding:9px 11px;
+  border-radius:10px;
+  background:#f1f7f2;
+  border:1px solid #d6e5d9;
+  font-size:.8rem;
+  line-height:1.4;
+  color:#1c3d29;
 }
 
 @container (max-width:460px){
