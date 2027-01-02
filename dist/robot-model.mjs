@@ -43,7 +43,6 @@ export const colorPresets=[
 ];
 
 export const phrases=[
- ['Roo Roo','A sunflower yellow kangaroo named Roo Roo with long ears, blue trim, a glowing chest screen and a backpack for greeting visitors.'],
  ['Robot puppy','A playful orange robot dog with round ears, four legs, a tail and a depth camera.'],
  ['Garden rover','A forest green garden rover with chunky wheels, a camera and a grabber arm.'],
  ['Desk buddy','A small violet cat robot with triangular ears, a screen on its chest and a pair of antennas.']
@@ -365,8 +364,7 @@ const colors={red:'Coral',crimson:'Coral',scarlet:'Coral',coral:'Coral',black:'G
 
 export function design(prompt,previous={}){
  const s=prompt.trim().toLowerCase().replace(/[-_]/g,' '),has=re=>re.test(s);
- const id=has(/\b(roo|kangaroo|wallaby)\b/)?'roo':
-  has(/\b(duck|quack|penguin|duckling|chick|bird)\b/)?'duck':
+ const id=has(/\b(duck|quack|penguin|duckling|chick|bird)\b/)?'duck':
   has(/\b(dog|puppy|pup|hound|canine|quadruped|four legged|4 legged|wolf|horse)\b/)?'quad':
   has(/\b(rover|vehicle|car|truck|tank|cart|delivery bot|buggy)\b/)?'rover':
   has(/\b(manipulator|robot(ic)? arm|desk arm|tabletop arm)\b/)?'arm':

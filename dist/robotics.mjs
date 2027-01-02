@@ -12,7 +12,7 @@ const rb=(a,k,t,cls='',attrs='')=>`<button type="button" data-robot="${a}" data-
 const pressed=b=>`aria-pressed="${!!b}"`;
 const mark=`<span class="checked">${icon('check',14)}</span>`;
 const key='steadwell.robots.local.v2',legacyKey='steadwell.robots.local.v1',sessionKey='steadwell.connect.simulation';
-const guest=start('roo');
+const guest=start('mini');
 const partsIcons={
  model:'bot',finish:'palette',head:'bot',hands:'hand',stack:'layers',
  vision:'eye',brain:'chip',power:'power',tool:'case',fleet:'users',detail:'sparkle'
@@ -153,7 +153,7 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
  const selected=()=>custom?member&&concept?concept:guest:std;
  const locked=()=>custom&&!member;
  const saveRecords=next=>{try{localStorage.setItem(key,JSON.stringify(next.filter(i=>!lookup(i.data.id).file)));libraryData=next;counter();return true;}catch{toast('Unable to save this record. Check local browser storage.');return false;}};
- const visibleRecords=()=>libraryData.filter(v=>member||!v.data.custom);
+ const visibleRecords=()=>libraryData.filter(v=>v.data.id!=='roo'&&(member||!v.data.custom));
  const counter=()=>{if(!active){updateCount();return;}const n=visibleRecords().length;$('#saved-count').textContent=n?'('+n+')':'';};
 
  function effectivePromoDiscountDollars(q){
@@ -951,7 +951,7 @@ export function robotBuilders({modal,close,esc,toast,colors,heart,updateCount,sy
    if(act==='library'){library();return;}
    if(act==='cancel'){close();return;}
    if(['load','delete','remove'].includes(act)){
-    const entry=libraryData.find(i=>i.id===v);if(!entry)return;
+    const entry=libraryData.find(i=>i.id===v);if(!entry||entry.data.id==='roo')return;
     if(entry.data.custom&&!member){connect();return;}
     if(act==='delete'){modal('Remove saved robot?',`<p>Remove “${esc(entry.name)}” from this browser?</p>${rb('remove',v,'Remove','primary wide')}${rb('library','','Cancel','secondary wide')}`);return;}
     if(act==='remove'){
